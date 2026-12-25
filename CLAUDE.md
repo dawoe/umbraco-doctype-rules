@@ -2,7 +2,7 @@
 
 An Umbraco package (`Umbraco.Community.DocTypeRules`) that adds editor guardrails to document types: prevent unpublish/delete, hide preview/links, creation restrictions, hide and read-only per user group, conditional display and conditional mandatory. `main` targets Umbraco 17 on .NET 10.
 
-Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is in progress: the rules table and its migrations are in place.
+Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is in progress: the rules table with its migrations, and the rules store with its cache and cache refresher, are in place.
 
 ## Where things are
 
@@ -56,6 +56,8 @@ npm run test:e2e
 
 ## Things that bite
 
+- A typed member added to a rules section class (`DocumentRules`, `PropertyRules`, `ContainerRules`) must be added to its `IsEmpty`, or a set holding only that member is deleted instead of saved.
+- Umbraco's runtime cache does not store null, and the integration test host disables caching and delivers no server messages; see `PackageBootTests.CustomTestSetup`.
 - Migrations run from a notification handler at runtime level `Run`; a failure is logged and the site keeps running.
 - `AddUmbracoDbContext` uses the overload without `shareUmbracoConnection`: Umbraco 17.0.0 has no other.
 - The root `.gitignore` has `*.e2e` (Visual Studio); a negation keeps the E2E project folder tracked. Keep it.

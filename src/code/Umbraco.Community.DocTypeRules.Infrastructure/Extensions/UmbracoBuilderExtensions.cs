@@ -4,7 +4,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Umbraco.Cms.Core.DependencyInjection;
 using Umbraco.Cms.Core.Notifications;
+using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
+using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
 using Umbraco.Extensions;
 
 namespace Umbraco.Community.DocTypeRules.Infrastructure.Extensions;
@@ -22,6 +24,7 @@ internal static class UmbracoBuilderExtensions
     public static IUmbracoBuilder AddDocTypeRules(this IUmbracoBuilder builder)
     {
         AddRulesPersistence(builder);
+        AddRulesStore(builder);
         return builder;
     }
 
@@ -51,5 +54,17 @@ internal static class UmbracoBuilderExtensions
             });
 
         builder.AddNotificationAsyncHandler<UmbracoApplicationStartingNotification, RulesMigrationHandler>();
+    }
+
+    /// <summary>
+    /// Registers the rules store and its cache. Umbraco's type scan finds the cache refresher.
+    /// </summary>
+    /// <param name="builder">The Umbraco builder.</param>
+    private static void AddRulesStore(IUmbracoBuilder builder)
+    {
+        builder.Services.AddSingleton<RuleSetSerializer>();
+        builder.Services.AddSingleton<DocTypeRulesCache>();
+        builder.Services.AddSingleton<IRulesChangeNotifier, DistributedRulesChangeNotifier>();
+        builder.Services.AddSingleton<IDocTypeRulesStore, DocTypeRulesStore>();
     }
 }

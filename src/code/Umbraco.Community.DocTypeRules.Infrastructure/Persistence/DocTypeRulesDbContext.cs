@@ -26,6 +26,10 @@ public class DocTypeRulesDbContext(DbContextOptions<DocTypeRulesDbContext> optio
             entity.ToTable(PersistenceConstants.TableName);
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Rules).IsRequired();
+
+            // The databases do not store the kind; the value is always written as UTC.
+            entity.Property(e => e.Updated).HasConversion(value => value, value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
             entity.HasIndex(e => e.DocumentTypeKey).IsUnique();
         });
     }
