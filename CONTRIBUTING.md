@@ -16,6 +16,8 @@
 | `src/code/*.BackOffice.Client` | The backoffice client (TypeScript, Lit, Vite). Builds into `*.BackOffice/wwwroot/App_Plugins/DocTypeRules`. |
 | `src/test` | Unit tests, Umbraco integration tests and the Playwright E2E project. |
 | `test-sites/Website-V17` | An Umbraco 17 site that references the package projects. |
+| `scripts` | Adding EF Core migrations and checking for missing ones. |
+| `docs/extending.md` | How to add a rule: controls, stored data, the content editor and the server. |
 | `docs/superpowers` | The specifications and implementation plans. |
 
 ## Build and test
@@ -37,9 +39,12 @@ dotnet build
 dotnet test
 dotnet pack -c Release --output ../artifacts/nuget
 pwsh ../.github/scripts/check-package.ps1 -PackageDirectory ../artifacts/nuget
+pwsh ../.github/scripts/tests/check-package.tests.ps1
 ```
 
-The build must finish with 0 warnings; CI fails on any warning. The package check fails when the package misses an assembly, the client bundle, the icon or the readme.
+The build must finish with 0 warnings; CI builds with `-warnaserror`. The package check fails when the package misses an assembly, the client bundle, the icon or the readme, or holds test-only files; the last command tests the check itself.
+
+Without a SQL Server connection, `dotnet test` skips the SQL Server cases; see [Database migrations](#database-migrations).
 
 Package versions are pinned by `packages.lock.json` files. When you add or update a package, run `dotnet restore --force-evaluate` in `src` and commit the changed lock files.
 
@@ -72,44 +77,23 @@ Rules have no save button. A workspace context on the document type workspace (`
 | `RulesSaveCoordinator` | Saves changed rules after a create or update, one save at a time. A failed save keeps the rules for the next one. When the document type is saved in another open workspace, it reloads the rules, or keeps edited ones and warns. |
 | `UnsavedRulesGuard` | Asks before leaving when only rules changed. When Umbraco has changes too, Umbraco asks. |
 
-### Adding a rule control
+### Adding a rule
 
-The Rules tab of a document type and the Rules tab of the property settings show whatever is registered for them; each shows a text when nothing is. The types are in `src/rules/extension-types.ts`:
+[docs/extending.md](docs/extending.md) describes the two extension types, the element contract, the stored data, the content editor and the server side. A rule is saved by the document type's Save button; the save path needs no change.
 
-```ts
-{
-  type: 'docTypeRulesDocumentEditor', // or 'docTypeRulesPropertyEditor'
-  alias: 'DocTypeRules.DocumentEditor.Example',
-  name: 'Example rule',
-  weight: 100,
-  element: () => import('./example-rule.element.js'),
-}
-```
+Controls reach the context with `UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT`. The context refuses changes until the stored rules are loaded, and the two Rules tabs render controls only then.
 
-A document control gets no properties: it observes `document` on the rules context and writes with `setDocument`. A property control gets `propertyUnique` and `propertyAlias` (properties and attributes) and uses `getProperty(propertyUnique)` and `setProperty(propertyUnique, propertyAlias, members)`. Nothing more is needed to save: the document type's Save button stores the rules. Closing the property settings without Submit discards what was changed there. Code outside this bundle creates the context token itself, with the alias `DocTypeRules.WorkspaceContext`.
-
-A document type that is opened as an element type has no document tab; the property tab is shown for element types too. Once the document tab is there it stays while the document type is open: switching "element type" on replaces the controls with a short text, and switching it off brings them back. This is because Umbraco 17 cannot take a workspace view away (see `not-element-type.condition.ts`). The tab is gone when the element type is opened again.
-
-Views and controls reach the context with `UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT`. They must wait for its `ready` observable: it refuses changes until the stored rules are loaded, because saving would otherwise replace them.
+Once the document type's Rules tab is there, it stays while the document type is open: switching "element type" on replaces the controls with a short text, and switching it off brings them back. This is because Umbraco 17 cannot take a workspace view away (see `not-element-type.condition.ts`).
 
 ## Rules in the content editor
 
 A workspace context on the document workspace (`src/effective/effective-rules.context.ts` in the client) loads the effective rules of the open document's type. It applies no rule itself: a feature consumes it and does that. `EffectiveRulesLoader` requests and keeps the rules, `CurrentDocumentRules` follows the open document; both are plain classes with unit tests. Blocks have no context of their own yet.
 
-Code in this bundle uses the token `UMB_DOCTYPE_EFFECTIVE_RULES_CONTEXT`, which the package entry also exports; other code creates the token itself, with the alias `DocTypeRules.EffectiveRulesContext`. The context offers:
-
-| Member | What it is |
-|---|---|
-| `rules` | Observable: the rules of the document's type, `undefined` while they load, after loading failed and without a document. |
-| `loadFailed` | Observable: whether loading those rules failed. |
-| `onApply(callback)` | Runs `callback(rules)` after every change of the open document or its type and after the rules loaded, and at once when registering while there are rules. Returns what unregisters it. |
-| `forContentType(unique)` | A promise of the rules of any document type, such as the element type of a block; `undefined` when loading failed. |
-
-Use `onApply` for anything added to the workspace, such as guard rules: the workspace drops those when it opens another document. The callback must be synchronous, remove what its earlier call added and add nothing for `undefined`.
+Code in this bundle uses the token `UMB_DOCTYPE_EFFECTIVE_RULES_CONTEXT`, which the package entry also exports; other code uses the alias `DocTypeRules.EffectiveRulesContext`. Its members and the rules for `onApply` callbacks are in [docs/extending.md](docs/extending.md#read-the-rules-in-the-content-editor).
 
 A failed load leaves the editor without rules. It is logged to the browser console and tried again at the next change of document; the editor gets no notification, because they cannot act on it.
 
-Rules are kept per document type for as long as the workspace is open, and nowhere else. A change made in the Settings section therefore reaches the content editor when a document is opened again after the workspace was closed (for example after switching sections).
+Rules are kept per document type for as long as the workspace is open, and nowhere else (see [Known limits](#known-limits)).
 
 ## Database migrations
 
@@ -128,6 +112,7 @@ The persistence tests run on SQLite and on SQL Server. The SQL Server cases are 
 
 ```
 $env:DTR_SQLSERVER_CONNECTION = 'Server=localhost;Integrated Security=true;TrustServerCertificate=True'
+$env:DTR_REQUIRE_SQLSERVER = 'true'
 dotnet test src/
 ```
 
@@ -137,7 +122,7 @@ dotnet test src/
 dotnet run --project test-sites/Website-V17 --launch-profile single-site
 ```
 
-The site runs on `https://localhost:44401` and installs itself on first start, with a SQLite database and a test-only backoffice user defined in `test-sites/Website-V17/Properties/launchSettings.json`. Delete `test-sites/Website-V17/umbraco/Data` to start from an empty database.
+Build the client first. The site runs on `https://localhost:44401` and installs itself on first start, with a SQLite database and a test-only backoffice user defined in `test-sites/Website-V17/Properties/launchSettings.json`. Delete `test-sites/Website-V17/umbraco/Data` to start from an empty database.
 
 With the site running (in `src/test/Umbraco.Community.DocTypeRules.E2E`):
 
@@ -155,6 +140,30 @@ The tests create their own document types and documents with unique names and de
 - The `test` to import. It reports the browser console errors of each test, fails on an uncaught error from the package's bundle, and hands the renewed login to the next test. Without that last part the server revokes the session, so every spec file that opens the backoffice uses it.
 - The API requests, made with the logged-in page. `umbracoApi` of `@umbraco/playwright-testhelpers` does not work here: it reads its token from local storage, where Umbraco 17.9 does not put it.
 - `saveWithRules`, which clicks Save and requires the rules request. A test that expects rules to be saved uses it: the client recognises its own save by an internal Umbraco field, and this is what notices when that field is renamed.
+
+## Known limits
+
+Rules and saving:
+
+- Changes made to rules in another browser tab or by another user are not detected. The last save wins, as in Umbraco's own editor.
+- When the same document type is open twice in one window, a save in one reloads the rules in the other, or keeps its edited rules and warns.
+- If saving the rules fails after the editor left the document type, or in a document type dialog (which closes on save), the edited rules are lost. An error says so.
+- If loading the rules of a document type fails, they cannot be edited until the page is reloaded.
+- A stored record that cannot be read is logged and reads as no rules. Saving rules for that document type replaces it.
+- After "element type" is switched on for an open document type, its Rules tab stays and shows a text. A type opened as an element type has no such tab.
+
+Content editor:
+
+- Effective rules are cached per document type while the content editor stays open. A rule changed in the Settings section, or in the document type dialog opened from the Info tab, shows only after leaving the Content section or refreshing the browser.
+
+API and extensions:
+
+- `GET /effective` takes at most 40 keys per request. The client splits a longer list into several requests.
+- The package ships no TypeScript declaration files, so other packages get no typings for the extension types and contexts.
+
+Umbraco versions:
+
+- The client tells its own save from another workspace's by an internal Umbraco field, `_workspaceEventUnique`. It must be checked again for Umbraco 18 and 19: if it is renamed, rules are no longer saved after an update. The E2E tests that use `saveWithRules` fail then.
 
 ## Branching
 

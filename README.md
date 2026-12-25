@@ -4,7 +4,9 @@
 
 Editor guardrails you configure on the document type itself, for the Umbraco backoffice. NuGet id: `Umbraco.Community.DocTypeRules`.
 
-> **Status: in development.** The solution, build pipeline and release process are in place. The rules below are planned and not built yet; there is no release on NuGet to install.
+> **Status: in development. No rule works yet.** The foundation that the rules are built on is done; the rules below are planned. There is no stable release.
+>
+> Installing the package today gives you a **Rules** tab on document types and in the settings of their properties, both empty, and the package's own database table and API. Nothing changes for editors. Other packages can already add controls to these tabs, see [Extending Doctype Rules](docs/extending.md).
 
 ## Planned rules
 
@@ -30,7 +32,7 @@ Umbraco 18 and 19 follow after the first release. The package's major version eq
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build, test and release.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build, test and release, and for the [known limits](CONTRIBUTING.md#known-limits).
 
 ## Credits
 
