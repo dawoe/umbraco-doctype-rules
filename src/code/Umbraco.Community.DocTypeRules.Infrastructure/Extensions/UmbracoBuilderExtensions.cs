@@ -1,0 +1,55 @@
+// Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Umbraco.Cms.Core.DependencyInjection;
+using Umbraco.Cms.Core.Notifications;
+using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
+using Umbraco.Extensions;
+
+namespace Umbraco.Community.DocTypeRules.Infrastructure.Extensions;
+
+/// <summary>
+/// Extension methods for <see cref="IUmbracoBuilder"/>.
+/// </summary>
+internal static class UmbracoBuilderExtensions
+{
+    /// <summary>
+    /// Registers the Doctype Rules services with the Umbraco builder.
+    /// </summary>
+    /// <param name="builder">A <see cref="IUmbracoBuilder"/>.</param>
+    /// <returns>Updated <see cref="IUmbracoBuilder"/>.</returns>
+    public static IUmbracoBuilder AddDocTypeRules(this IUmbracoBuilder builder)
+    {
+        AddRulesPersistence(builder);
+        return builder;
+    }
+
+    /// <summary>
+    /// Registers the rules database context, the provider selection and the migration at startup.
+    /// </summary>
+    /// <param name="builder">The Umbraco builder.</param>
+    private static void AddRulesPersistence(IUmbracoBuilder builder)
+    {
+        // Database providers are registered with Add (not TryAdd), so several can exist; the selector picks the last
+        // registered one for Umbraco's provider name.
+        builder.Services.AddSingleton<RulesDatabaseProviderSelector>();
+
+        // The options action runs when the pooled factory is first resolved. With no matching provider the options
+        // stay unconfigured.
+        builder.Services.AddUmbracoDbContext<DocTypeRulesDbContext>(
+            (DbContextOptionsBuilder options, string? connectionString, string? providerName, IServiceProvider? serviceProvider) =>
+            {
+                if (serviceProvider is null || string.IsNullOrEmpty(connectionString))
+                {
+                    return;
+                }
+
+                serviceProvider.GetRequiredService<RulesDatabaseProviderSelector>()
+                    .Select(providerName)?
+                    .ConfigureDbContext(options, connectionString);
+            });
+
+        builder.AddNotificationAsyncHandler<UmbracoApplicationStartingNotification, RulesMigrationHandler>();
+    }
+}

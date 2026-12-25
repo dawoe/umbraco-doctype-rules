@@ -9,6 +9,12 @@
     <PackageVersion Include="Umbraco.Cms.Core" Version="[17.0.0,18.0.0)" />
     <PackageVersion Include="Umbraco.Cms.Api.Management" Version="[17.0.0,18.0.0)" />
     <PackageVersion Include="Umbraco.Cms.Tests.Integration" Version="[17.0.0,18.0.0)" />
+    <PackageVersion Include="Umbraco.Cms.Persistence.EFCore" Version="[17.0.0,18.0.0)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Design-time only (dotnet ef). Keep in step with .config/dotnet-tools.json and the EF Core version Umbraco resolves. -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.0" />
   </ItemGroup>
 
   <ItemGroup>

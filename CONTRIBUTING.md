@@ -43,6 +43,26 @@ The build must finish with 0 warnings; CI fails on any warning. The package chec
 
 Package versions are pinned by `packages.lock.json` files. When you add or update a package, run `dotnet restore --force-evaluate` in `src` and commit the changed lock files.
 
+## Database migrations
+
+The package stores its rules in its own table (`docTypeRules`), with its own EF Core migrations history table (`__docTypeRulesMigrations`). The migrations run when Umbraco starts. Each database provider has its own migrations, in `src/code/*.Persistence.Sqlite` and `*.Persistence.SqlServer`.
+
+After a change to the model, add a migration to both providers (from the repository root):
+
+```
+pwsh scripts/add-migration.ps1 -Name <MigrationName>
+pwsh scripts/check-pending-model-changes.ps1
+```
+
+CI runs the check and fails when a migration is missing.
+
+The persistence tests run on SQLite and on SQL Server. The SQL Server cases are skipped unless `DTR_SQLSERVER_CONNECTION` holds a server-level connection string (without a database); they create and drop their own `dtr_test_*` databases. CI sets `DTR_REQUIRE_SQLSERVER=true`, which turns a missing connection into a failure. For a local instance with Windows authentication (PowerShell):
+
+```
+$env:DTR_SQLSERVER_CONNECTION = 'Server=localhost;Integrated Security=true;TrustServerCertificate=True'
+dotnet test src/
+```
+
 ## Test site and E2E tests
 
 ```

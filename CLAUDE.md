@@ -2,15 +2,15 @@
 
 An Umbraco package (`Umbraco.Community.DocTypeRules`) that adds editor guardrails to document types: prevent unpublish/delete, hide preview/links, creation restrictions, hide and read-only per user group, conditional display and conditional mandatory. `main` targets Umbraco 17 on .NET 10.
 
-Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is next.
+Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is in progress: the rules table and its migrations are in place.
 
 ## Where things are
 
 - `src/Umbraco.Community.DocTypeRules.slnx`: the solution.
 - `src/code/Umbraco.Community.DocTypeRules`: entry project and the only packed one; bundles the assemblies of the other projects and the client bundle as static web assets.
-- `src/code/*.Core` (shared constants and contracts), `*.Infrastructure`, `*.Persistence.Sqlite`, `*.Persistence.SqlServer` (all three empty until spec 2), `*.BackOffice` (composer, OpenAPI document `doctype-rules`).
+- `src/code/*.Core` (shared constants and contracts), `*.Infrastructure` (`DocTypeRulesDbContext`, provider selection, migration at startup), `*.Persistence.Sqlite` and `*.Persistence.SqlServer` (provider and migrations per database), `*.BackOffice` (composer, OpenAPI document `doctype-rules`).
 - `src/code/*.BackOffice.Client`: Vite + Lit + Vitest. Entry `src/entry.ts` registers `src/manifests.ts`. Output goes to `*.BackOffice/wwwroot/App_Plugins/DocTypeRules` (git-ignored).
-- `src/test/*.BackOffice.Tests` (NUnit + Moq), `*.Integration.Tests` (Umbraco integration tests on SQLite), `*.E2E` (Playwright with `@umbraco/playwright-testhelpers`).
+- `src/test/*.BackOffice.Tests` and `*.Infrastructure.Tests` (NUnit + Moq), `*.Integration.Tests` (Umbraco integration tests on SQLite; persistence tests on SQLite and SQL Server), `*.E2E` (Playwright with `@umbraco/playwright-testhelpers`).
 - `test-sites/Website-V17`: Umbraco 17 site on `https://localhost:44401`, profile `single-site`, unattended install.
 - `.github/workflows`: `build-and-test.yml` (reusable: jobs `build` and `e2e`), called by `pr-validation.yml`, `ci.yml` (prerelease to NuGet) and `release.yml` (stable to NuGet, tag, GitHub release).
 - `.github/scripts/check-package.ps1` and its tests: the list of files the package must contain. Add new assemblies there.
@@ -28,6 +28,13 @@ dotnet test
 dotnet pack -c Release --output ../artifacts/nuget
 pwsh ../.github/scripts/check-package.ps1 -PackageDirectory ../artifacts/nuget
 pwsh ../.github/scripts/tests/check-package.tests.ps1
+
+# migrations (repo root), after a model change
+pwsh scripts/add-migration.ps1 -Name <MigrationName>
+pwsh scripts/check-pending-model-changes.ps1
+
+# SQL Server persistence tests (skipped without it; CI requires them)
+$env:DTR_SQLSERVER_CONNECTION = 'Server=localhost;Integrated Security=true;TrustServerCertificate=True'
 
 # test site (repo root), then E2E in src/test/Umbraco.Community.DocTypeRules.E2E
 dotnet run --project test-sites/Website-V17 --launch-profile single-site
@@ -49,6 +56,8 @@ npm run test:e2e
 
 ## Things that bite
 
+- Migrations run from a notification handler at runtime level `Run`; a failure is logged and the site keeps running.
+- `AddUmbracoDbContext` uses the overload without `shareUmbracoConnection`: Umbraco 17.0.0 has no other.
 - The root `.gitignore` has `*.e2e` (Visual Studio); a negation keeps the E2E project folder tracked. Keep it.
 - `UmbracoIntegrationTest` discovers composers but does not run them; `PackageBootTests.CustomTestSetup` runs the package composers itself.
 - `NuGetAuditMode` is `direct`: the lock files pin Umbraco 17.0.0, whose transitive packages have advisories fixed in later 17.x releases.
@@ -61,7 +70,5 @@ Trunk-based: short-lived `feature/<issue>-<slug>` and `fix/<issue>-<slug>` branc
 
 ## Deferred to spec 2 (foundation)
 
-- EF Core `DbContext`, migrations for both providers and the pending-model-changes check.
-- A SQL Server container in CI and an `Infrastructure.Tests` project.
 - The generated Management API client and the first API endpoints.
 - The "Rules" tab on document types and saving rules after the document type saves.
