@@ -54,10 +54,11 @@ projects exist but hold no migrations yet. The uSync, Deploy and MCP projects ar
 
 ## Versioning
 
-Nerdbank.GitVersioning. `version.json` in the repository root sets `17.0`; the patch number is the git height. `main`
-and `release/v*` are the public release refs. The package major equals the Umbraco major. Packages built by the release
-workflow get the stable version; packages built on a push to `main` or `release/v*` get a prerelease suffix; pull
-request builds are never published.
+Nerdbank.GitVersioning. `version.json` in the repository root sets `17.0`; the patch number is the git height. The
+package major equals the Umbraco major. Only the release workflow builds a public release (`-p:PublicRelease=true`) and
+gets the stable version `17.0.<height>`; every other build gets the prerelease version `17.0.<height>-g<commit>`.
+Packages built on a push to `main` or `release/v*` are published as those prereleases; pull request builds are never
+published.
 
 ## Workflows
 
@@ -85,6 +86,12 @@ Server service container, test-only password), pack and check the package conten
 - Tag format `v17.0.3`.
 - CONTRIBUTING.md is new (the reference has none) and covers setup, commands, branching, tests and the "update the
   docs in the same change" rule.
+
+## Moved to spec 2
+
+These need the `DbContext` that spec 2 adds, so they are created there: `scripts/add-migration.ps1`,
+`scripts/check-pending-model-changes.ps1` and its workflow step, the SQL Server service container in the workflows,
+and the `Infrastructure.Tests` project. The package icon waits for a logo.
 
 ## Left to the builder
 
