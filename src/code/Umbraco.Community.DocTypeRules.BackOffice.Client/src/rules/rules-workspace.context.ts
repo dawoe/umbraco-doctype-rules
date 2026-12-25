@@ -11,6 +11,7 @@ import { UmbLocalizationController } from '@umbraco-cms/backoffice/localization-
 import { UMB_DISCARD_CHANGES_MODAL, umbOpenModal } from '@umbraco-cms/backoffice/modal';
 import { UMB_NOTIFICATION_CONTEXT } from '@umbraco-cms/backoffice/notification';
 import { UmbBooleanState, UmbObjectState } from '@umbraco-cms/backoffice/observable-api';
+import { observeOwnerIsElement } from './owner-element-type.js';
 import { RulesDraft, type RuleSection } from './rules-draft.js';
 import { RulesSaveCoordinator, type RulesStructure } from './rules-save-coordinator.js';
 import { RulesSavedEvent } from './rules-saved.event.js';
@@ -101,7 +102,11 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
       // Umbraco sets the unique before isNew, both when it opens a document type and when it scaffolds a new one.
       this.observe(workspace?.unique, (unique) => this.#onUnique(unique), 'observeUnique');
       this.observe(workspace?.isNew, (isNew) => this.#onIsNew(isNew), 'observeIsNew');
-      this.observe(workspace?.isElement, (isElement) => this.#isElement.setValue(isElement), 'observeIsElement');
+      this.observe(
+        workspace && observeOwnerIsElement(workspace),
+        (isElement) => this.#isElement.setValue(isElement),
+        'observeIsElement',
+      );
       this.observe(
         workspace?.structure.ownerContentType,
         (contentType) => this.#session?.draft.noteAliases(contentType?.properties ?? []),

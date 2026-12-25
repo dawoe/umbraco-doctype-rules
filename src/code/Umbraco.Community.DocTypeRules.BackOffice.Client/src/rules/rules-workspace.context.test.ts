@@ -78,6 +78,12 @@ class FakeWorkspace {
   getUnique = () => this.#unique.getValue();
   getHasUnpersistedChanges = vi.fn(() => false);
 
+  /** Umbraco's `load` sets the unique first; the previous document type stays until the next one has arrived. */
+  switchTo(unique: string) {
+    this.#isNew.setValue(undefined);
+    this.#unique.setValue(unique);
+  }
+
   setOwner(owner: Partial<Owner> & { unique: string }) {
     this.#owners.setValue([{ isElement: false, properties: [], containers: [], ...owner }]);
   }
@@ -451,6 +457,21 @@ describe('DocTypeRulesWorkspaceContext', () => {
     hold.discard();
 
     expect(context.getProperty('p')).toEqual({});
+  });
+
+
+  it('does not know whether it is an element type while another document type is still in the workspace', async () => {
+    const { workspace, context } = setup();
+    workspace.open('a');
+    await settled();
+    expect(latest(context.isElement)).toBe(false);
+
+    workspace.switchTo('b');
+    await settled();
+    expect(latest(context.isElement)).toBeUndefined();
+
+    workspace.setOwner({ unique: 'b', isElement: true });
+    expect(latest(context.isElement)).toBe(true);
   });
 
 });

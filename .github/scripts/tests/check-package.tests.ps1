@@ -20,6 +20,7 @@ $complete = @(
     'staticwebassets/App_Plugins/DocTypeRules/not-element-type.condition-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/in-document-type.condition-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/property-rules-edit.context-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/owner-element-type-AbC123_-.js',
     'logo.png',
     'readme.md'
 )

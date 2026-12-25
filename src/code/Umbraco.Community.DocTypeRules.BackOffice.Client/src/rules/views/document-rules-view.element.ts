@@ -15,7 +15,7 @@ export class DocTypeRulesDocumentRulesViewElement extends UmbLitElement implemen
   private _loadFailed = false;
 
   @state()
-  private _isElement = false;
+  private _isElement?: boolean;
 
   constructor() {
     super();
@@ -23,7 +23,7 @@ export class DocTypeRulesDocumentRulesViewElement extends UmbLitElement implemen
     this.consumeContext(UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT, (context) => {
       this.observe(context?.ready, (ready) => (this._ready = !!ready), 'observeReady');
       this.observe(context?.loadFailed, (loadFailed) => (this._loadFailed = !!loadFailed), 'observeLoadFailed');
-      this.observe(context?.isElement, (isElement) => (this._isElement = !!isElement), 'observeIsElement');
+      this.observe(context?.isElement, (isElement) => (this._isElement = isElement), 'observeIsElement');
     });
   }
 
@@ -31,7 +31,8 @@ export class DocTypeRulesDocumentRulesViewElement extends UmbLitElement implemen
     return renderRulesView(
       (key) => this.localize.term(key),
       'docTypeRules_rulesTab',
-      rulesViewState(this._ready, this._loadFailed, this._isElement),
+      // No controls before it is known what kind of type this is: the rules can arrive before the document type.
+      rulesViewState(this._ready && this._isElement !== undefined, this._loadFailed, this._isElement),
       () => html`<umb-extension-slot type="docTypeRulesDocumentEditor">
         <p>${this.localize.term('docTypeRules_noRules')}</p>
       </umb-extension-slot>`,
