@@ -80,6 +80,12 @@ describe('saveRules', () => {
     expect(await saveRules(send, unique, rules)).toEqual({ kind: 'invalid', message: 'Unknown user group.' });
   });
 
+  it('reads the detail of a raw problem details body', async () => {
+    const send = vi.fn().mockResolvedValue({ error: { status: 400, title: 'Invalid rules', detail: 'Unknown user group.' } });
+
+    expect(await saveRules(send, unique, rules)).toEqual({ kind: 'invalid', message: 'Unknown user group.' });
+  });
+
   it('gives a 400 without a detail the error message', async () => {
     const send = vi.fn().mockResolvedValue({ error: apiError(400) });
 

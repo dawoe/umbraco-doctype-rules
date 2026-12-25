@@ -4,8 +4,8 @@ import { defineConfig } from '@hey-api/openapi-ts';
 // Run `npm run generate-client` while the test site runs on the single-site profile, or point
 // OPENAPI_URL at another running site. For the local self-signed dev certificate set
 // NODE_TLS_REJECT_UNAUTHORIZED=0 in the shell (local development only, never anywhere real).
-// The base URL is NOT baked into the client: entry.ts configures it at runtime from Umbraco's
-// auth context.
+// The base URL is NOT baked into the client: the requests go through Umbraco's own HTTP client,
+// see src/rules/rules.requests.ts.
 const input = process.env.OPENAPI_URL ?? 'https://localhost:44401/umbraco/swagger/doctype-rules/swagger.json';
 
 export default defineConfig({
@@ -27,7 +27,7 @@ export default defineConfig({
   plugins: [
     {
       name: '@hey-api/client-fetch',
-      // No baseUrl from the OpenAPI document: the server URL comes from UMB_AUTH_CONTEXT at runtime.
+      // No baseUrl from the OpenAPI document: the server URL comes from Umbraco's HTTP client at runtime.
       // Errors reject, so Umbraco's tryExecute can map them and show the problem details.
       baseUrl: false,
       throwOnError: true,

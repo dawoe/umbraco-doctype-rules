@@ -14,6 +14,7 @@ $complete = @(
     'staticwebassets/App_Plugins/DocTypeRules/entry-point.js',
     'staticwebassets/App_Plugins/DocTypeRules/umbraco-package.json',
     'staticwebassets/App_Plugins/DocTypeRules/en-AbC123.js',
+    'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-AbC123.js',
     'logo.png',
     'readme.md'
 )
@@ -64,6 +65,10 @@ Invoke-Case 'missing localization chunk' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/en-*.js' })
 } 1 'en-*.js'
+Invoke-Case 'missing workspace context chunk' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/rules-workspace.context-*.js' })
+} 1 'rules-workspace.context-*.js'
 Invoke-Case 'localhost in the client bundle' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') $complete @{ 'staticwebassets/App_Plugins/DocTypeRules/entry-point.js' = 'fetch("https://localhost:44401")' }

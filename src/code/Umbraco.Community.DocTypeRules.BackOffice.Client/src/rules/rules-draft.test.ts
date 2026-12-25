@@ -1,0 +1,199 @@
+import { describe, expect, it, vi } from 'vitest';
+import { RulesDraft } from './rules-draft.js';
+import { emptyRuleSet, type RuleSet } from './types.js';
+
+const stored = (): RuleSet =>
+  ({
+    schemaVersion: 1,
+    document: { a: 1, newerMember: { deep: [1, 2] } },
+    properties: { p1: { x: true, newerMember: 'kept' } },
+    containers: { c1: { y: 1 } },
+    newerSection: { kept: true },
+  }) as RuleSet;
+
+const loaded = (rules = stored()) => {
+  const draft = new RulesDraft();
+  draft.load(rules);
+  return draft;
+};
+
+describe('RulesDraft', () => {
+  it('starts clean and empty', () => {
+    const draft = new RulesDraft();
+
+    expect(draft.isDirty()).toBe(false);
+    expect(draft.get()).toEqual(emptyRuleSet());
+  });
+
+  it('is clean after loading and dirty after a change', () => {
+    const draft = loaded();
+    expect(draft.isDirty()).toBe(false);
+
+    draft.setDocument({ a: 2 });
+    expect(draft.isDirty()).toBe(true);
+  });
+
+  it('is clean again when a value is set back', () => {
+    const draft = loaded();
+
+    draft.setDocument({ a: 2 });
+    draft.setDocument({ a: 1 });
+    draft.setProperty('p2', 'two', { x: true });
+    draft.setProperty('p2', 'two', { x: undefined });
+
+    expect(draft.isDirty()).toBe(false);
+  });
+
+  it('ignores the order of members', () => {
+    const draft = loaded();
+
+    draft.setDocument({ newerMember: undefined });
+    draft.setDocument({ a: undefined });
+    draft.setDocument({ newerMember: { deep: [1, 2] } });
+    draft.setDocument({ a: 1 });
+
+    expect(Object.keys(draft.getDocument())).toEqual(['newerMember', 'a']);
+    expect(draft.isDirty()).toBe(false);
+  });
+
+  it('merges a partial into a section and leaves the other members', () => {
+    const draft = loaded();
+
+    draft.setProperty('p1', 'one', { x: false });
+    draft.setContainer('c1', { z: 2 });
+
+    expect(draft.getProperty('p1')).toEqual({ x: false, newerMember: 'kept' });
+    expect(draft.getContainer('c1')).toEqual({ y: 1, z: 2 });
+  });
+
+  it('removes a section that has no members left', () => {
+    const draft = loaded();
+
+    draft.setProperty('p1', 'one', { x: undefined, newerMember: undefined });
+    draft.setProperty('p2', 'two', {});
+    draft.setContainer('c1', { y: undefined });
+
+    expect(draft.get().properties).toEqual({});
+    expect(draft.get().containers).toEqual({});
+  });
+
+  it('gives an empty section for something without rules', () => {
+    expect(loaded().getProperty('other')).toEqual({});
+    expect(loaded().getContainer('other')).toEqual({});
+  });
+
+  it('hands out copies', () => {
+    const draft = loaded();
+
+    draft.get().document.a = 9;
+    draft.getDocument().a = 9;
+    (draft.getProperty('p1') as { x: unknown }).x = 9;
+
+    expect(draft.get()).toEqual(stored());
+  });
+
+  it('reports every change', () => {
+    const onChange = vi.fn();
+    const draft = new RulesDraft(onChange);
+
+    draft.load(stored());
+    draft.setDocument({ a: 2 });
+
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps members it does not know through a change and a save', () => {
+    const draft = loaded();
+
+    draft.setDocument({ a: 2 });
+    expect(draft.get()).toEqual({ ...stored(), document: { a: 2, newerMember: { deep: [1, 2] } } });
+
+    draft.markSaved(draft.get());
+    expect(draft.get()).toEqual({ ...stored(), document: { a: 2, newerMember: { deep: [1, 2] } } });
+    expect(draft.isDirty()).toBe(false);
+  });
+
+  it('takes over what the server stored', () => {
+    const draft = loaded();
+    draft.setDocument({ a: 2 });
+
+    draft.markSaved({ ...stored(), document: { a: 2, normalized: true } });
+
+    expect(draft.getDocument()).toEqual({ a: 2, normalized: true });
+    expect(draft.isDirty()).toBe(false);
+  });
+
+  it('keeps a change made while the save was running, and stays dirty', () => {
+    const draft = loaded();
+    draft.setDocument({ a: 2 });
+    const sent = draft.get();
+    draft.setDocument({ a: 3 });
+
+    draft.markSaved(sent, sent);
+
+    expect(draft.getDocument().a).toBe(3);
+    expect(draft.isDirty()).toBe(true);
+    draft.setDocument({ a: 2 });
+    expect(draft.isDirty()).toBe(false);
+  });
+
+  it('clears the document section', () => {
+    const draft = loaded();
+
+    draft.clearDocument();
+
+    expect(draft.getDocument()).toEqual({});
+  });
+});
+
+describe('RulesDraft.rekey', () => {
+  it('keeps the sections of properties and containers that are present', () => {
+    const draft = loaded();
+
+    draft.rekey([{ unique: 'p1', alias: 'one' }], ['c1']);
+
+    expect(draft.isDirty()).toBe(false);
+  });
+
+  it('moves a section to the property that has its alias', () => {
+    const draft = new RulesDraft();
+    draft.setProperty('new', 'title', { x: true });
+
+    draft.rekey([{ unique: 'old', alias: 'title' }], []);
+
+    expect(draft.get().properties).toEqual({ old: { x: true } });
+  });
+
+  it('lets the section edited last win when two end up on one property', () => {
+    const replaced = loaded({ ...emptyRuleSet(), properties: { old: { x: 'stored' } } });
+    replaced.setProperty('new', 'title', { x: 'latest' });
+    replaced.rekey([{ unique: 'old', alias: 'title' }], []);
+    expect(replaced.get().properties).toEqual({ old: { x: 'latest' } });
+
+    const neverStored = new RulesDraft();
+    neverStored.setProperty('first', 'title', { x: 'outdated' });
+    neverStored.setProperty('second', 'title', { x: 'latest' });
+    neverStored.rekey([{ unique: 'second', alias: 'title' }], []);
+    expect(neverStored.get().properties).toEqual({ second: { x: 'latest' } });
+  });
+
+  it('uses the latest alias of a property whose alias changed after its rules were set', () => {
+    const draft = new RulesDraft();
+    draft.setProperty('new', '', { x: true });
+
+    draft.noteAliases([{ unique: 'new', alias: 'title' }]);
+    draft.rekey([{ unique: 'old', alias: 'title' }], []);
+
+    expect(draft.get().properties).toEqual({ old: { x: true } });
+  });
+
+  it('drops sections of properties and containers that are gone', () => {
+    const draft = loaded();
+    draft.setProperty('p2', 'two', { x: true });
+
+    draft.rekey([{ unique: 'p3', alias: 'three' }], ['c2']);
+
+    expect(draft.get().properties).toEqual({});
+    expect(draft.get().containers).toEqual({});
+  });
+});

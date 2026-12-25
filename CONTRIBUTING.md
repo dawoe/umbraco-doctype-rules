@@ -60,7 +60,19 @@ $env:NODE_TLS_REJECT_UNAUTHORIZED = '0'
 npm run generate-client
 ```
 
-The variable turns off certificate checks for the self-signed development certificate. Set it in that shell only and close it afterwards. Set `OPENAPI_URL` to generate from another site. The client uses Umbraco's auth context, configured in `src/entry.ts`, for its server URL and token.
+The variable turns off certificate checks for the self-signed development certificate. Set it in that shell only and close it afterwards. Set `OPENAPI_URL` to generate from another site. The requests (`src/rules/rules.requests.ts`) go through Umbraco's own HTTP client, `umbHttpClient`, which has the server URL, the authentication and the handling of an expired session.
+
+## Saving rules in the backoffice
+
+Rules have no save button. A workspace context on the document type workspace (`src/rules/rules-workspace.context.ts` in the client) holds the edited rules and sends them after Umbraco reports that it saved the document type. The logic is in three plain classes with unit tests; the context only connects them to Umbraco:
+
+| Class | Does |
+|---|---|
+| `RulesDraft` | Holds the edited rules next to the stored ones, and moves property rules to the key the server kept. |
+| `RulesSaveCoordinator` | Saves changed rules after a create or update, one save at a time. A failed save keeps the rules for the next one. |
+| `UnsavedRulesGuard` | Asks before leaving when only rules changed. When Umbraco has changes too, Umbraco asks. |
+
+Views reach the context with `UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT`. They must wait for its `ready` observable: it refuses changes until the stored rules are loaded, because saving would otherwise replace them.
 
 ## Database migrations
 

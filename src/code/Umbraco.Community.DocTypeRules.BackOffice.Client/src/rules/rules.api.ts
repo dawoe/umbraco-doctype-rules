@@ -81,9 +81,13 @@ function statusOf(error: unknown): unknown {
   return (error as { status?: unknown } | undefined)?.status;
 }
 
-/** The server's reason when it gave one, otherwise the error's own message. */
+/** The server's reason when it gave one (also in a raw problem details body), otherwise the error's own message. */
 function messageOf(error: unknown): string {
-  const { problemDetails, message } = (error ?? {}) as { problemDetails?: { detail?: unknown }; message?: unknown };
+  const { problemDetails, detail, message } = (error ?? {}) as {
+    problemDetails?: { detail?: unknown };
+    detail?: unknown;
+    message?: unknown;
+  };
 
-  return [problemDetails?.detail, message].find((text): text is string => typeof text === 'string' && text !== '') ?? 'Request failed';
+  return [problemDetails?.detail, detail, message].find((text): text is string => typeof text === 'string' && text !== '') ?? 'Request failed';
 }

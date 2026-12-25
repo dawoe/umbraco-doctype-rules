@@ -31,7 +31,8 @@ $expected = @(
 
 # Chunks the client bundle loads on demand; their names carry a content hash.
 $expectedPatterns = @(
-    'staticwebassets/App_Plugins/DocTypeRules/en-*.js'
+    'staticwebassets/App_Plugins/DocTypeRules/en-*.js',
+    'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-*.js'
 )
 
 $clientPrefix = 'staticwebassets/App_Plugins/DocTypeRules/'
@@ -40,7 +41,7 @@ $zip = [System.IO.Compression.ZipFile]::OpenRead($packages[0].FullName)
 try {
     $entries = @($zip.Entries | ForEach-Object { $_.FullName })
 
-    # The client is configured at runtime from Umbraco's auth context: no dev-machine server URL
+    # The client gets its server URL at runtime from Umbraco's HTTP client: no dev-machine server URL
     # may end up in the shipped bundle (entry-point.js and every other App_Plugins file).
     $withLocalhost = @($zip.Entries |
         Where-Object { $_.FullName.StartsWith($clientPrefix) -and $_.Length -gt 0 } |

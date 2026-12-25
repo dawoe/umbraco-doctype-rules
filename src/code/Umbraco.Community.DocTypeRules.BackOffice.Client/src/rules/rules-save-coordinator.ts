@@ -1,0 +1,125 @@
+import type { RulesDraft, RulesProperty } from './rules-draft.js';
+import type { RuleSet, SaveResult } from './types.js';
+
+/** What the rules need to know of the saved document type. */
+export interface RulesStructure {
+  properties: RulesProperty[];
+  containerUniques: string[];
+  isElement: boolean;
+}
+
+export interface RulesSaveCoordinatorOptions {
+  /** The document type whose rules are in the draft. */
+  unique: string;
+  draft: RulesDraft;
+  save(unique: string, rules: RuleSet): Promise<SaveResult>;
+  notifyFailure(message: string): void;
+  /** The document type as Umbraco has it after its save, `undefined` when it is not available. */
+  getStructure(): RulesStructure | undefined;
+  localize(key: string, ...args: string[]): string;
+  /** Whether the draft is still on screen, so that saving again is possible. */
+  canRetry(): boolean;
+}
+
+/**
+ * Saves the rules after Umbraco saved the document type. Saves never overlap: a trigger during a save waits for it and
+ * then sends the draft as it is at that moment. A failed save leaves the draft dirty, so the next trigger retries it.
+ */
+export class RulesSaveCoordinator {
+  #options: RulesSaveCoordinatorOptions;
+  #unique: string;
+  #running?: Promise<void>;
+  #waiting = false;
+  #sent?: RuleSet;
+
+  constructor(options: RulesSaveCoordinatorOptions) {
+    this.#options = options;
+    this.#unique = options.unique;
+  }
+
+  /** Umbraco created the document type. */
+  onCreated(unique: string): Promise<void> {
+    this.#unique = unique;
+    return this.#trigger();
+  }
+
+  /** Umbraco updated a document type; any other than this one is ignored. */
+  async onUpdated(unique: string): Promise<void> {
+    if (unique === this.#unique) {
+      await this.#trigger();
+    }
+  }
+
+  /** Whether leaving now would lose changes: the draft is dirty and no save is taking care of it. */
+  hasUnsavedChanges(): boolean {
+    const { draft } = this.#options;
+    const beingSaved = this.#waiting || (this.#sent !== undefined && draft.equals(this.#sent));
+
+    return draft.isDirty() && !beingSaved;
+  }
+
+  #trigger(): Promise<void> {
+    this.#waiting = true;
+    this.#running ??= this.#run();
+    return this.#running;
+  }
+
+  async #run(): Promise<void> {
+    while (this.#waiting) {
+      this.#waiting = false;
+      await this.#saveOnce();
+    }
+
+    this.#running = undefined;
+  }
+
+  async #saveOnce(): Promise<void> {
+    const { draft, getStructure } = this.#options;
+    const structure = getStructure();
+
+    if (structure) {
+      draft.rekey(structure.properties, structure.containerUniques);
+
+      // The server rejects document rules on an element type.
+      if (structure.isElement) {
+        draft.clearDocument();
+      }
+    }
+
+    if (!draft.isDirty()) {
+      return;
+    }
+
+    const sent = draft.get();
+    this.#sent = sent;
+    const result = await this.#send(sent);
+    this.#sent = undefined;
+
+    if (result.kind === 'saved') {
+      draft.markSaved(result.rules, sent);
+    } else if (!this.#waiting) {
+      this.#options.notifyFailure(this.#describe(result));
+    }
+  }
+
+  async #send(rules: RuleSet): Promise<SaveResult> {
+    try {
+      return await this.#options.save(this.#unique, rules);
+    } catch (error) {
+      return { kind: 'error', message: String(error) };
+    }
+  }
+
+  #describe(failure: Exclude<SaveResult, { kind: 'saved' }>): string {
+    const { localize, canRetry } = this.#options;
+
+    switch (failure.kind) {
+      case 'invalid':
+        return localize('docTypeRules_saveInvalid', failure.message);
+      case 'notFound':
+        return localize('docTypeRules_saveNotFound');
+      default:
+        return localize(canRetry() ? 'docTypeRules_saveFailed' : 'docTypeRules_saveFailedAfterLeaving');
+    }
+  }
+}

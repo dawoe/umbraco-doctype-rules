@@ -2,14 +2,14 @@
 
 An Umbraco package (`Umbraco.Community.DocTypeRules`) that adds editor guardrails to document types: prevent unpublish/delete, hide preview/links, creation restrictions, hide and read-only per user group, conditional display and conditional mandatory. `main` targets Umbraco 17 on .NET 10.
 
-Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is in progress: the rules table with its migrations, the rules store with its cache and cache refresher, the rules service (validation, effective rules, clean-up when document types change) the Management API that reads and writes rules and the client functions that call it are in place. No UI uses it yet.
+Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is in progress: the rules table with its migrations, the rules store with its cache and cache refresher, the rules service (validation, effective rules, clean-up when document types change), the Management API that reads and writes rules, the client functions that call it and the workspace context that saves rules with the document type are in place. No view edits rules yet.
 
 ## Where things are
 
 - `src/Umbraco.Community.DocTypeRules.slnx`: the solution.
 - `src/code/Umbraco.Community.DocTypeRules`: entry project and the only packed one; bundles the assemblies of the other projects and the client bundle as static web assets.
 - `src/code/*.Core` (shared constants and contracts), `*.Infrastructure` (`DocTypeRulesDbContext`, provider selection, migration at startup), `*.Persistence.Sqlite` and `*.Persistence.SqlServer` (provider and migrations per database), `*.BackOffice` (composer, Management API under `/umbraco/doctyperules/api/v1`, OpenAPI document `doctype-rules`).
-- `src/code/*.BackOffice.Client`: Vite + Lit + Vitest. Entry `src/entry.ts` registers `src/manifests.ts` and configures the generated API client (`src/api`, never edited by hand) from the auth context. `src/rules/rules.api.ts` maps the rules requests to result types; `src/localization` holds the English texts. Output goes to `*.BackOffice/wwwroot/App_Plugins/DocTypeRules` (git-ignored).
+- `src/code/*.BackOffice.Client`: Vite + Lit + Vitest. Entry `src/entry.ts` registers `src/manifests.ts`. `src/api` is the generated API client, never edited by hand; `src/rules/rules.requests.ts` calls it through Umbraco's `umbHttpClient` and `rules.api.ts` maps the answers to result types. `src/rules/rules-workspace.context.ts` connects `RulesDraft`, `RulesSaveCoordinator` and `UnsavedRulesGuard` to the document type workspace; `src/localization` holds the English texts. Output goes to `*.BackOffice/wwwroot/App_Plugins/DocTypeRules` (git-ignored).
 - `src/test/*.BackOffice.Tests` and `*.Infrastructure.Tests` (NUnit + Moq), `*.Integration.Tests` (Umbraco integration tests on SQLite; persistence tests on SQLite and SQL Server), `*.E2E` (Playwright with `@umbraco/playwright-testhelpers`).
 - `test-sites/Website-V17`: Umbraco 17 site on `https://localhost:44401`, profile `single-site`, unattended install.
 - `.github/workflows`: `build-and-test.yml` (reusable: jobs `build` and `e2e`), called by `pr-validation.yml`, `ci.yml` (prerelease to NuGet) and `release.yml` (stable to NuGet, tag, GitHub release).
@@ -74,6 +74,9 @@ npm run test:e2e
 - `UmbracoIntegrationTest` discovers composers but does not run them, and does not start the runtime unless `Boot = true` (so no migrations run). Derive from `DocTypeRulesTestBase`, which does both.
 - `NuGetAuditMode` is `direct`: the lock files pin Umbraco 17.0.0, whose transitive packages have advisories fixed in later 17.x releases.
 - `umbraco-package.json` carries a fixed version `17.0.0`; it is not stamped from the git version.
+- Most `@umbraco-cms/backoffice` modules do not load in Vitest (no browser). Keep logic in plain classes and mock Umbraco's modules in a test of a context; `observable-api` does load.
+- In a client context's `destroy`, call `super.destroy()` before destroying the states: it runs the `consumeContext` callbacks once more, and setting a destroyed state throws on Umbraco 17.4.
+- After a create, Umbraco replaces the create URL with the edit URL; a navigation guard must let that through.
 - Pack fails on purpose when the client bundle has not been built.
 
 ## Branching and releases
@@ -82,4 +85,4 @@ Trunk-based: short-lived `feature/<issue>-<slug>` and `fix/<issue>-<slug>` branc
 
 ## Deferred to spec 2 (foundation)
 
-- The "Rules" tab on document types and saving rules after the document type saves.
+- The "Rules" tab on document types.
