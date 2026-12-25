@@ -424,3 +424,19 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# Doctype Rules
+TestResults/
+test-results/
+playwright-report/
+*.DotSettings.user
+.superpowers/
+node_modules/
+artifacts/
+.auth/
+.env
+src/code/Umbraco.Community.DocTypeRules.BackOffice/wwwroot/App_Plugins/
+src/test/*/TEMP/
+src/test/*/appsettings-schema*.json
+src/test/*/umbraco-package-schema.json
+src/test/*/umbraco/Data/TEMP/

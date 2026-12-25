@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../Umbraco.Community.DocTypeRules.Infrastructure/Umbraco.Community.DocTypeRules.Infrastructure.csproj" />
+    <ProjectReference Include="../Umbraco.Community.DocTypeRules.BackOffice/Umbraco.Community.DocTypeRules.BackOffice.csproj" />
+    <ProjectReference Include="../Umbraco.Community.DocTypeRules.Persistence.Sqlite/Umbraco.Community.DocTypeRules.Persistence.Sqlite.csproj" />
+    <ProjectReference Include="../Umbraco.Community.DocTypeRules.Persistence.SqlServer/Umbraco.Community.DocTypeRules.Persistence.SqlServer.csproj" />
+  </ItemGroup>
+
+</Project>

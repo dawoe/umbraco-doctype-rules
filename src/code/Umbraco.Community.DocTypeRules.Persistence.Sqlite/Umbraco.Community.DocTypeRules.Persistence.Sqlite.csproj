@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Sqlite provider of the rules persistence. Not packable: the entry package bundles the dll. -->
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Umbraco.Community.DocTypeRules.Infrastructure/Umbraco.Community.DocTypeRules.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

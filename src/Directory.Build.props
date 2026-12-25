@@ -1,0 +1,67 @@
+<Project>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <DisableImplicitNuGetFallbackFolder>true</DisableImplicitNuGetFallbackFolder>
+    <WarningsAsErrors>Nullable</WarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- The lock files pin the lowest supported Umbraco (17.0.0); its transitive packages have advisories that newer
+         17.x releases fix. Consumers resolve their own Umbraco version, so only direct references are audited here. -->
+    <NuGetAuditMode>direct</NuGetAuditMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Umbraco.Cms.Web.Website" />
+    <PackageReference Include="Umbraco.Cms.Core" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="StyleCop.Analyzers">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="..\..\stylecop.json" />
+  </ItemGroup>
+
+  <PropertyGroup>
+      <Authors>Dave Woestenborghs and contributors</Authors>
+      <Product>Umbraco.Community.DocTypeRules</Product>
+      <Company>Umbraco community</Company>
+      <PackageProjectUrl>https://github.com/dawoe/umbraco-doctype-rules</PackageProjectUrl>
+      <RepositoryUrl>https://github.com/dawoe/umbraco-doctype-rules</RepositoryUrl>
+      <PackageIconUrl />
+      <PackageIcon>logo.png</PackageIcon>
+      <PackageReadmeFile>readme.md</PackageReadmeFile>
+      <Description>Extra per-document-type rules for the Umbraco backoffice: restrictions, visibility and conditional properties.</Description>
+      <PackageTags>umbraco, umbraco-marketplace</PackageTags>
+      <RepositoryType>git</RepositoryType>
+      <Copyright>Copyright &#169; Dave Woestenborghs and contributors.</Copyright>
+      <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    </PropertyGroup>
+
+  <PropertyGroup>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>$(AssemblyName).Tests</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>DynamicProxyGenAssembly2</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../assets/logo.png" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="../../assets/readme.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+</Project>
