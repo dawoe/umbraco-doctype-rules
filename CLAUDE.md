@@ -59,7 +59,7 @@ npm run test:e2e
 - The API controllers are `internal`; `DocTypeRulesControllerFeatureProvider` makes MVC find them, so a new one must derive from `DocTypeRulesControllerBase`.
 - The API has its own models: a typed member added to a rules section class must also be added to its model and to `RuleModelMapper`, or a save through the API drops it.
 - The OpenAPI operation id is the action name in camel case; it becomes the function name in the generated client.
-- `GET /effective` accepts 200 keys, but Kestrel's default request line limit (8 KB) rejects a URL with more than about 195.
+- `GET /effective` accepts at most 40 keys, so the query string (about 41 characters per key) stays under the 2048 characters IIS allows by default. A caller with more keys sends several requests.
 - The 17.0.0 test package does not let `CustomMvcSetup` be overridden; API tests add the application part in `CustomTestSetup`.
 - A typed member added to a rules section class (`DocumentRules`, `PropertyRules`, `ContainerRules`) must be added to its `IsEmpty`, or a set holding only that member is deleted instead of saved.
 - Umbraco's runtime cache does not store null, and the integration test host disables caching and delivers no server messages; see `DocTypeRulesTestBase.CustomTestSetup`.

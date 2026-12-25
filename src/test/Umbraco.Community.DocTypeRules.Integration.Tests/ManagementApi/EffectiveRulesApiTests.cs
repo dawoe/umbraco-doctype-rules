@@ -109,27 +109,30 @@ internal sealed class EffectiveRulesApiTests : RulesApiTestBase<GetEffectiveRule
     {
         await this.SignInAsync("dtrEffectiveNone");
 
+        // A document type exists that was not asked for; it must not show up.
+        await this.CreateTypeAsync("dtrNotAskedFor");
+
         using HttpResponseMessage response = await this.GetAsync("/effective");
 
         Assert.That((await ReadJsonAsync(response, HttpStatusCode.OK))["items"]!.AsArray(), Is.Empty);
     }
 
     /// <summary>
-    /// At most 200 keys are accepted.
+    /// At most 40 keys are accepted, so the URL stays short enough for a server with default limits.
     /// </summary>
     /// <returns>A task.</returns>
     [Test]
-    public async Task MoreThan200Keys_Returns400()
+    public async Task MoreThan40Keys_Returns400()
     {
         await this.SignInAsync("dtrEffectiveMany");
-        Guid[] keys = [.. Enumerable.Range(0, 201).Select(_ => Guid.NewGuid())];
+        Guid[] keys = [.. Enumerable.Range(0, 41).Select(_ => Guid.NewGuid())];
 
-        using HttpResponseMessage allowed = await this.GetAsync(Query(keys[..200]));
+        using HttpResponseMessage allowed = await this.GetAsync(Query(keys[..40]));
         using HttpResponseMessage tooMany = await this.GetAsync(Query(keys));
 
         await ReadJsonAsync(allowed, HttpStatusCode.OK);
         JsonNode json = await ReadJsonAsync(tooMany, HttpStatusCode.BadRequest);
-        Assert.That(json["detail"]!.GetValue<string>(), Does.Contain("200"));
+        Assert.That(json["detail"]!.GetValue<string>(), Does.Contain("40"));
     }
 
     private static string Query(params Guid[] keys) => "/effective?" + string.Join('&', keys.Select(k => $"key={k}"));

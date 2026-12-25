@@ -21,12 +21,13 @@ namespace Umbraco.Community.DocTypeRules.BackOffice.Controllers;
 internal sealed class GetEffectiveRulesController(IDocTypeRulesService rulesService, IBackOfficeSecurityAccessor backOfficeSecurityAccessor)
     : DocTypeRulesControllerBase
 {
-    private const int MaximumKeys = 200;
+    // Each key takes about 41 characters of the query string; IIS rejects more than 2048 by default.
+    private const int MaximumKeys = 40;
 
     /// <summary>
     /// Gets the effective rules of several document types.
     /// </summary>
-    /// <param name="keys">The keys of the document types, at most 200.</param>
+    /// <param name="keys">The keys of the document types, at most 40: more would make the URL too long for a server with default limits (IIS).</param>
     /// <param name="cancellationToken">The request's cancellation token.</param>
     /// <returns>The effective rules, or problem details.</returns>
     [HttpGet("effective")]

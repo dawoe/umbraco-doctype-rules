@@ -51,7 +51,7 @@ The package has its own API under `/umbraco/doctyperules/api/v1`, for signed-in 
 |---|---|---|
 | `GET /document-type/{key}` | Settings section | The rules of a document type, with warnings. |
 | `PUT /document-type/{key}` | Settings section | Replaces them. |
-| `GET /effective?key=...&key=...` | Content section | The rules that apply to content of the given document types, including those of compositions. At most 200 keys. |
+| `GET /effective?key=...&key=...` | Content section | The rules that apply to content of the given document types, including those of compositions. At most 40 keys per request, because of the URL length a default IIS accepts. |
 
 ## Database migrations
 
