@@ -1,0 +1,51 @@
+# Every push to main or a release branch publishes a prerelease package (17.0.<height>-g<commit>) to NuGet.
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'release/v*'
+
+permissions:
+  contents: read
+
+env:
+  NuGetDirectory: ${{ github.workspace }}/nuget
+
+jobs:
+  validate:
+    uses: ./.github/workflows/build-and-test.yml
+
+  # "validate" is the build job and the e2e job together: nothing is published unless both pass.
+  deploy:
+    runs-on: ubuntu-latest
+    needs: [ validate ]
+    permissions:
+      contents: read
+      id-token: write  # enable GitHub OIDC token issuance for this job
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nuget
+          path: ${{ env.NuGetDirectory }}
+
+      - name: Setup .NET Core
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # Get a short-lived NuGet API key
+      - name: NuGet login (OIDC to temp API key)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      # --skip-duplicate: a retried run skips the package that is already published.
+      - name: Publish NuGet package
+        shell: pwsh
+        run: |
+          foreach($file in (Get-ChildItem "${{ env.NuGetDirectory }}" -Recurse -Include *.nupkg)) {
+              dotnet nuget push $file --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          }

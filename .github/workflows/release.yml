@@ -1,0 +1,101 @@
+# Started by hand on main or a release branch: publishes the stable package (17.0.<height>) to NuGet, tags the
+# commit v<version> and creates the GitHub release with generated notes. Safe to run again after a failure.
+name: Release
+
+on:
+  workflow_dispatch:
+
+# One release per branch at a time; a second run waits for the first.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NuGetDirectory: ${{ github.workspace }}/nuget
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the branch
+        if: github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/v')
+        run: |
+          echo "Releases run from main or release/v* only."
+          exit 1
+
+  validate:
+    needs: [ guard ]
+    uses: ./.github/workflows/build-and-test.yml
+    with:
+      public-release: true
+
+  # "validate" is the build job and the e2e job together: nothing is published unless both pass.
+  deploy:
+    runs-on: ubuntu-latest
+    needs: [ validate ]
+    permissions:
+      contents: write  # create the tag and the GitHub release
+      id-token: write  # enable GitHub OIDC token issuance for this job
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nuget
+          path: ${{ env.NuGetDirectory }}
+
+      - name: Read the version
+        id: version
+        shell: pwsh
+        run: |
+          $packages = @(Get-ChildItem "${{ env.NuGetDirectory }}" -Recurse -Filter *.nupkg | Where-Object { $_.Name -notlike '*.symbols.nupkg' })
+          if ($packages.Count -ne 1) { throw "Expected exactly one package, found $($packages.Count)." }
+          $version = $packages[0].BaseName -replace '^Umbraco\.Community\.DocTypeRules\.', ''
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "'$version' is not a stable version; a release never publishes a prerelease." }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=v$version" >> $env:GITHUB_OUTPUT
+
+      - name: Setup .NET Core
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # Get a short-lived NuGet API key
+      - name: NuGet login (OIDC to temp API key)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      # --skip-duplicate: a retried run skips the package that is already published.
+      - name: Publish NuGet package
+        shell: pwsh
+        run: |
+          foreach($file in (Get-ChildItem "${{ env.NuGetDirectory }}" -Recurse -Include *.nupkg)) {
+              dotnet nuget push $file --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          }
+
+      - name: Tag the released commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if gh api "repos/${{ github.repository }}/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            echo "Tag $TAG already exists."
+          else
+            gh api "repos/${{ github.repository }}/git/refs" -f "ref=refs/tags/$TAG" -f "sha=${{ github.sha }}" > /dev/null
+            echo "Created tag $TAG on ${{ github.sha }}."
+          fi
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if gh release view "$TAG" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+            echo "Release $TAG already exists."
+          else
+            gh release create "$TAG" --repo "${{ github.repository }}" --title "$TAG" --generate-notes --verify-tag \
+              "${{ env.NuGetDirectory }}"/*.nupkg "${{ env.NuGetDirectory }}"/*.snupkg
+          fi

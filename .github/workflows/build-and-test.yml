@@ -1,0 +1,162 @@
+# Reusable: builds, tests and packs the package (job "build") and runs the E2E tests against the Umbraco 17 test site
+# (job "e2e"). Called by pr-validation.yml, ci.yml and release.yml, so all three prove the same thing.
+name: Build and test
+
+on:
+  workflow_call:
+    inputs:
+      public-release:
+        description: Pack a stable version (17.0.<height>) instead of a prerelease (17.0.<height>-g<commit>).
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  BUILD_CONFIG: 'Release'
+  NuGetDirectory: ${{ github.workspace }}/nuget
+  CLIENT_DIR: src/code/Umbraco.Community.DocTypeRules.BackOffice.Client
+  E2E_DIR: src/test/Umbraco.Community.DocTypeRules.E2E
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # Full history: the version is the git height since version.json last changed.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      - name: Setup dotnet
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: NPM install
+        run: npm ci
+        working-directory: ${{ env.CLIENT_DIR }}
+
+      - name: NPM test
+        run: npm test
+        working-directory: ${{ env.CLIENT_DIR }}
+
+      - name: NPM build
+        run: npm run build
+        working-directory: ${{ env.CLIENT_DIR }}
+
+      - name: Test the package check
+        shell: pwsh
+        run: ./.github/scripts/tests/check-package.tests.ps1
+
+      - name: Restore
+        run: dotnet restore --locked-mode
+        working-directory: src/
+
+      # The build must be free of warnings; this is where that rule is enforced.
+      - name: Build
+        run: dotnet build -c ${{ env.BUILD_CONFIG }} --no-restore -warnaserror -p:PublicRelease=${{ inputs.public-release }}
+        working-directory: src/
+
+      - name: Test
+        run: dotnet test -c ${{ env.BUILD_CONFIG }} --no-restore --no-build /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura
+        working-directory: src/
+
+      # No --no-build: pack at solution level fails with NETSDK1085 (a referenced project invokes Build).
+      - name: Pack
+        run: dotnet pack -c ${{ env.BUILD_CONFIG }} --no-restore -p:PublicRelease=${{ inputs.public-release }} --output ${{ env.NuGetDirectory }}
+        working-directory: src/
+
+      - name: Check package content
+        shell: pwsh
+        run: ./.github/scripts/check-package.ps1 -PackageDirectory "${{ env.NuGetDirectory }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuget
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            ${{ env.NuGetDirectory }}/*.nupkg
+            ${{ env.NuGetDirectory }}/*.snupkg
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      - name: Setup dotnet
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Client install
+        run: npm ci
+        working-directory: ${{ env.CLIENT_DIR }}
+
+      - name: Client build
+        run: npm run build
+        working-directory: ${{ env.CLIENT_DIR }}
+
+      # Kestrel needs a certificate for the https endpoint. On Linux the dev cert cannot be trusted, so it is only
+      # created; Playwright uses ignoreHTTPSErrors and curl uses -k.
+      - name: Create dev certificate
+        run: dotnet dev-certs https
+
+      - name: Build test site
+        run: dotnet build test-sites/Website-V17 -c ${{ env.BUILD_CONFIG }}
+
+      # The single-site profile installs Umbraco unattended on an empty SQLite database with a test-only user.
+      - name: Start test site
+        run: |
+          nohup dotnet run --project test-sites/Website-V17 -c ${{ env.BUILD_CONFIG }} --no-build --launch-profile single-site > "$RUNNER_TEMP/site.log" 2>&1 &
+
+      - name: Wait for test site
+        run: |
+          for i in $(seq 1 36); do
+            if curl -ks https://localhost:44401/umbraco/management/api/v1/server/status | grep -q '"serverStatus":"Run"'; then
+              echo "Site is running after $((i * 5)) seconds"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Site did not reach run level within 3 minutes. Site log follows."
+          cat "$RUNNER_TEMP/site.log"
+          exit 1
+
+      - name: E2E install dependencies
+        run: npm ci
+        working-directory: ${{ env.E2E_DIR }}
+
+      - name: E2E install Chromium
+        run: npx playwright install --with-deps chromium
+        working-directory: ${{ env.E2E_DIR }}
+
+      # .env.example holds the test site's URL and its test-only login.
+      - name: E2E tests
+        run: |
+          cp .env.example .env
+          npm run test:e2e
+        working-directory: ${{ env.E2E_DIR }}
+
+      - name: Upload E2E results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/site.log
+            ${{ env.E2E_DIR }}/test-results
+            ${{ env.E2E_DIR }}/playwright-report

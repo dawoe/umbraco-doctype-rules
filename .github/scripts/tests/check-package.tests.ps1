@@ -1,0 +1,82 @@
+# Self-test for check-package.ps1. Builds fixture packages in a temp folder and asserts exit code and message.
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$script = Join-Path $PSScriptRoot '..' 'check-package.ps1'
+$failures = 0
+
+$complete = @(
+    'lib/net10.0/Umbraco.Community.DocTypeRules.dll',
+    'lib/net10.0/Umbraco.Community.DocTypeRules.Core.dll',
+    'lib/net10.0/Umbraco.Community.DocTypeRules.Infrastructure.dll',
+    'lib/net10.0/Umbraco.Community.DocTypeRules.BackOffice.dll',
+    'lib/net10.0/Umbraco.Community.DocTypeRules.Persistence.Sqlite.dll',
+    'lib/net10.0/Umbraco.Community.DocTypeRules.Persistence.SqlServer.dll',
+    'staticwebassets/App_Plugins/DocTypeRules/entry-point.js',
+    'staticwebassets/App_Plugins/DocTypeRules/umbraco-package.json',
+    'logo.png',
+    'readme.md'
+)
+
+function New-Package {
+    param([string] $Path, [string[]] $Entries, [hashtable] $Content = @{})
+
+    $zip = [System.IO.Compression.ZipFile]::Open($Path, 'Create')
+    try {
+        foreach ($entry in $Entries) {
+            $writer = New-Object System.IO.StreamWriter($zip.CreateEntry($entry).Open())
+            try { $writer.Write($(if ($Content.ContainsKey($entry)) { $Content[$entry] } else { 'x' })) }
+            finally { $writer.Dispose() }
+        }
+    }
+    finally {
+        $zip.Dispose()
+    }
+}
+
+function Invoke-Case {
+    param([string] $Name, [scriptblock] $Arrange, [int] $ExpectedExit, [string] $ExpectedFragment = '')
+
+    $root = Join-Path ([IO.Path]::GetTempPath()) ("checkpackage-" + [guid]::NewGuid())
+    New-Item -ItemType Directory -Path $root | Out-Null
+    & $Arrange $root
+
+    $output = & pwsh -NoProfile -File $script -PackageDirectory $root 2>&1 | Out-String
+    $exit = $LASTEXITCODE
+    Remove-Item $root -Recurse -Force
+
+    $ok = ($exit -eq $ExpectedExit) -and ($output -like "*$ExpectedFragment*")
+    if ($ok) {
+        Write-Host "PASS $Name"
+    }
+    else {
+        Write-Host "FAIL $Name (exit $exit, expected $ExpectedExit; expected fragment '$ExpectedFragment')`n$output"
+        $script:failures++
+    }
+}
+
+Invoke-Case 'complete package' { param($root) New-Package (Join-Path $root 'a.1.0.0.nupkg') $complete } 0
+Invoke-Case 'missing assembly' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*.Core.dll' })
+} 1 'is missing'
+Invoke-Case 'localhost in the client bundle' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') $complete @{ 'staticwebassets/App_Plugins/DocTypeRules/entry-point.js' = 'fetch("https://localhost:44401")' }
+} 1 'localhost'
+Invoke-Case 'two packages' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') $complete
+    New-Package (Join-Path $root 'b.1.0.0.nupkg') $complete
+} 1 'Expected exactly one'
+Invoke-Case 'package with its symbols package' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') $complete
+    New-Package (Join-Path $root 'a.1.0.0.symbols.nupkg') @('lib/net10.0/a.pdb')
+} 0
+
+if ($failures -gt 0) {
+    Write-Host "$failures case(s) failed"
+    exit 1
+}
+
+Write-Host 'All cases passed'

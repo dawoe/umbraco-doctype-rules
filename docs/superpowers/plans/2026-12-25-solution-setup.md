@@ -37,7 +37,6 @@ MSYS_NO_PATHCONV=1 git -C /c/forks/umbraco-page-not-found-tracker show v17/devel
 - `scripts/add-migration.ps1`, `scripts/check-pending-model-changes.ps1`, the `dotnet-ef` tool manifest and the "check pending model changes" workflow step.
 - The SQL Server service container in the workflows.
 - `Umbraco.Community.DocTypeRules.Infrastructure.Tests` (Infrastructure has nothing to test yet).
-- `PackageIcon`: no logo exists. Leave it out until one is supplied.
 
 ## Review Focus
 
@@ -66,7 +65,7 @@ MSYS_NO_PATHCONV=1 git -C /c/forks/umbraco-page-not-found-tracker show v17/devel
 - Produces: `public sealed class BackOfficeComposer : IComposer` that registers the package's OpenAPI document named `DocTypeRulesConstants.ApiName` with title `Doctype Rules Management API`, the way the reference's `BackOfficeComposer` does (keep only the document registration).
 
 Decisions:
-- `Directory.Build.props`: copy from the reference; `TargetFramework` `net10.0`; product, URLs and description for this repository (`https://github.com/dawoe/umbraco-doctype-rules`, description "Extra per-document-type rules for the Umbraco backoffice: restrictions, visibility and conditional properties."); remove `AssemblyVersion`, `VersionPrefix`, `PackageIcon` and the logo item; keep the readme item.
+- `Directory.Build.props`: copy from the reference; `TargetFramework` `net10.0`; product, URLs and description for this repository (`https://github.com/dawoe/umbraco-doctype-rules`, description "Extra per-document-type rules for the Umbraco backoffice: restrictions, visibility and conditional properties."); remove `AssemblyVersion` and `VersionPrefix`; keep `PackageIcon`, the logo item and the readme item (`src/assets/logo.png` and `logo.svg` already exist on this branch).
 - `Directory.Packages.props`: Umbraco packages at `[17.0.0,18.0.0)`; test packages as in the reference; no `Microsoft.EntityFrameworkCore.Design` and no `Umbraco.Cms.Persistence.EFCore` yet.
 - Project references: Infrastructure → Core; BackOffice → Core; both Persistence projects → Infrastructure; entry → Infrastructure, BackOffice, both Persistence projects. All but the entry project have `IsPackable=false`. The Persistence projects contain no code yet.
 - The slnx lists the code projects and `BackOffice.Tests`. Later tasks add their projects.
@@ -169,11 +168,11 @@ Decisions:
 
   No `publicReleaseRefSpec`: only the release workflow makes a public release, by passing `-p:PublicRelease=true`.
 - `Nerdbank.GitVersioning` is added to `Directory.Packages.props` and referenced in `src/Directory.Build.props` with `PrivateAssets="all"`.
-- `check-package.ps1`: copy from the reference. Expected entries: the six assemblies under `lib/net10.0/` (`Umbraco.Community.DocTypeRules.dll`, `.Core.dll`, `.Infrastructure.dll`, `.BackOffice.dll`, `.Persistence.Sqlite.dll`, `.Persistence.SqlServer.dll`), `staticwebassets/App_Plugins/DocTypeRules/entry-point.js` and `staticwebassets/App_Plugins/DocTypeRules/umbraco-package.json`. Keep the `localhost` check.
+- `check-package.ps1`: copy from the reference. Expected entries: the six assemblies under `lib/net10.0/` (`Umbraco.Community.DocTypeRules.dll`, `.Core.dll`, `.Infrastructure.dll`, `.BackOffice.dll`, `.Persistence.Sqlite.dll`, `.Persistence.SqlServer.dll`), `staticwebassets/App_Plugins/DocTypeRules/entry-point.js` `staticwebassets/App_Plugins/DocTypeRules/umbraco-package.json`, `logo.png` and `readme.md`. Keep the `localhost` check.
 - `check-package.tests.ps1`: plain PowerShell in the style of the reference's `.github/scripts/tests/check-doc-links.tests.ps1`. It builds small zip files named `*.nupkg` in a temp folder.
 
 - [ ] **Step 1: Write the failing script tests.** Cases and expected results:
-  - a package with all eight entries: passes
+  - a package with all ten entries: passes
   - a package without `lib/net10.0/Umbraco.Community.DocTypeRules.Core.dll`: throws, message contains `is missing`
   - a package whose `entry-point.js` contains `https://localhost:44401`: throws, message contains `localhost`
   - a folder with two `.nupkg` files: throws, message contains `Expected exactly one`
@@ -249,7 +248,7 @@ public void Umbraco_Boots_WithThePackageOpenApiDocumentRegistered()
 **Interfaces:**
 - Consumes: the test site from Task 4 at `https://localhost:44401` with the test-only user.
 
-Decisions: copy every file except the feature specs from the reference. The E2E tests run locally against a running test site, as in the reference; the workflows do not run them.
+Decisions: copy every file except the feature specs from the reference. The tests run against a running test site, locally and in the workflows (Task 6). `playwright.config.ts` keeps `ignoreHTTPSErrors: true`, so the runner's untrusted development certificate is not a problem.
 
 - [ ] **Step 1: Create the project files and run `npm install` and `npx playwright install chromium`.**
 
@@ -270,19 +269,26 @@ Decisions: copy every file except the feature specs from the reference. The E2E 
 
 Decisions:
 - Shared build job in all three (copy the step list from the reference's `pr-validation.yml` on `v17/develop`): checkout with `fetch-depth: 0`, Node `24.x`, .NET `10.x`, client `npm ci` / `npm test` / `npm run build`, `pwsh .github/scripts/tests/check-package.tests.ps1`, `dotnet restore --locked-mode`, build, test with coverage, pack, `check-package.ps1`, upload the `nuget` artifact. No SQL Server service, no pending-model-changes step, no doc checks.
-- `pr-validation.yml`: `on: pull_request` for branches `main` and `release/v*`. Build job only. `permissions: contents: read`.
-- `ci.yml`: `on: push` for branches `main` and `release/v*`. Build job, then a `deploy` job that pushes the prerelease package to NuGet with OIDC login (`NuGet/login@v1`, `secrets.NUGET_USER`) and `--skip-duplicate`, as the reference's `beta-release.yml` does.
+- `e2e` job, in all three workflows, next to the build job (the reference has no such job; this is new):
+  - checkout, Node `24.x`, .NET `10.x`, client `npm ci` and `npm run build`;
+  - `dotnet dev-certs https`, then `dotnet build test-sites/Website-V17 -c Release`;
+  - start the site in the background with `dotnet run --project test-sites/Website-V17 -c Release --no-build --launch-profile single-site`, writing its output to `site.log`;
+  - wait until `https://localhost:44401/umbraco/management/api/v1/server/status` answers with `"serverStatus":"Run"` (poll every 5 seconds, give up after 3 minutes and print `site.log`);
+  - in the E2E project: `npm ci`, `npx playwright install --with-deps chromium`, copy `.env.example` to `.env`, `npm run test:e2e`;
+  - on failure upload `site.log` and Playwright's `test-results` folder as an artifact.
+- `pr-validation.yml`: `on: pull_request` for branches `main` and `release/v*`. Build and `e2e` jobs. `permissions: contents: read`.
+- `ci.yml`: `on: push` for branches `main` and `release/v*`. Build and `e2e` jobs, then a `deploy` job (`needs: [build, e2e]`) that pushes the prerelease package to NuGet with OIDC login (`NuGet/login@v1`, `secrets.NUGET_USER`) and `--skip-duplicate`, as the reference's `beta-release.yml` does.
 - `release.yml`: `on: workflow_dispatch`.
   - First step of the build job fails with `Releases run from main or release/v* only.` unless `github.ref` is `refs/heads/main` or starts with `refs/heads/release/v`.
   - Pack with `-p:PublicRelease=true`.
-  - `deploy` job (`permissions: contents: write, id-token: write`): push to NuGet with `--skip-duplicate`; read the version from the `.nupkg` file name; fail if it contains `-`; create and push the tag `v<version>` on `github.sha` unless the tag already exists; run `gh release create v<version> --generate-notes --verify-tag` with the `.nupkg` and `.snupkg` attached unless the release already exists.
+  - `deploy` job (`needs: [build, e2e]`, `permissions: contents: write, id-token: write`): push to NuGet with `--skip-duplicate`; read the version from the `.nupkg` file name; fail if it contains `-`; create and push the tag `v<version>` on `github.sha` unless the tag already exists; run `gh release create v<version> --generate-notes --verify-tag` with the `.nupkg` and `.snupkg` attached unless the release already exists.
   - Order: NuGet push, then tag, then release.
 
 - [ ] **Step 1: Write the three workflow files.**
 
 - [ ] **Step 2: Lint them.** Run `actionlint` if available (`go run github.com/rhysd/actionlint/cmd/actionlint@latest` or the downloaded binary); otherwise parse each file with `pwsh -c "ConvertFrom-Yaml"` or `python -c "import yaml,sys; yaml.safe_load(open(sys.argv[1]))"`. Expected: no errors.
 
-- [ ] **Step 3: Check the Review Focus items by reading the files:** every `actions/checkout` has `fetch-depth: 0`; the release guard is the first step and runs before any publish step; tag and release creation are each skipped when they already exist; nothing in `pr-validation.yml` publishes.
+- [ ] **Step 3: Check the Review Focus items by reading the files:** every `actions/checkout` has `fetch-depth: 0`; the release guard is the first step and runs before any publish step; tag and release creation are each skipped when they already exist; nothing in `pr-validation.yml` publishes; every `deploy` job needs both `build` and `e2e`.
 
 - [ ] **Step 4: Commit** (`ci: add PR validation, prerelease and release workflows`).
 
@@ -311,5 +317,4 @@ Content decisions:
 
 ## Needs Dave (cannot be done from the repository)
 
-- On nuget.org: a trusted-publishing policy for `dawoe/umbraco-doctype-rules` covering `ci.yml` and `release.yml`, and the repository secret `NUGET_USER`. Until then the `deploy` jobs fail; the build jobs still pass.
-- A logo, if the package should have an icon.
+- The NuGet user is set up. Check that the trusted-publishing policy on nuget.org names both workflow files, `ci.yml` and `release.yml`, and that the repository secret `NUGET_USER` exists; a policy for a different file name makes the `deploy` job fail at login.

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../../code/Umbraco.Community.DocTypeRules.BackOffice/Umbraco.Community.DocTypeRules.BackOffice.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,13 @@
+{
+    "$schema": "../node_modules/@umbraco-cms/backoffice/dist-cms/umbraco-package-schema.json",
+    "name": "DocTypeRules",
+    "version": "17.0.0",
+    "extensions": [
+        {
+            "type": "backofficeEntryPoint",
+            "alias": "DocTypeRules.EntryPoint",
+            "name": "DocTypeRules Entry Point",
+            "js": "/App_Plugins/DocTypeRules/entry-point.js"
+        }
+    ]
+}
