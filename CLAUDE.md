@@ -2,14 +2,14 @@
 
 An Umbraco package (`Umbraco.Community.DocTypeRules`) that adds editor guardrails to document types: prevent unpublish/delete, hide preview/links, creation restrictions, hide and read-only per user group, conditional display and conditional mandatory. `main` targets Umbraco 17 on .NET 10.
 
-Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is in progress: the rules table with its migrations, the rules store with its cache and cache refresher, the rules service (validation, effective rules, clean-up when document types change) and the Management API that reads and writes rules are in place. No UI uses it yet.
+Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is in progress: the rules table with its migrations, the rules store with its cache and cache refresher, the rules service (validation, effective rules, clean-up when document types change) the Management API that reads and writes rules and the client functions that call it are in place. No UI uses it yet.
 
 ## Where things are
 
 - `src/Umbraco.Community.DocTypeRules.slnx`: the solution.
 - `src/code/Umbraco.Community.DocTypeRules`: entry project and the only packed one; bundles the assemblies of the other projects and the client bundle as static web assets.
 - `src/code/*.Core` (shared constants and contracts), `*.Infrastructure` (`DocTypeRulesDbContext`, provider selection, migration at startup), `*.Persistence.Sqlite` and `*.Persistence.SqlServer` (provider and migrations per database), `*.BackOffice` (composer, Management API under `/umbraco/doctyperules/api/v1`, OpenAPI document `doctype-rules`).
-- `src/code/*.BackOffice.Client`: Vite + Lit + Vitest. Entry `src/entry.ts` registers `src/manifests.ts`. Output goes to `*.BackOffice/wwwroot/App_Plugins/DocTypeRules` (git-ignored).
+- `src/code/*.BackOffice.Client`: Vite + Lit + Vitest. Entry `src/entry.ts` registers `src/manifests.ts` and configures the generated API client (`src/api`, never edited by hand) from the auth context. `src/rules/rules.api.ts` maps the rules requests to result types; `src/localization` holds the English texts. Output goes to `*.BackOffice/wwwroot/App_Plugins/DocTypeRules` (git-ignored).
 - `src/test/*.BackOffice.Tests` and `*.Infrastructure.Tests` (NUnit + Moq), `*.Integration.Tests` (Umbraco integration tests on SQLite; persistence tests on SQLite and SQL Server), `*.E2E` (Playwright with `@umbraco/playwright-testhelpers`).
 - `test-sites/Website-V17`: Umbraco 17 site on `https://localhost:44401`, profile `single-site`, unattended install.
 - `.github/workflows`: `build-and-test.yml` (reusable: jobs `build` and `e2e`), called by `pr-validation.yml`, `ci.yml` (prerelease to NuGet) and `release.yml` (stable to NuGet, tag, GitHub release).
@@ -21,6 +21,9 @@ Status: the solution, pipeline and release process exist (spec 1). No rule is bu
 ```
 # client, in src/code/Umbraco.Community.DocTypeRules.BackOffice.Client
 npm ci && npm test && npm run build
+# regenerate src/api (committed) after the Management API changes; test site running
+$env:NODE_TLS_REJECT_UNAUTHORIZED = '0'  # local self-signed certificate only
+npm run generate-client
 
 # server, in src
 dotnet build
@@ -79,5 +82,4 @@ Trunk-based: short-lived `feature/<issue>-<slug>` and `fix/<issue>-<slug>` branc
 
 ## Deferred to spec 2 (foundation)
 
-- The generated Management API client.
 - The "Rules" tab on document types and saving rules after the document type saves.

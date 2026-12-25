@@ -13,6 +13,7 @@ $complete = @(
     'lib/net10.0/Umbraco.Community.DocTypeRules.Persistence.SqlServer.dll',
     'staticwebassets/App_Plugins/DocTypeRules/entry-point.js',
     'staticwebassets/App_Plugins/DocTypeRules/umbraco-package.json',
+    'staticwebassets/App_Plugins/DocTypeRules/en-AbC123.js',
     'logo.png',
     'readme.md'
 )
@@ -59,6 +60,10 @@ Invoke-Case 'missing assembly' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*.Core.dll' })
 } 1 'is missing'
+Invoke-Case 'missing localization chunk' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/en-*.js' })
+} 1 'en-*.js'
 Invoke-Case 'localhost in the client bundle' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') $complete @{ 'staticwebassets/App_Plugins/DocTypeRules/entry-point.js' = 'fetch("https://localhost:44401")' }

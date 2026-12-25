@@ -53,6 +53,15 @@ The package has its own API under `/umbraco/doctyperules/api/v1`, for signed-in 
 | `PUT /document-type/{key}` | Settings section | Replaces them. |
 | `GET /effective?key=...&key=...` | Content section | The rules that apply to content of the given document types, including those of compositions. At most 40 keys per request, because of the URL length a default IIS accepts. |
 
+The client calls it through a generated TypeScript client in `src/code/Umbraco.Community.DocTypeRules.BackOffice.Client/src/api`, which is committed and never edited by hand. Regenerate it after a change to the API: start the test site, then run (PowerShell, in the client folder)
+
+```
+$env:NODE_TLS_REJECT_UNAUTHORIZED = '0'
+npm run generate-client
+```
+
+The variable turns off certificate checks for the self-signed development certificate. Set it in that shell only and close it afterwards. Set `OPENAPI_URL` to generate from another site. The client uses Umbraco's auth context, configured in `src/entry.ts`, for its server URL and token.
+
 ## Database migrations
 
 The package stores its rules in its own table (`docTypeRules`), with its own EF Core migrations history table (`__docTypeRulesMigrations`). The migrations run when Umbraco starts. Each database provider has its own migrations, in `src/code/*.Persistence.Sqlite` and `*.Persistence.SqlServer`.

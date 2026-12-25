@@ -29,6 +29,11 @@ $expected = @(
     'readme.md'
 )
 
+# Chunks the client bundle loads on demand; their names carry a content hash.
+$expectedPatterns = @(
+    'staticwebassets/App_Plugins/DocTypeRules/en-*.js'
+)
+
 $clientPrefix = 'staticwebassets/App_Plugins/DocTypeRules/'
 
 $zip = [System.IO.Compression.ZipFile]::OpenRead($packages[0].FullName)
@@ -54,7 +59,8 @@ if ($withLocalhost.Count -gt 0) {
     throw "Package '$($packages[0].Name)' has 'localhost' in the client bundle: $($withLocalhost -join ', ')"
 }
 
-$missing = @($expected | Where-Object { $entries -notcontains $_ })
+$missing = @($expected | Where-Object { $entries -notcontains $_ }) +
+    @($expectedPatterns | Where-Object { @($entries -like $_).Count -eq 0 })
 if ($missing.Count -gt 0) {
     Write-Host "Package entries:"
     $entries | ForEach-Object { Write-Host "  $_" }
