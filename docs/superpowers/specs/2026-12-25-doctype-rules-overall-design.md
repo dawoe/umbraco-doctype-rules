@@ -194,7 +194,7 @@ files as the reference.
   `release/v18`. **(decided)** Fixes are cherry-picked between lines. **(my call, as in the reference)**
 - **Versioning from git (decided), with Nerdbank.GitVersioning (my call).** `version.json` sets major.minor; the patch
   comes from git height. The package major equals the Umbraco major (17.x for Umbraco 17), as in the reference. Builds
-  of `main` between releases publish as prereleases.
+  of `main` between releases publish as prereleases on MyGet.
 - **Workflows:** PR validation; a build on every push to `main` and `release/*`; a manually started release that
   builds, tests, packs, pushes to NuGet, tags the commit with the released version and creates a GitHub release with
   generated release notes. **(decided: tag and release notes)**
