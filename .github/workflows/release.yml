@@ -56,10 +56,11 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
           "tag=v$version" >> $env:GITHUB_OUTPUT
 
+      # No checkout in this job, so there is no global.json to read; any .NET 10 SDK can push the package.
       - name: Setup .NET Core
         uses: actions/setup-dotnet@v4
         with:
-          global-json-file: global.json
+          dotnet-version: '10.x'
 
       # Get a short-lived NuGet API key
       - name: NuGet login (OIDC to temp API key)
