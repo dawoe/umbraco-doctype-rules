@@ -126,6 +126,24 @@ internal sealed class DocTypeRulesStoreTests(RulesDatabase database) : RulesData
     }
 
     /// <summary>
+    /// Removing the rules of a document type that has none is not a change, so nothing is announced.
+    /// </summary>
+    /// <param name="emptySave">Whether the removal is a save of an empty set rather than a delete.</param>
+    /// <returns>A task.</returns>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Removing_without_a_row_announces_nothing(bool emptySave)
+    {
+        var key = Guid.NewGuid();
+
+        await (emptySave
+            ? this.store.SaveAsync(key, new DocTypeRuleSet(), CancellationToken.None)
+            : this.store.DeleteAsync(key, CancellationToken.None));
+
+        Assert.That(this.notifier.Keys, Is.Empty);
+    }
+
+    /// <summary>
     /// Two saves of a new document type started together both complete and leave one row.
     /// </summary>
     /// <returns>A task.</returns>

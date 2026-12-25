@@ -2,7 +2,7 @@
 
 An Umbraco package (`Umbraco.Community.DocTypeRules`) that adds editor guardrails to document types: prevent unpublish/delete, hide preview/links, creation restrictions, hide and read-only per user group, conditional display and conditional mandatory. `main` targets Umbraco 17 on .NET 10.
 
-Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is in progress: the rules table with its migrations, and the rules store with its cache and cache refresher, are in place.
+Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is in progress: the rules table with its migrations, the rules store with its cache and cache refresher, and the rules service (validation, effective rules, clean-up when document types change) are in place. No API or UI uses it yet.
 
 ## Where things are
 
@@ -57,11 +57,13 @@ npm run test:e2e
 ## Things that bite
 
 - A typed member added to a rules section class (`DocumentRules`, `PropertyRules`, `ContainerRules`) must be added to its `IsEmpty`, or a set holding only that member is deleted instead of saved.
-- Umbraco's runtime cache does not store null, and the integration test host disables caching and delivers no server messages; see `PackageBootTests.CustomTestSetup`.
+- Umbraco's runtime cache does not store null, and the integration test host disables caching and delivers no server messages; see `DocTypeRulesTestBase.CustomTestSetup`.
+- Content type saved and deleted notifications are published after the commit; the handlers that clean up rules log failures and do not throw.
+- `IContentTypeService.GetMany` with an empty list of keys returns every document type.
 - Migrations run from a notification handler at runtime level `Run`; a failure is logged and the site keeps running.
 - `AddUmbracoDbContext` uses the overload without `shareUmbracoConnection`: Umbraco 17.0.0 has no other.
 - The root `.gitignore` has `*.e2e` (Visual Studio); a negation keeps the E2E project folder tracked. Keep it.
-- `UmbracoIntegrationTest` discovers composers but does not run them; `PackageBootTests.CustomTestSetup` runs the package composers itself.
+- `UmbracoIntegrationTest` discovers composers but does not run them, and does not start the runtime unless `Boot = true` (so no migrations run). Derive from `DocTypeRulesTestBase`, which does both.
 - `NuGetAuditMode` is `direct`: the lock files pin Umbraco 17.0.0, whose transitive packages have advisories fixed in later 17.x releases.
 - `umbraco-package.json` carries a fixed version `17.0.0`; it is not stamped from the git version.
 - Pack fails on purpose when the client bundle has not been built.

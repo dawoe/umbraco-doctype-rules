@@ -25,6 +25,7 @@ internal static class UmbracoBuilderExtensions
     {
         AddRulesPersistence(builder);
         AddRulesStore(builder);
+        AddRulesService(builder);
         return builder;
     }
 
@@ -66,5 +67,16 @@ internal static class UmbracoBuilderExtensions
         builder.Services.AddSingleton<DocTypeRulesCache>();
         builder.Services.AddSingleton<IRulesChangeNotifier, DistributedRulesChangeNotifier>();
         builder.Services.AddSingleton<IDocTypeRulesStore, DocTypeRulesStore>();
+    }
+
+    /// <summary>
+    /// Registers the rules service and the clean-up of rules when document types change.
+    /// </summary>
+    /// <param name="builder">The Umbraco builder.</param>
+    private static void AddRulesService(IUmbracoBuilder builder)
+    {
+        builder.Services.AddSingleton<IDocTypeRulesService, DocTypeRulesService>();
+        builder.AddNotificationAsyncHandler<ContentTypeSavedNotification, ContentTypeSavedHandler>();
+        builder.AddNotificationAsyncHandler<ContentTypeDeletedNotification, ContentTypeDeletedHandler>();
     }
 }

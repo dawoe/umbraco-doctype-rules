@@ -124,12 +124,16 @@ internal sealed class DocTypeRulesStore(
     /// <inheritdoc />
     public async Task DeleteAsync(Guid documentTypeKey, CancellationToken ct)
     {
+        int deleted;
         await using (DocTypeRulesDbContext dbContext = await this.CreateContextAsync(ct))
         {
-            await dbContext.Records.Where(r => r.DocumentTypeKey == documentTypeKey).ExecuteDeleteAsync(ct);
+            deleted = await dbContext.Records.Where(r => r.DocumentTypeKey == documentTypeKey).ExecuteDeleteAsync(ct);
         }
 
-        this.Announce(documentTypeKey);
+        if (deleted > 0)
+        {
+            this.Announce(documentTypeKey);
+        }
     }
 
     private static Task<int> UpdateAsync(DocTypeRulesDbContext dbContext, DocTypeRulesRecord record, CancellationToken ct) =>

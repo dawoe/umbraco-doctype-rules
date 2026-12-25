@@ -10,6 +10,10 @@ internal interface IDocTypeRulesStore
     /// <summary>
     /// Gets the rules of a document type.
     /// </summary>
+    /// <remarks>
+    /// A stored row that cannot be read is logged and reads as an empty set, so a caller must not write an empty set
+    /// back only because it read one.
+    /// </remarks>
     /// <param name="documentTypeKey">The key of the document type.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The rules, or null when none are stored. The caller owns the instance.</returns>
