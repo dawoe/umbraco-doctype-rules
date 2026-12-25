@@ -20,6 +20,8 @@ const PACKAGE_BUNDLE = '/App_Plugins/DocTypeRules/';
 
 export const saveFailedText = (name: string): string =>
   `The document type "${name}" was saved, but its rules were not. Save again to retry.`;
+export const saveFailedAfterLeavingText = (name: string): string =>
+  `The document type "${name}" was saved, but its rules were not. Open the document type and set its rules again.`;
 
 export interface Rules {
   document: Record<string, unknown>;
@@ -234,6 +236,16 @@ export async function saveWithRules(
 export async function openDocumentType(page: Page, documentTypeId: string): Promise<void> {
   await page.goto(`/umbraco/section/settings/workspace/document-type/edit/${documentTypeId}`);
   await expect(nameInput(page)).not.toHaveValue('');
+}
+
+/** Opens the document type of a document in the dialog that the document's Info tab links to. Returns the dialog. */
+export async function openDocumentTypeDialog(page: Page, documentId: string, type: DocumentType): Promise<Locator> {
+  await page.goto(`/umbraco/section/content/workspace/document/edit/${documentId}`);
+  await page.getByRole('tab', { name: 'Info', exact: true }).click();
+  await page.locator('uui-ref-node-document-type').filter({ hasText: type.name }).click();
+  const dialog = page.locator('umb-workspace-modal');
+  await expect(dialog.getByLabel('Enter a name...', { exact: true }).first()).toHaveValue(type.name);
+  return dialog;
 }
 
 export async function openNewDocumentType(page: Page, preset: 'null' | 'element' = 'null'): Promise<void> {

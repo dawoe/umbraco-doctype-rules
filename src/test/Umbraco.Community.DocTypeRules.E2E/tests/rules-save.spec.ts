@@ -7,12 +7,14 @@ import {
   expect,
   nameInput,
   openDocumentType,
+  openDocumentTypeDialog,
   openNewDocumentType,
   openRulesTab,
   propertyMarker,
   recordRulesSaves,
   rulesTab,
   saveButton,
+  saveFailedAfterLeavingText,
   saveFailedText,
   saveWithRules,
   setAlias,
@@ -182,6 +184,47 @@ test('reports a failed rules save and retries it on the next save', async ({ pag
   expect((await backend.getRules(type.id)).document).toEqual({ e2eMarker: 'second time' });
   // It would not be true any more.
   await expect(message).toHaveCount(0);
+});
+
+test('saves the rules from the document type dialog of a document, which closes on save', async ({ page, backend }) => {
+  const type = await backend.createDocumentType('dialog', { properties: ['title'] });
+  await backend.putRules(type.id, { document: { e2eMarker: 'old' } });
+  const document = await backend.createDocument('page', type);
+  const dialog = await openDocumentTypeDialog(page, document, type);
+  const marker = await openRulesTab(page);
+  await expect(marker).toHaveValue('old');
+  await marker.fill('from the dialog');
+
+  await saveWithRules(page, type.id, () => dialog.getByRole('button', { name: 'Save', exact: true }).click());
+
+  await expect(dialog).toHaveCount(0);
+  await expect(discardDialog(page)).toHaveCount(0);
+  expect((await backend.getRules(type.id)).document).toEqual({ e2eMarker: 'from the dialog' });
+});
+
+test('keeps telling that the rules were not saved after the document type dialog closed', async ({ page, backend }) => {
+  const type = await backend.createDocumentType('dialog failure', { properties: ['title'] });
+  const document = await backend.createDocument('page', type);
+  const dialog = await openDocumentTypeDialog(page, document, type);
+  await (await openRulesTab(page)).fill('lost');
+  await page.route(`**/umbraco/doctyperules/api/v1/document-type/${type.id}`, async (route) => {
+    if (route.request().method() === 'PUT') {
+      await route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"status":500}' });
+    } else {
+      await route.fallback();
+    }
+  });
+
+  const failed = waitForRulesSave(page, type.id);
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  expect((await failed).status()).toBe(500);
+  await expect(dialog).toHaveCount(0);
+
+  const message = page.locator('uui-toast-notification').filter({ hasText: saveFailedAfterLeavingText(type.name) });
+  await expect(message).toBeVisible();
+  // Umbraco closes a notification by itself unless this is null.
+  await expect(message).toHaveJSProperty('autoClose', null);
+  expect((await backend.getRules(type.id)).document).toEqual({});
 });
 
 test('asks once before leaving with unsaved rules', async ({ page, backend }) => {
