@@ -33,7 +33,7 @@ jobs:
       - name: Setup .NET Core
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.x'
+          global-json-file: global.json
 
       # Get a short-lived NuGet API key
       - name: NuGet login (OIDC to temp API key)

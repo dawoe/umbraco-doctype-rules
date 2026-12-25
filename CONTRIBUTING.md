@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- .NET SDK 10
+- .NET SDK 10 (`global.json` pins it)
 - Node.js 24
 - PowerShell 7 (`pwsh`), for the package check
 - A trusted ASP.NET Core development certificate (`dotnet dev-certs https --trust`), for the test site
@@ -39,7 +39,7 @@ dotnet pack -c Release --output ../artifacts/nuget
 pwsh ../.github/scripts/check-package.ps1 -PackageDirectory ../artifacts/nuget
 ```
 
-The build must finish with 0 warnings. The package check fails when the package misses an assembly, the client bundle, the icon or the readme.
+The build must finish with 0 warnings; CI fails on any warning. The package check fails when the package misses an assembly, the client bundle, the icon or the readme.
 
 Package versions are pinned by `packages.lock.json` files. When you add or update a package, run `dotnet restore --force-evaluate` in `src` and commit the changed lock files.
 
@@ -80,7 +80,7 @@ Versions come from git through [Nerdbank.GitVersioning](https://github.com/dotne
 | `ci.yml` | Pushes to `main` or `release/v*` | The same checks, then a prerelease package (`17.0.<n>-g<commit>`) on NuGet. |
 | `release.yml` | Started by hand on `main` or `release/v*` | The same checks, then the stable package (`17.0.<n>`) on NuGet, the git tag `v17.0.<n>` and a GitHub release with generated notes. |
 
-To release: open the Actions tab, choose **Release**, pick the branch and run it. A run that failed halfway can be started again; steps that already succeeded are skipped.
+To release: open the Actions tab, choose **Release**, pick the branch and run it. When a run fails halfway, use **Re-run failed jobs** on that same run: steps that already succeeded are skipped. Do not start a new run after more commits were merged, because that builds a new version and the half-released one never gets its tag and release.
 
 To raise the minor version, change `version.json` in a pull request.
 

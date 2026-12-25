@@ -35,7 +35,7 @@ jobs:
       - name: Setup dotnet
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.x'
+          global-json-file: global.json
 
       - name: NPM install
         run: npm ci
@@ -57,8 +57,9 @@ jobs:
         run: dotnet restore --locked-mode
         working-directory: src/
 
+      # The build must be free of warnings; this is where that rule is enforced.
       - name: Build
-        run: dotnet build -c ${{ env.BUILD_CONFIG }} --no-restore -p:PublicRelease=${{ inputs.public-release }}
+        run: dotnet build -c ${{ env.BUILD_CONFIG }} --no-restore -warnaserror -p:PublicRelease=${{ inputs.public-release }}
         working-directory: src/
 
       - name: Test
@@ -97,7 +98,7 @@ jobs:
       - name: Setup dotnet
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.x'
+          global-json-file: global.json
 
       - name: Client install
         run: npm ci
