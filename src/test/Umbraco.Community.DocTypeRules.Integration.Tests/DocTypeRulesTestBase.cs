@@ -1,12 +1,9 @@
 // Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Umbraco.Cms.Core.Cache;
 using Umbraco.Cms.Core.Composing;
 using Umbraco.Cms.Core.DependencyInjection;
-using Umbraco.Cms.Core.Sync;
 using Umbraco.Cms.Tests.Common.Testing;
 using Umbraco.Cms.Tests.Integration.Testing;
-using Umbraco.Extensions;
 
 namespace Umbraco.Community.DocTypeRules.Integration.Tests;
 
@@ -26,11 +23,7 @@ internal abstract class DocTypeRulesTestBase : UmbracoIntegrationTest
     {
         base.CustomTestSetup(builder);
 
-        // The test host disables caching; the cache tests need the runtime cache a site has.
-        builder.Services.AddUnique(new AppCaches(new ObjectCacheAppCache(), NoAppCache.Instance, new IsolatedCaches(_ => NoAppCache.Instance)));
-
-        // The test host's messenger delivers nothing; this one delivers to this server, as a site's messenger does.
-        builder.Services.AddUnique<IServerMessenger, LocalServerMessenger>();
+        DocTypeRulesTestSetup.UseSiteCaching(builder);
 
         IEnumerable<Type> packageComposers = builder.TypeLoader
             .GetTypes<IComposer>()

@@ -2,13 +2,13 @@
 
 An Umbraco package (`Umbraco.Community.DocTypeRules`) that adds editor guardrails to document types: prevent unpublish/delete, hide preview/links, creation restrictions, hide and read-only per user group, conditional display and conditional mandatory. `main` targets Umbraco 17 on .NET 10.
 
-Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is in progress: the rules table with its migrations, the rules store with its cache and cache refresher, and the rules service (validation, effective rules, clean-up when document types change) are in place. No API or UI uses it yet.
+Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is in progress: the rules table with its migrations, the rules store with its cache and cache refresher, the rules service (validation, effective rules, clean-up when document types change) and the Management API that reads and writes rules are in place. No UI uses it yet.
 
 ## Where things are
 
 - `src/Umbraco.Community.DocTypeRules.slnx`: the solution.
 - `src/code/Umbraco.Community.DocTypeRules`: entry project and the only packed one; bundles the assemblies of the other projects and the client bundle as static web assets.
-- `src/code/*.Core` (shared constants and contracts), `*.Infrastructure` (`DocTypeRulesDbContext`, provider selection, migration at startup), `*.Persistence.Sqlite` and `*.Persistence.SqlServer` (provider and migrations per database), `*.BackOffice` (composer, OpenAPI document `doctype-rules`).
+- `src/code/*.Core` (shared constants and contracts), `*.Infrastructure` (`DocTypeRulesDbContext`, provider selection, migration at startup), `*.Persistence.Sqlite` and `*.Persistence.SqlServer` (provider and migrations per database), `*.BackOffice` (composer, Management API under `/umbraco/doctyperules/api/v1`, OpenAPI document `doctype-rules`).
 - `src/code/*.BackOffice.Client`: Vite + Lit + Vitest. Entry `src/entry.ts` registers `src/manifests.ts`. Output goes to `*.BackOffice/wwwroot/App_Plugins/DocTypeRules` (git-ignored).
 - `src/test/*.BackOffice.Tests` and `*.Infrastructure.Tests` (NUnit + Moq), `*.Integration.Tests` (Umbraco integration tests on SQLite; persistence tests on SQLite and SQL Server), `*.E2E` (Playwright with `@umbraco/playwright-testhelpers`).
 - `test-sites/Website-V17`: Umbraco 17 site on `https://localhost:44401`, profile `single-site`, unattended install.
@@ -56,6 +56,11 @@ npm run test:e2e
 
 ## Things that bite
 
+- The API controllers are `internal`; `DocTypeRulesControllerFeatureProvider` makes MVC find them, so a new one must derive from `DocTypeRulesControllerBase`.
+- The API has its own models: a typed member added to a rules section class must also be added to its model and to `RuleModelMapper`, or a save through the API drops it.
+- The OpenAPI operation id is the action name in camel case; it becomes the function name in the generated client.
+- `GET /effective` accepts 200 keys, but Kestrel's default request line limit (8 KB) rejects a URL with more than about 195.
+- The 17.0.0 test package does not let `CustomMvcSetup` be overridden; API tests add the application part in `CustomTestSetup`.
 - A typed member added to a rules section class (`DocumentRules`, `PropertyRules`, `ContainerRules`) must be added to its `IsEmpty`, or a set holding only that member is deleted instead of saved.
 - Umbraco's runtime cache does not store null, and the integration test host disables caching and delivers no server messages; see `DocTypeRulesTestBase.CustomTestSetup`.
 - Content type saved and deleted notifications are published after the commit; the handlers that clean up rules log failures and do not throw.
@@ -74,5 +79,5 @@ Trunk-based: short-lived `feature/<issue>-<slug>` and `fix/<issue>-<slug>` branc
 
 ## Deferred to spec 2 (foundation)
 
-- The generated Management API client and the first API endpoints.
+- The generated Management API client.
 - The "Rules" tab on document types and saving rules after the document type saves.

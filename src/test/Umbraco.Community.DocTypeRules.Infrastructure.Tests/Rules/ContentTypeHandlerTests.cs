@@ -33,6 +33,30 @@ internal sealed class ContentTypeHandlerTests
     }
 
     /// <summary>
+    /// A failure to prune one document type does not keep the others from being pruned.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_failing_prune_of_one_type_does_not_stop_the_others()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var store = new Mock<IDocTypeRulesStore>();
+        store
+            .Setup(s => s.GetManyAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, DocTypeRuleSet> { [first] = Outdated(), [second] = Outdated() });
+        store
+            .Setup(s => s.SaveAsync(first, It.IsAny<DocTypeRuleSet>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("boom"));
+        var handler = new ContentTypeSavedHandler(store.Object, NullLogger<ContentTypeSavedHandler>.Instance);
+        var notification = new ContentTypeSavedNotification([Type(first), Type(second)], new EventMessages());
+
+        await handler.HandleAsync(notification, CancellationToken.None);
+
+        store.Verify(s => s.SaveAsync(second, It.IsAny<DocTypeRuleSet>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
     /// A failure to remove the rules of one document type is not passed on, and the others are still removed.
     /// </summary>
     [Test]
@@ -50,4 +74,10 @@ internal sealed class ContentTypeHandlerTests
         Assert.DoesNotThrowAsync(() => handler.HandleAsync(notification, CancellationToken.None));
         store.Verify(s => s.DeleteAsync(second, It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    // Rules of a property the type does not have, so pruning saves the set.
+    private static DocTypeRuleSet Outdated() => new() { Properties = new() { [Guid.NewGuid()] = new PropertyRules() } };
+
+    private static IContentType Type(Guid key) => Mock.Of<IContentType>(t =>
+        t.Key == key && t.PropertyTypes == Array.Empty<IPropertyType>() && t.PropertyGroups == new PropertyGroupCollection());
 }

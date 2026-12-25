@@ -43,6 +43,16 @@ The build must finish with 0 warnings; CI fails on any warning. The package chec
 
 Package versions are pinned by `packages.lock.json` files. When you add or update a package, run `dotnet restore --force-evaluate` in `src` and commit the changed lock files.
 
+## Management API
+
+The package has its own API under `/umbraco/doctyperules/api/v1`, for signed-in backoffice users. With the test site running, its OpenAPI document is at `https://localhost:44401/umbraco/swagger/doctype-rules/swagger.json`.
+
+| Request | Needs access to | What it does |
+|---|---|---|
+| `GET /document-type/{key}` | Settings section | The rules of a document type, with warnings. |
+| `PUT /document-type/{key}` | Settings section | Replaces them. |
+| `GET /effective?key=...&key=...` | Content section | The rules that apply to content of the given document types, including those of compositions. At most 200 keys. |
+
 ## Database migrations
 
 The package stores its rules in its own table (`docTypeRules`), with its own EF Core migrations history table (`__docTypeRulesMigrations`). The migrations run when Umbraco starts. Each database provider has its own migrations, in `src/code/*.Persistence.Sqlite` and `*.Persistence.SqlServer`.

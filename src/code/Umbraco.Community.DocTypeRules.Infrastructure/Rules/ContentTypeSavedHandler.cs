@@ -23,19 +23,11 @@ internal sealed class ContentTypeSavedHandler(IDocTypeRulesStore store, ILogger<
     {
         ArgumentNullException.ThrowIfNull(notification);
 
+        IContentType[] saved = [.. notification.SavedEntities];
+        IReadOnlyDictionary<Guid, DocTypeRuleSet> stored;
         try
         {
-            IContentType[] saved = [.. notification.SavedEntities];
-            IReadOnlyDictionary<Guid, DocTypeRuleSet> stored =
-                await store.GetManyAsync([.. saved.Select(t => t.Key)], cancellationToken);
-
-            foreach (IContentType contentType in saved)
-            {
-                if (stored.TryGetValue(contentType.Key, out DocTypeRuleSet? rules) && Prune(contentType, rules))
-                {
-                    await store.SaveAsync(contentType.Key, rules, cancellationToken);
-                }
-            }
+            stored = await store.GetManyAsync([.. saved.Select(t => t.Key)], cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -43,7 +35,27 @@ internal sealed class ContentTypeSavedHandler(IDocTypeRulesStore store, ILogger<
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Doctype Rules: removing outdated rules of saved document types failed.");
+            logger.LogError(ex, "Doctype Rules: reading the rules of saved document types failed.");
+            return;
+        }
+
+        foreach (IContentType contentType in saved)
+        {
+            try
+            {
+                if (stored.TryGetValue(contentType.Key, out DocTypeRuleSet? rules) && Prune(contentType, rules))
+                {
+                    await store.SaveAsync(contentType.Key, rules, cancellationToken);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Doctype Rules: removing outdated rules of document type {DocumentTypeKey} failed.", contentType.Key);
+            }
         }
     }
 
