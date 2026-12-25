@@ -174,7 +174,7 @@ Copy the controller, model and test conventions from `ref:src/code/PNFT.BackOffi
 - Produces (URLs under `/umbraco/doctyperules/api/v1`; operation id = action name, which becomes the TypeScript function name):
   - `GET /document-type/{key:guid}` → `getRules` → 200 `RulesResponseModel { rules: RuleSetModel, warnings: RuleWarningModel[] }`, 404. Policy `AuthorizationPolicies.TreeAccessDocumentTypes`.
   - `PUT /document-type/{key:guid}` body `UpdateRulesRequestModel { rules: RuleSetModel }` → `updateRules` → 200 `RulesResponseModel`, 400 `ProblemDetails` (errors joined in `detail`), 404. Same policy.
-  - `GET /effective?key=<guid>&key=<guid>` → `getEffectiveRules` → 200 `EffectiveRulesResponseModel { items: EffectiveRulesModel[] }`. Policy `AuthorizationPolicies.SectionAccessContent`. More than 200 keys → 400.
+  - `GET /effective?key=<guid>&key=<guid>` → `getEffectiveRules` → 200 `EffectiveRulesResponseModel { items: EffectiveRulesModel[] }`. Policy `AuthorizationPolicies.SectionAccessContent`. More than 40 keys (URL length on a default IIS) → 400.
   - `RuleSetModel` mirrors `DocTypeRuleSet` (`schemaVersion`, `document`, `properties`, `containers`) and keeps unknown members.
 
 - [ ] **Step 1: Write the failing tests.**
