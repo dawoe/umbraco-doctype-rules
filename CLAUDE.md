@@ -12,7 +12,7 @@ Status: the solution, pipeline and release process exist (spec 1). No rule is bu
 - `src/code/*.BackOffice.Client`: Vite + Lit + Vitest. Entry `src/entry.ts` registers `src/manifests.ts`. Output goes to `*.BackOffice/wwwroot/App_Plugins/DocTypeRules` (git-ignored).
 - `src/test/*.BackOffice.Tests` (NUnit + Moq), `*.Integration.Tests` (Umbraco integration tests on SQLite), `*.E2E` (Playwright with `@umbraco/playwright-testhelpers`).
 - `test-sites/Website-V17`: Umbraco 17 site on `https://localhost:44401`, profile `single-site`, unattended install.
-- `.github/workflows`: `build-and-test.yml` (reusable: jobs `build` and `e2e`), called by `pr-validation.yml`, `ci.yml` (prerelease to NuGet) and `release.yml` (stable to NuGet, tag, GitHub release).
+- `.github/workflows`: `build-and-test.yml` (reusable: jobs `build` and `e2e`), called by `pr-validation.yml`, `ci.yml` (prerelease to the MyGet feed `dawoe-umbraco`) and `release.yml` (stable to NuGet, tag, GitHub release).
 - `.github/scripts/check-package.ps1` and its tests: the list of files the package must contain. Add new assemblies there.
 - `docs/superpowers/specs`: overall design plus one spec per piece (01 to 14). `docs/superpowers/plans`: implementation plans.
 
