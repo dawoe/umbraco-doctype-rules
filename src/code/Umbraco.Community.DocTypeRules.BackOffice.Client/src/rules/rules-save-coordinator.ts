@@ -6,6 +6,9 @@ export interface RulesStructure {
   properties: RulesProperty[];
   containerUniques: string[];
   isElement: boolean;
+  /** For messages to the editor. */
+  name?: string;
+  alias?: string;
 }
 
 export interface RulesSaveCoordinatorOptions {
@@ -15,12 +18,16 @@ export interface RulesSaveCoordinatorOptions {
   save(unique: string, rules: RuleSet): Promise<SaveResult>;
   load(unique: string): Promise<LoadResult>;
   notifyFailure(message: string): void;
+  /** Tells that rules were not saved, until the editor dismisses it or the returned function is called. */
+  notifySaveFailure(message: string): () => void;
   notifyWarning(message: string): void;
   /** The document type as Umbraco has it after its save, `undefined` when it is not available. */
   getStructure(): RulesStructure | undefined;
   localize(key: string, ...args: string[]): string;
   /** Whether the draft is still on screen, so that saving again is possible. */
   canRetry(): boolean;
+  /** Whether the workspace is in a dialog. That closes on save, so the draft goes even if it is still there now. */
+  closesOnSave(): boolean;
 }
 
 /**
@@ -36,6 +43,9 @@ export class RulesSaveCoordinator {
   #waiting = false;
   #reloadWaiting = false;
   #sent?: RuleSet;
+  /** Name or alias of the document type; kept, because a failure can come after the workspace has closed. */
+  #typeName?: string;
+  #dismissFailure?: () => void;
 
   constructor(options: RulesSaveCoordinatorOptions) {
     this.#options = options;
@@ -65,7 +75,8 @@ export class RulesSaveCoordinator {
       return false;
     }
 
-    this.#options.notifyFailure(this.#options.localize('docTypeRules_saveNotRecognised'));
+    this.#noteName(this.#options.getStructure());
+    this.#showFailure(this.#options.localize('docTypeRules_saveNotRecognised', this.#describeType()));
     return true;
   }
 
@@ -133,6 +144,7 @@ export class RulesSaveCoordinator {
   async #saveOnce(): Promise<void> {
     const { draft, getStructure } = this.#options;
     const structure = getStructure();
+    this.#noteName(structure);
 
     if (structure) {
       draft.rekey(structure.properties, structure.containerUniques);
@@ -144,6 +156,7 @@ export class RulesSaveCoordinator {
     }
 
     if (!draft.isDirty()) {
+      this.#clearFailure();
       return;
     }
 
@@ -154,8 +167,9 @@ export class RulesSaveCoordinator {
 
     if (result.kind === 'saved') {
       draft.markSaved(result.rules, sent);
+      this.#clearFailure();
     } else if (!this.#waiting) {
-      this.#options.notifyFailure(this.#describe(result));
+      this.#showFailure(this.#describe(result));
     }
   }
 
@@ -167,16 +181,40 @@ export class RulesSaveCoordinator {
     }
   }
 
+  /** One message at a time: the newest says what matters, and none stays once the rules are saved. */
+  #showFailure(message: string): void {
+    this.#clearFailure();
+    this.#dismissFailure = this.#options.notifySaveFailure(message);
+  }
+
+  #clearFailure(): void {
+    this.#dismissFailure?.();
+    this.#dismissFailure = undefined;
+  }
+
+  #noteName(structure: RulesStructure | undefined): void {
+    this.#typeName = structure?.name?.trim() || structure?.alias?.trim() || this.#typeName;
+  }
+
+  #describeType(): string {
+    const { localize } = this.#options;
+
+    return this.#typeName
+      ? localize('docTypeRules_namedDocumentType', this.#typeName)
+      : localize('docTypeRules_unnamedDocumentType');
+  }
+
   #describe(failure: Exclude<SaveResult, { kind: 'saved' }>): string {
-    const { localize, canRetry } = this.#options;
+    const { localize, canRetry, closesOnSave } = this.#options;
+    const type = this.#describeType();
 
     switch (failure.kind) {
       case 'invalid':
-        return localize('docTypeRules_saveInvalid', failure.message);
+        return localize('docTypeRules_saveInvalid', type, failure.message);
       case 'notFound':
-        return localize('docTypeRules_saveNotFound');
+        return localize('docTypeRules_saveNotFound', type);
       default:
-        return localize(canRetry() ? 'docTypeRules_saveFailed' : 'docTypeRules_saveFailedAfterLeaving');
+        return localize(canRetry() && !closesOnSave() ? 'docTypeRules_saveFailed' : 'docTypeRules_saveFailedAfterLeaving', type);
     }
   }
 }

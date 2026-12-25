@@ -25,6 +25,8 @@ describe('entry point', () => {
       'loading',
       'elementType',
       'loadFailed',
+      'namedDocumentType',
+      'unnamedDocumentType',
       'saveFailed',
       'saveFailedAfterLeaving',
       'saveInvalid',

@@ -38,6 +38,7 @@ vi.mock('@umbraco-cms/backoffice/class-api', () => ({
 vi.mock('@umbraco-cms/backoffice/localization-api', () => ({
   UmbLocalizationController: class {
     term = (key: string, ...args: string[]) => [key, ...args].join('|');
+    string = (text: string | undefined) => text?.replace('#page', 'Translated page') ?? '';
   },
 }));
 vi.mock('@umbraco-cms/backoffice/action', () => ({ UMB_ACTION_EVENT_CONTEXT: 'action' }));
@@ -54,6 +55,8 @@ vi.mock('./rules.requests.js', () => ({ createLoadRules: () => mocks.load, creat
 type Owner = {
   unique: string;
   isElement: boolean;
+  name?: string;
+  alias?: string;
   properties: Array<{ unique: string; alias: string }>;
   containers: Array<{ id: string }>;
 };
@@ -74,6 +77,7 @@ class FakeWorkspace {
   };
   path = '';
   _workspaceEventUnique = crypto.randomUUID();
+  modalContext?: object;
   routes = { getActiveLocalPath: () => this.path };
   getUnique = () => this.#unique.getValue();
   getHasUnpersistedChanges = vi.fn(() => false);
@@ -118,7 +122,9 @@ const setup = () => {
   const workspace = new FakeWorkspace();
   const events = new EventTarget();
   const peek = vi.fn();
-  mocks.contexts.set('workspace', workspace).set('action', events).set('notification', { peek });
+  const close = vi.fn();
+  const stay = vi.fn((_color: string, _options: unknown) => ({ close }));
+  mocks.contexts.set('workspace', workspace).set('action', events).set('notification', { peek, stay });
   const context = new DocTypeRulesWorkspaceContext({} as never);
   const updated = (unique: string, entityType = 'document-type', eventUnique: string | undefined = workspace._workspaceEventUnique) =>
     events.dispatchEvent(
@@ -130,7 +136,7 @@ const setup = () => {
     );
   const updatedElsewhere = (unique: string) => updated(unique, 'document-type', 'another workspace');
 
-  return { workspace, peek, context, updated, updatedElsewhere };
+  return { workspace, peek, stay, close, context, updated, updatedElsewhere };
 };
 
 const navigate = (url: string) => {
@@ -256,23 +262,28 @@ describe('DocTypeRulesWorkspaceContext', () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
-  it('shows a failed save as a danger notification and retries on the next save', async () => {
-    const { workspace, context, peek, updated } = setup();
+  it('shows a failed save as a danger notification that stays until the next save succeeds', async () => {
+    const { workspace, context, peek, stay, close, updated } = setup();
     workspace.open('t1');
     await settled();
     context.setProperty('p1', 'title', { x: true });
-    workspace.setOwner({ unique: 't1', properties: [{ unique: 'p1', alias: 'title' }] });
+    workspace.setOwner({ unique: 't1', name: '#page', properties: [{ unique: 'p1', alias: 'title' }] });
     mocks.save.mockResolvedValueOnce({ error: { status: 500 } });
 
     updated('t1');
     await settled();
-    expect(peek.mock.calls).toEqual([['danger', { data: { message: 'docTypeRules_saveFailed' } }]]);
+    expect(stay.mock.calls).toEqual([
+      ['danger', { data: { message: 'docTypeRules_saveFailed|docTypeRules_namedDocumentType|Translated page' } }],
+    ]);
+    expect(close).not.toHaveBeenCalled();
     expect(context.getProperty('p1')).toEqual({ x: true });
 
     updated('t1');
     await settled();
     expect(mocks.save).toHaveBeenCalledTimes(2);
-    expect(peek).toHaveBeenCalledTimes(1);
+    expect(stay).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(peek).not.toHaveBeenCalled();
   });
 
   it('asks before leaving with only rule changes, but not for its own create to edit redirect', async () => {
@@ -327,8 +338,9 @@ describe('DocTypeRulesWorkspaceContext', () => {
   });
 
   it('reports a save that fails after the workspace was left', async () => {
-    const { workspace, context, peek, updated } = setup();
+    const { workspace, context, stay, updated } = setup();
     workspace.open('t1');
+    workspace.setOwner({ unique: 't1', name: 'Page' });
     await settled();
     context.setDocument({ a: 2 });
     mocks.save.mockResolvedValue({ error: { status: 500 } });
@@ -337,7 +349,9 @@ describe('DocTypeRulesWorkspaceContext', () => {
     context.destroy();
     await settled();
 
-    expect(peek.mock.calls).toEqual([['danger', { data: { message: 'docTypeRules_saveFailedAfterLeaving' } }]]);
+    expect(stay.mock.calls).toEqual([
+      ['danger', { data: { message: 'docTypeRules_saveFailedAfterLeaving|docTypeRules_namedDocumentType|Page' } }],
+    ]);
   });
 
   describe('when the document type is saved in another workspace', () => {
@@ -432,9 +446,25 @@ describe('DocTypeRulesWorkspaceContext', () => {
     });
   });
 
+  it('reports a failed save in a dialog as one that cannot be repeated', async () => {
+    const { workspace, context, stay, updated } = setup();
+    workspace.modalContext = {};
+    workspace.open('t1');
+    await settled();
+    context.setDocument({ a: 2 });
+    mocks.save.mockResolvedValue({ error: { status: 500 } });
+
+    updated('t1');
+    await settled();
+
+    expect(stay.mock.calls).toEqual([
+      ['danger', { data: { message: 'docTypeRules_saveFailedAfterLeaving|docTypeRules_unnamedDocumentType' } }],
+    ]);
+  });
+
   describe('when the own save cannot be recognised', () => {
     it('stores nothing, tells the editor, keeps the draft and logs once', async () => {
-      const { workspace, context, peek, updated } = setup();
+      const { workspace, context, stay, close, updated } = setup();
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
       (workspace as { _workspaceEventUnique?: string })._workspaceEventUnique = undefined;
       workspace.open('t1');
@@ -447,7 +477,13 @@ describe('DocTypeRulesWorkspaceContext', () => {
       await settled();
 
       expect(mocks.save).not.toHaveBeenCalled();
-      expect(peek.mock.calls[0]).toEqual(['danger', { data: { message: 'docTypeRules_saveNotRecognised' } }]);
+      expect(stay.mock.calls[0]).toEqual([
+        'danger',
+        { data: { message: 'docTypeRules_saveNotRecognised|docTypeRules_unnamedDocumentType' } },
+      ]);
+      // The second save replaces the message instead of adding one.
+      expect(stay).toHaveBeenCalledTimes(2);
+      expect(close).toHaveBeenCalledTimes(1);
       expect(context.getDocument()).toEqual({ a: 2 });
       expect(navigate('/umbraco/section/content')).toBe(true);
       expect(error).toHaveBeenCalledTimes(1);

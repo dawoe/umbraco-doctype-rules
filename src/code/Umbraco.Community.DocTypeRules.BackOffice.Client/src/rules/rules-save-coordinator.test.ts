@@ -12,6 +12,8 @@ const setup = (structure: RulesStructure | undefined = { properties: [], contain
   const save = vi.fn(async (_unique: string, rules: RuleSet): Promise<SaveResult> => saved(rules));
   const load = vi.fn(async (): Promise<LoadResult> => ({ kind: 'loaded', rules: emptyRuleSet(), warnings: [] }));
   const notifyFailure = vi.fn();
+  const dismiss = vi.fn();
+  const notifySaveFailure = vi.fn((_message: string) => dismiss);
   const notifyWarning = vi.fn();
   const options = {
     unique,
@@ -19,13 +21,15 @@ const setup = (structure: RulesStructure | undefined = { properties: [], contain
     save,
     load,
     notifyFailure,
+    notifySaveFailure,
     notifyWarning,
-    getStructure: vi.fn(() => structure),
+    getStructure: vi.fn((): RulesStructure | undefined => structure),
     localize: (key: string, ...args: string[]) => [key, ...args].join('|'),
     canRetry: vi.fn(() => true),
+    closesOnSave: vi.fn(() => false),
   };
 
-  return { ...options, coordinator: new RulesSaveCoordinator(options) };
+  return { ...options, dismiss, coordinator: new RulesSaveCoordinator(options) };
 };
 
 /** A save that answers when the test says so. */
@@ -95,21 +99,21 @@ describe('RulesSaveCoordinator', () => {
   });
 
   it('reports a failed save once, keeps the draft and retries on the next save', async () => {
-    const { coordinator, draft, save, notifyFailure } = setup();
+    const { coordinator, draft, save, notifySaveFailure } = setup();
     draft.setDocument({ a: 1 });
     save.mockResolvedValueOnce({ kind: 'error', message: 'Broken' });
 
     await coordinator.onUpdated(unique);
 
-    expect(notifyFailure).toHaveBeenCalledTimes(1);
-    expect(notifyFailure).toHaveBeenCalledWith('docTypeRules_saveFailed');
+    expect(notifySaveFailure).toHaveBeenCalledTimes(1);
+    expect(notifySaveFailure).toHaveBeenCalledWith('docTypeRules_saveFailed|docTypeRules_unnamedDocumentType');
     expect(draft.getDocument()).toEqual({ a: 1 });
     expect(draft.isDirty()).toBe(true);
 
     await coordinator.onUpdated(unique);
 
     expect(save).toHaveBeenCalledTimes(2);
-    expect(notifyFailure).toHaveBeenCalledTimes(1);
+    expect(notifySaveFailure).toHaveBeenCalledTimes(1);
     expect(draft.isDirty()).toBe(false);
   });
 
@@ -126,39 +130,109 @@ describe('RulesSaveCoordinator', () => {
   });
 
   it.each<[SaveResult, string]>([
-    [{ kind: 'notFound' }, 'docTypeRules_saveNotFound'],
-    [{ kind: 'invalid', message: 'Unknown property.' }, 'docTypeRules_saveInvalid|Unknown property.'],
+    [{ kind: 'notFound' }, 'docTypeRules_saveNotFound|docTypeRules_unnamedDocumentType'],
+    [{ kind: 'invalid', message: 'Unknown property.' }, 'docTypeRules_saveInvalid|docTypeRules_unnamedDocumentType|Unknown property.'],
   ])('reports %o and keeps the draft dirty', async (result, message) => {
-    const { coordinator, draft, save, notifyFailure } = setup();
+    const { coordinator, draft, save, notifyFailure, notifySaveFailure } = setup();
     draft.setDocument({ a: 1 });
     save.mockResolvedValueOnce(result);
 
     await coordinator.onUpdated(unique);
 
-    expect(notifyFailure.mock.calls).toEqual([[message]]);
+    expect(notifySaveFailure.mock.calls).toEqual([[message]]);
+    expect(notifyFailure).not.toHaveBeenCalled();
     expect(draft.isDirty()).toBe(true);
   });
 
   it('treats a throwing save as a failed save', async () => {
-    const { coordinator, draft, save, notifyFailure } = setup();
+    const { coordinator, draft, save, notifySaveFailure } = setup();
     draft.setDocument({ a: 1 });
     save.mockRejectedValueOnce(new Error('Boom'));
 
     await coordinator.onUpdated(unique);
 
-    expect(notifyFailure).toHaveBeenCalledTimes(1);
+    expect(notifySaveFailure).toHaveBeenCalledTimes(1);
     expect(draft.isDirty()).toBe(true);
   });
 
   it('does not ask to save again when the workspace has been left', async () => {
-    const { coordinator, draft, save, notifyFailure, canRetry } = setup();
+    const { coordinator, draft, save, notifySaveFailure, canRetry } = setup();
     draft.setDocument({ a: 1 });
     save.mockResolvedValueOnce({ kind: 'error', message: 'Broken' });
     canRetry.mockReturnValue(false);
 
     await coordinator.onUpdated(unique);
 
-    expect(notifyFailure).toHaveBeenCalledWith('docTypeRules_saveFailedAfterLeaving');
+    expect(notifySaveFailure).toHaveBeenCalledWith('docTypeRules_saveFailedAfterLeaving|docTypeRules_unnamedDocumentType');
+  });
+
+  it('does not ask to save again in a dialog, which is still closing when the save fails', async () => {
+    const { coordinator, draft, save, notifySaveFailure, closesOnSave } = setup();
+    draft.setDocument({ a: 1 });
+    save.mockResolvedValueOnce({ kind: 'error', message: 'Broken' });
+    closesOnSave.mockReturnValue(true);
+
+    await coordinator.onUpdated(unique);
+
+    expect(notifySaveFailure).toHaveBeenCalledWith('docTypeRules_saveFailedAfterLeaving|docTypeRules_unnamedDocumentType');
+  });
+
+  it.each([
+    ['its name', { name: 'Page', alias: 'page' }, 'docTypeRules_namedDocumentType|Page'],
+    ['its alias when it has no name', { name: ' ', alias: 'page' }, 'docTypeRules_namedDocumentType|page'],
+    ['a general text when it has neither', { name: '', alias: '' }, 'docTypeRules_unnamedDocumentType'],
+  ])('names the document type of a failed save with %s', async (_case, names, expected) => {
+    const { coordinator, draft, save, notifySaveFailure } = setup({
+      properties: [],
+      containerUniques: [],
+      isElement: false,
+      ...names,
+    });
+    draft.setDocument({ a: 1 });
+    save.mockResolvedValueOnce({ kind: 'error', message: 'Broken' });
+
+    await coordinator.onUpdated(unique);
+
+    expect(notifySaveFailure.mock.calls).toEqual([[`docTypeRules_saveFailed|${expected}`]]);
+  });
+
+  it('still knows the name when the workspace was left during the save', async () => {
+    const { coordinator, draft, save, notifySaveFailure, canRetry, getStructure } = setup({
+      properties: [],
+      containerUniques: [],
+      isElement: false,
+      name: 'Page',
+    });
+    const running = deferred();
+    save.mockReturnValueOnce(running.promise);
+    draft.setDocument({ a: 1 });
+
+    const done = coordinator.onUpdated(unique);
+    getStructure.mockReturnValue(undefined);
+    canRetry.mockReturnValue(false);
+    running.resolve({ kind: 'error', message: 'Broken' });
+    await done;
+
+    expect(notifySaveFailure.mock.calls).toEqual([
+      ['docTypeRules_saveFailedAfterLeaving|docTypeRules_namedDocumentType|Page'],
+    ]);
+  });
+
+  it('takes the message of a failed save away when the rules are saved after all, and replaces it on a next failure', async () => {
+    const { coordinator, draft, save, notifySaveFailure, dismiss } = setup();
+    draft.setDocument({ a: 1 });
+    save
+      .mockResolvedValueOnce({ kind: 'error', message: 'Broken' })
+      .mockResolvedValueOnce({ kind: 'error', message: 'Broken' });
+
+    await coordinator.onUpdated(unique);
+    expect(dismiss).not.toHaveBeenCalled();
+    await coordinator.onUpdated(unique);
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(notifySaveFailure).toHaveBeenCalledTimes(2);
+
+    await coordinator.onUpdated(unique);
+    expect(dismiss).toHaveBeenCalledTimes(2);
   });
 
   it('does not overlap two saves in quick succession; the last edited state wins', async () => {
@@ -192,7 +266,7 @@ describe('RulesSaveCoordinator', () => {
   });
 
   it('does not report a failure that a waiting save makes good', async () => {
-    const { coordinator, draft, save, notifyFailure } = setup();
+    const { coordinator, draft, save, notifySaveFailure } = setup();
     draft.setDocument({ a: 1 });
     save.mockResolvedValueOnce({ kind: 'error', message: 'Broken' });
 
@@ -200,7 +274,7 @@ describe('RulesSaveCoordinator', () => {
     await coordinator.onUpdated(unique);
 
     expect(save).toHaveBeenCalledTimes(2);
-    expect(notifyFailure).not.toHaveBeenCalled();
+    expect(notifySaveFailure).not.toHaveBeenCalled();
     expect(draft.isDirty()).toBe(false);
   });
 
@@ -295,9 +369,11 @@ describe('RulesSaveCoordinator', () => {
       load: draftOnly.load,
       notifyWarning: draftOnly.notifyWarning,
       notifyFailure: draftOnly.notifyFailure,
+      notifySaveFailure: draftOnly.notifySaveFailure,
       getStructure: () => undefined,
       localize: (key) => key,
       canRetry: () => true,
+      closesOnSave: () => false,
     });
     draftOnly.draft.setProperty('p1', 'title', { x: true });
 
@@ -416,24 +492,24 @@ describe('RulesSaveCoordinator.onChangedElsewhere', () => {
 
 describe('RulesSaveCoordinator.onUnrecognisedUpdate', () => {
   it('tells that edited rules were not saved, and keeps them', () => {
-    const { coordinator, draft, save, load, notifyFailure } = setup();
+    const { coordinator, draft, save, load, notifySaveFailure } = setup();
     draft.setDocument({ a: 1 });
 
     expect(coordinator.onUnrecognisedUpdate(unique)).toBe(true);
 
-    expect(notifyFailure.mock.calls).toEqual([['docTypeRules_saveNotRecognised']]);
+    expect(notifySaveFailure.mock.calls).toEqual([['docTypeRules_saveNotRecognised|docTypeRules_unnamedDocumentType']]);
     expect(coordinator.hasUnsavedChanges()).toBe(true);
     expect(save).not.toHaveBeenCalled();
     expect(load).not.toHaveBeenCalled();
   });
 
   it('says nothing without edited rules or for another document type', () => {
-    const { coordinator, draft, notifyFailure } = setup();
+    const { coordinator, draft, notifySaveFailure } = setup();
 
     expect(coordinator.onUnrecognisedUpdate(unique)).toBe(false);
     draft.setDocument({ a: 1 });
     expect(coordinator.onUnrecognisedUpdate('type-2')).toBe(false);
 
-    expect(notifyFailure).not.toHaveBeenCalled();
+    expect(notifySaveFailure).not.toHaveBeenCalled();
   });
 });

@@ -9,13 +9,15 @@ export default {
     loading: 'Loading rules…',
     elementType: 'Element types have no document-level rules.',
     loadFailed: 'The rules of this document type could not be loaded. Reload the page to edit them.',
-    saveFailed: 'The document type was saved, but its rules were not. Save again to retry.',
-    saveFailedAfterLeaving:
-      'The document type was saved, but its rules were not. Open the document type and set its rules again.',
-    saveInvalid: 'The rules were not saved: {0}',
-    saveNotFound: 'The rules were not saved: the server does not know this document type.',
+    // The next two are {0} in the texts below them.
+    namedDocumentType: 'The document type "{0}"',
+    unnamedDocumentType: 'The document type',
+    saveFailed: '{0} was saved, but its rules were not. Save again to retry.',
+    saveFailedAfterLeaving: '{0} was saved, but its rules were not. Open the document type and set its rules again.',
+    saveInvalid: '{0} was saved, but its rules were not: {1}',
+    saveNotFound: '{0} was saved, but its rules were not: the server does not know this document type.',
     saveNotRecognised:
-      'The document type was saved, but its rules were not: Doctype Rules does not work with this version of Umbraco.',
+      '{0} was saved, but its rules were not: Doctype Rules does not work with this version of Umbraco.',
     changedElsewhere: 'The rules of this document type were changed elsewhere. Saving will replace them with yours.',
     reloadFailed:
       'This document type was saved elsewhere and its rules could not be reloaded. Saving may replace rules you have not seen.',

@@ -74,7 +74,7 @@ Rules have no save button. A workspace context on the document type workspace (`
 | Class | Does |
 |---|---|
 | `RulesDraft` | Holds the edited rules next to the stored ones, and moves property rules to the key the server kept. |
-| `RulesSaveCoordinator` | Saves changed rules after a create or update, one save at a time. A failed save keeps the rules for the next one. When the document type is saved in another open workspace, it reloads the rules, or keeps edited ones and warns. |
+| `RulesSaveCoordinator` | Saves changed rules after a create or update, one save at a time. A failed save keeps the rules for the next one and shows a message with the document type's name, until the editor dismisses it or the rules are saved. When the document type is saved in another open workspace, it reloads the rules, or keeps edited ones and warns. |
 | `OwnSaveCheck` | Tells the workspace's own save from one in another workspace, and reports when it cannot. |
 | `UnsavedRulesGuard` | Asks before leaving when only rules changed. When Umbraco has changes too, Umbraco asks. |
 
@@ -148,7 +148,7 @@ Rules and saving:
 
 - Changes made to rules in another browser tab or by another user are not detected. The last save wins, as in Umbraco's own editor.
 - When the same document type is open twice in one window, a save in one reloads the rules in the other, or keeps its edited rules and warns.
-- If saving the rules fails after the editor left the document type, or in a document type dialog (which closes on save), the edited rules are lost. An error says so.
+- If saving the rules fails after the editor left the document type, or in a document type dialog (which closes on save), the edited rules are lost. An error that names the document type says so and stays until it is dismissed.
 - If loading the rules of a document type fails, they cannot be edited until the page is reloaded.
 - A stored record that cannot be read is logged and reads as no rules. Saving rules for that document type replaces it.
 - After "element type" is switched on for an open document type, its Rules tab stays and shows a text. A type opened as an element type has no such tab.

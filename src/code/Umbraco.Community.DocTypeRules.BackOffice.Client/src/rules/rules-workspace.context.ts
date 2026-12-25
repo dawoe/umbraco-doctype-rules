@@ -194,10 +194,15 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
         return result;
       },
       notifyFailure: (message) => this.#notify('danger', message),
+      notifySaveFailure: (message) => {
+        const notification = this.#notifications?.stay('danger', { data: { message } });
+        return () => notification?.close();
+      },
       notifyWarning: (message) => this.#notify('warning', message),
       getStructure: () => (session === this.#session ? this.#getStructure() : undefined),
       localize: (key, ...args) => this.#localize.term(key, ...args),
       canRetry: () => session === this.#session,
+      closesOnSave: () => !!this.#workspace?.modalContext,
     });
     const session: RulesSession = { unique, draft, coordinator, state: 'opened' };
 
@@ -303,6 +308,9 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
         properties: contentType.properties.map(({ unique, alias }) => ({ unique, alias })),
         containerUniques: contentType.containers.map((container) => container.id),
         isElement: contentType.isElement,
+        // A name can be a key of a translation, as Umbraco shows it.
+        name: this.#localize.string(contentType.name),
+        alias: contentType.alias,
       }
     );
   }

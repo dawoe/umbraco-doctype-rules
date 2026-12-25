@@ -18,7 +18,8 @@ const TEXTSTRING = '0cc0eba1-9960-42c9-bf9b-60e150b429ae';
 /** Uncaught errors from here fail the test. */
 const PACKAGE_BUNDLE = '/App_Plugins/DocTypeRules/';
 
-export const SAVE_FAILED_TEXT = 'The document type was saved, but its rules were not. Save again to retry.';
+export const saveFailedText = (name: string): string =>
+  `The document type "${name}" was saved, but its rules were not. Save again to retry.`;
 
 export interface Rules {
   document: Record<string, unknown>;

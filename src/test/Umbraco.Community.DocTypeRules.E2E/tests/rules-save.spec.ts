@@ -1,7 +1,6 @@
 // Rules are saved with the document type's own Save button and reach the content editor. Proven with the marker
 // extension of the test site; the package itself has no rule control yet.
 import {
-  SAVE_FAILED_TEXT,
   deleteProperty,
   discardDialog,
   documentMarker,
@@ -14,6 +13,7 @@ import {
   recordRulesSaves,
   rulesTab,
   saveButton,
+  saveFailedText,
   saveWithRules,
   setAlias,
   startAddingProperty,
@@ -173,12 +173,15 @@ test('reports a failed rules save and retries it on the next save', async ({ pag
   await saveButton(page).click();
   expect((await failed).status()).toBe(500);
 
-  await expect(page.getByRole('alert').filter({ hasText: SAVE_FAILED_TEXT })).toBeVisible();
+  const message = page.getByRole('alert').filter({ hasText: saveFailedText(name) });
+  await expect(message).toBeVisible();
   expect((await backend.getDocumentType(type.id)).name).toBe(name);
   expect((await backend.getRules(type.id)).document).toEqual({});
 
   await saveWithRules(page, type.id);
   expect((await backend.getRules(type.id)).document).toEqual({ e2eMarker: 'second time' });
+  // It would not be true any more.
+  await expect(message).toHaveCount(0);
 });
 
 test('asks once before leaving with unsaved rules', async ({ page, backend }) => {
