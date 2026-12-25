@@ -88,7 +88,7 @@ The Rules tab of a document type and the Rules tab of the property settings show
 
 A document control gets no properties: it observes `document` on the rules context and writes with `setDocument`. A property control gets `propertyUnique` and `propertyAlias` (properties and attributes) and uses `getProperty(propertyUnique)` and `setProperty(propertyUnique, propertyAlias, members)`. Nothing more is needed to save: the document type's Save button stores the rules. Closing the property settings without Submit discards what was changed there. Code outside this bundle creates the context token itself, with the alias `DocTypeRules.WorkspaceContext`.
 
-The document tab is not shown for element types; the property tab is. When "element type" is switched on while the document type is open, Umbraco 17 leaves the tab there, without working, until the document type is opened again.
+A document type that is opened as an element type has no document tab; the property tab is shown for element types too. Once the document tab is there it stays while the document type is open: switching "element type" on replaces the controls with a short text, and switching it off brings them back. This is because Umbraco 17 cannot take a workspace view away (see `not-element-type.condition.ts`). The tab is gone when the element type is opened again.
 
 Views and controls reach the context with `UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT`. They must wait for its `ready` observable: it refuses changes until the stored rules are loaded, because saving would otherwise replace them.
 

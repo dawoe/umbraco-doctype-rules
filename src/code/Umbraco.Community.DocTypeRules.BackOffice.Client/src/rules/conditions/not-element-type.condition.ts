@@ -6,16 +6,24 @@ import { UmbConditionBase } from '@umbraco-cms/backoffice/extension-registry';
 export type NotElementTypeConditionConfig = UmbConditionConfigBase<'DocTypeRules.Condition.NotElementType'>;
 
 /**
- * Permitted while the surrounding document type is known not to be an element type. Umbraco 17 adds a workspace view
- * that becomes permitted, but does not take away one that stops being permitted (`UmbWorkspaceEditorContext`): after
- * switching "element type" on, the tab stays, without working, until the document type is opened again.
+ * Permitted from the moment the surrounding document type is known not to be an element type, and from then on. Umbraco
+ * 17 cannot take a workspace view away: `UmbWorkspaceEditorContext` destroys it but keeps it in its list, so the tab
+ * stays and no longer works, also when the condition turns true again. The view shows a text for element types instead.
  */
 export class NotElementTypeCondition extends UmbConditionBase<NotElementTypeConditionConfig> {
   constructor(host: UmbControllerHost, args: UmbConditionControllerArguments<NotElementTypeConditionConfig>) {
     super(host, args);
 
     this.consumeContext(UMB_DOCUMENT_TYPE_WORKSPACE_CONTEXT, (workspace) => {
-      this.observe(workspace?.isElement, (isElement) => (this.permitted = isElement === false), 'observeIsElement');
+      this.observe(
+        workspace?.isElement,
+        (isElement) => {
+          if (isElement === false) {
+            this.permitted = true;
+          }
+        },
+        'observeIsElement',
+      );
     });
   }
 }

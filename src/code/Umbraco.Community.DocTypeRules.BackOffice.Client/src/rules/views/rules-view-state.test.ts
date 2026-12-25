@@ -9,6 +9,14 @@ describe('rulesViewState', () => {
   ] as const)('ready %s and failed %s shows %s', (ready, failed, expected) => {
     expect(rulesViewState(ready, failed)).toBe(expected);
   });
+
+  it.each([
+    [false, false],
+    [true, false],
+    [false, true],
+  ])('shows no controls for an element type, with ready %s and failed %s', (ready, failed) => {
+    expect(rulesViewState(ready, failed, true)).toBe('element');
+  });
 });
 
 describe('propertyIdentity', () => {

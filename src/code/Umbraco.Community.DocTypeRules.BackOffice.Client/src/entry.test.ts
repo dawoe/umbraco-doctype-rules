@@ -23,6 +23,7 @@ describe('entry point', () => {
       'propertyRulesTab',
       'noRules',
       'loading',
+      'elementType',
       'loadFailed',
       'saveFailed',
       'saveFailedAfterLeaving',

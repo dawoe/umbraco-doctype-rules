@@ -14,12 +14,16 @@ export class DocTypeRulesDocumentRulesViewElement extends UmbLitElement implemen
   @state()
   private _loadFailed = false;
 
+  @state()
+  private _isElement = false;
+
   constructor() {
     super();
 
     this.consumeContext(UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT, (context) => {
       this.observe(context?.ready, (ready) => (this._ready = !!ready), 'observeReady');
       this.observe(context?.loadFailed, (loadFailed) => (this._loadFailed = !!loadFailed), 'observeLoadFailed');
+      this.observe(context?.isElement, (isElement) => (this._isElement = !!isElement), 'observeIsElement');
     });
   }
 
@@ -27,7 +31,7 @@ export class DocTypeRulesDocumentRulesViewElement extends UmbLitElement implemen
     return renderRulesView(
       (key) => this.localize.term(key),
       'docTypeRules_rulesTab',
-      rulesViewState(this._ready, this._loadFailed),
+      rulesViewState(this._ready, this._loadFailed, this._isElement),
       () => html`<umb-extension-slot type="docTypeRulesDocumentEditor">
         <p>${this.localize.term('docTypeRules_noRules')}</p>
       </umb-extension-slot>`,

@@ -11,6 +11,7 @@ export function renderRulesView(
   const content: Record<RulesViewState, () => TemplateResult> = {
     ready: controls,
     failed: () => html`<p>${term('docTypeRules_loadFailed')}</p>`,
+    element: () => html`<p>${term('docTypeRules_elementType')}</p>`,
     loading: () => html`<uui-loader></uui-loader>
       <p>${term('docTypeRules_loading')}</p>`,
   };
