@@ -27,6 +27,8 @@ describe('entry point', () => {
       'saveFailedAfterLeaving',
       'saveInvalid',
       'saveNotFound',
+      'changedElsewhere',
+      'reloadFailed',
     ]);
   });
 });

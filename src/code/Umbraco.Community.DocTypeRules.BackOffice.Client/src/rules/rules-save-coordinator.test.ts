@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RulesDraft } from './rules-draft.js';
 import { RulesSaveCoordinator, type RulesStructure } from './rules-save-coordinator.js';
-import { emptyRuleSet, type RuleSet, type SaveResult } from './types.js';
+import { emptyRuleSet, type LoadResult, type RuleSet, type SaveResult } from './types.js';
 
 const unique = 'type-1';
 
@@ -10,18 +10,22 @@ const saved = (rules: RuleSet): SaveResult => ({ kind: 'saved', rules, warnings:
 const setup = (structure: RulesStructure | undefined = { properties: [], containerUniques: [], isElement: false }) => {
   const draft = new RulesDraft();
   const save = vi.fn(async (_unique: string, rules: RuleSet): Promise<SaveResult> => saved(rules));
+  const load = vi.fn(async (): Promise<LoadResult> => ({ kind: 'loaded', rules: emptyRuleSet(), warnings: [] }));
   const notifyFailure = vi.fn();
+  const notifyWarning = vi.fn();
   const options = {
     unique,
     draft,
     save,
+    load,
     notifyFailure,
-    getStructure: () => structure,
+    notifyWarning,
+    getStructure: vi.fn(() => structure),
     localize: (key: string, ...args: string[]) => [key, ...args].join('|'),
     canRetry: vi.fn(() => true),
   };
 
-  return { draft, save, notifyFailure, canRetry: options.canRetry, coordinator: new RulesSaveCoordinator(options) };
+  return { ...options, coordinator: new RulesSaveCoordinator(options) };
 };
 
 /** A save that answers when the test says so. */
@@ -218,6 +222,26 @@ describe('RulesSaveCoordinator', () => {
     expect(coordinator.hasUnsavedChanges()).toBe(true);
   });
 
+  it('keeps setting the old value back during a save as unsaved, and sends it with the next save', async () => {
+    const { coordinator, draft, save } = setup();
+    draft.load({ ...emptyRuleSet(), document: { a: 1 } });
+    const running = deferred();
+    save.mockReturnValueOnce(running.promise);
+    draft.setDocument({ a: 2 });
+    const done = coordinator.onUpdated(unique);
+
+    draft.setDocument({ a: 1 });
+    expect(coordinator.hasUnsavedChanges()).toBe(true);
+
+    running.resolve(saved({ ...emptyRuleSet(), document: { a: 2 } }));
+    await done;
+    expect(coordinator.hasUnsavedChanges()).toBe(true);
+
+    await coordinator.onUpdated(unique);
+    expect(save.mock.calls.map(([, rules]) => rules.document)).toEqual([{ a: 2 }, { a: 1 }]);
+    expect(coordinator.hasUnsavedChanges()).toBe(false);
+  });
+
   it('has unsaved changes again after a failed save', async () => {
     const { coordinator, draft, save } = setup();
     draft.setDocument({ a: 1 });
@@ -268,6 +292,8 @@ describe('RulesSaveCoordinator', () => {
       unique,
       draft: draftOnly.draft,
       save: draftOnly.save,
+      load: draftOnly.load,
+      notifyWarning: draftOnly.notifyWarning,
       notifyFailure: draftOnly.notifyFailure,
       getStructure: () => undefined,
       localize: (key) => key,
@@ -278,5 +304,112 @@ describe('RulesSaveCoordinator', () => {
     await coordinator.onUpdated(unique);
 
     expect(draftOnly.save).toHaveBeenCalledWith(unique, { ...emptyRuleSet(), properties: { p1: { x: true } } });
+  });
+});
+
+describe('RulesSaveCoordinator.onChangedElsewhere', () => {
+  const elsewhere: RuleSet = { ...emptyRuleSet(), document: { a: 'elsewhere' } };
+  const changed: LoadResult = { kind: 'loaded', rules: elsewhere, warnings: [] };
+
+  it('reloads the rules when nothing was edited, without a save or a re-key', async () => {
+    const { coordinator, draft, load, save, getStructure, notifyWarning } = setup();
+    load.mockResolvedValueOnce(changed);
+
+    await coordinator.onChangedElsewhere(unique);
+
+    expect(load).toHaveBeenCalledWith(unique);
+    expect(draft.get()).toEqual(elsewhere);
+    expect(draft.isDirty()).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+    expect(getStructure).not.toHaveBeenCalled();
+    expect(notifyWarning).not.toHaveBeenCalled();
+  });
+
+  it('keeps an edited draft and warns, without a save or a re-key', async () => {
+    const { coordinator, draft, load, save, getStructure, notifyWarning } = setup();
+    draft.setProperty('unsaved', 'title', { x: true });
+    load.mockResolvedValueOnce(changed);
+
+    await coordinator.onChangedElsewhere(unique);
+
+    expect(draft.getProperty('unsaved')).toEqual({ x: true });
+    expect(coordinator.hasUnsavedChanges()).toBe(true);
+    expect(notifyWarning.mock.calls).toEqual([['docTypeRules_changedElsewhere']]);
+    expect(save).not.toHaveBeenCalled();
+    expect(getStructure).not.toHaveBeenCalled();
+  });
+
+  it('does not warn when the rules turn out to be the same', async () => {
+    const { coordinator, draft, load, notifyWarning } = setup();
+    draft.setDocument({ a: 1 });
+
+    await coordinator.onChangedElsewhere(unique);
+
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(notifyWarning).not.toHaveBeenCalled();
+    expect(draft.isDirty()).toBe(true);
+  });
+
+  it('ignores another document type', async () => {
+    const { coordinator, load } = setup();
+
+    await coordinator.onChangedElsewhere('type-2');
+
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('waits for a running save before it reloads', async () => {
+    const { coordinator, draft, load, save } = setup();
+    const running = deferred();
+    save.mockReturnValueOnce(running.promise);
+    load.mockResolvedValueOnce(changed);
+    draft.setDocument({ a: 1 });
+
+    void coordinator.onUpdated(unique);
+    const done = coordinator.onChangedElsewhere(unique);
+    await Promise.resolve();
+    expect(load).not.toHaveBeenCalled();
+
+    running.resolve(saved({ ...emptyRuleSet(), document: { a: 1 } }));
+    await done;
+    expect(draft.get()).toEqual(elsewhere);
+  });
+
+  it('warns before a save that waited for the reload replaces the rules', async () => {
+    const { coordinator, draft, load, save, notifyWarning } = setup();
+    load.mockResolvedValueOnce(changed);
+    draft.setDocument({ a: 1 });
+
+    void coordinator.onChangedElsewhere(unique);
+    await coordinator.onUpdated(unique);
+
+    expect(notifyWarning).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(notifyWarning.mock.invocationCallOrder[0]).toBeLessThan(save.mock.invocationCallOrder[0]);
+  });
+
+  it('reports a failed reload and keeps the draft', async () => {
+    const { coordinator, draft, load, notifyFailure } = setup();
+    draft.setDocument({ a: 1 });
+    load.mockResolvedValueOnce({ kind: 'error', message: 'Broken' });
+
+    await coordinator.onChangedElsewhere(unique);
+
+    expect(notifyFailure.mock.calls).toEqual([['docTypeRules_reloadFailed']]);
+    expect(draft.getDocument()).toEqual({ a: 1 });
+  });
+
+  it('says nothing when the workspace has been left', async () => {
+    const { coordinator, draft, load, canRetry, notifyWarning, notifyFailure } = setup();
+    canRetry.mockReturnValue(false);
+    draft.setDocument({ a: 1 });
+    load.mockResolvedValueOnce(changed).mockResolvedValueOnce({ kind: 'notFound' });
+
+    await coordinator.onChangedElsewhere(unique);
+    await coordinator.onChangedElsewhere(unique);
+
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(notifyWarning).not.toHaveBeenCalled();
+    expect(notifyFailure).not.toHaveBeenCalled();
   });
 });

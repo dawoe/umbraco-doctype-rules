@@ -69,7 +69,7 @@ Rules have no save button. A workspace context on the document type workspace (`
 | Class | Does |
 |---|---|
 | `RulesDraft` | Holds the edited rules next to the stored ones, and moves property rules to the key the server kept. |
-| `RulesSaveCoordinator` | Saves changed rules after a create or update, one save at a time. A failed save keeps the rules for the next one. |
+| `RulesSaveCoordinator` | Saves changed rules after a create or update, one save at a time. A failed save keeps the rules for the next one. When the document type is saved in another open workspace, it reloads the rules, or keeps edited ones and warns. |
 | `UnsavedRulesGuard` | Asks before leaving when only rules changed. When Umbraco has changes too, Umbraco asks. |
 
 Views reach the context with `UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT`. They must wait for its `ready` observable: it refuses changes until the stored rules are loaded, because saving would otherwise replace them.

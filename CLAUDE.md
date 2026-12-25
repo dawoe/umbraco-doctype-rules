@@ -76,6 +76,7 @@ npm run test:e2e
 - `umbraco-package.json` carries a fixed version `17.0.0`; it is not stamped from the git version.
 - Most `@umbraco-cms/backoffice` modules do not load in Vitest (no browser). Keep logic in plain classes and mock Umbraco's modules in a test of a context; `observable-api` does load.
 - In a client context's `destroy`, call `super.destroy()` before destroying the states: it runs the `consumeContext` callbacks once more, and setting a destroyed state throws on Umbraco 17.4.
+- The same document type can be open in two workspaces (a type that allows itself, opened from its Structure view), and both get every `UmbEntityUpdatedEvent`. Only the workspace's own event may save rules. That event comes before the rules are stored, so `RulesSavedEvent` tells the others when they are.
 - After a create, Umbraco replaces the create URL with the edit URL; a navigation guard must let that through.
 - Pack fails on purpose when the client bundle has not been built.
 

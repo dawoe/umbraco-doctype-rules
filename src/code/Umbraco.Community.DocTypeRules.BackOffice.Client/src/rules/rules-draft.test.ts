@@ -146,6 +146,38 @@ describe('RulesDraft', () => {
   });
 });
 
+describe('RulesDraft.refresh', () => {
+  const elsewhere = (): RuleSet => ({ ...stored(), document: { a: 'elsewhere' } });
+
+  it('takes over rules that changed elsewhere when nothing was edited', () => {
+    const draft = loaded();
+
+    expect(draft.refresh(elsewhere())).toBe('loaded');
+    expect(draft.get()).toEqual(elsewhere());
+    expect(draft.isDirty()).toBe(false);
+  });
+
+  it('keeps edits and compares them with the changed rules from then on', () => {
+    const draft = loaded();
+    draft.setDocument({ a: 2 });
+
+    expect(draft.refresh(elsewhere())).toBe('conflict');
+    expect(draft.getDocument().a).toBe(2);
+    expect(draft.isDirty()).toBe(true);
+
+    draft.setDocument({ a: 'elsewhere', newerMember: undefined });
+    expect(draft.isDirty()).toBe(false);
+  });
+
+  it('reports no change when the server still has the same rules', () => {
+    const draft = loaded();
+    draft.setDocument({ a: 2 });
+
+    expect(draft.refresh(stored())).toBe('unchanged');
+    expect(draft.isDirty()).toBe(true);
+  });
+});
+
 describe('RulesDraft.rekey', () => {
   it('keeps the sections of properties and containers that are present', () => {
     const draft = loaded();

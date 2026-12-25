@@ -100,6 +100,26 @@ export class RulesDraft {
     this.#onChange();
   }
 
+  /**
+   * Takes in the rules the server has now, which may have been changed elsewhere. Without edits the draft becomes those
+   * rules. Edits stay, and are compared with the new rules from then on; `conflict` means that saving them replaces
+   * rules the editor has not seen.
+   */
+  refresh(rules: RuleSet): 'unchanged' | 'loaded' | 'conflict' {
+    if (canonical(rules) === canonical(this.#baseline)) {
+      return 'unchanged';
+    }
+
+    if (!this.isDirty() || this.equals(rules)) {
+      this.load(rules);
+      return 'loaded';
+    }
+
+    this.#baseline = structuredClone(rules);
+    this.#onChange();
+    return 'conflict';
+  }
+
   /** Keeps up with aliases that change after the rules of a property were set. */
   noteAliases(properties: RulesProperty[]): void {
     for (const { unique, alias } of properties) {

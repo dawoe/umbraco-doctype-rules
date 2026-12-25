@@ -13,10 +13,11 @@ import { UMB_NOTIFICATION_CONTEXT } from '@umbraco-cms/backoffice/notification';
 import { UmbBooleanState, UmbObjectState } from '@umbraco-cms/backoffice/observable-api';
 import { RulesDraft, type RuleSection } from './rules-draft.js';
 import { RulesSaveCoordinator, type RulesStructure } from './rules-save-coordinator.js';
+import { RulesSavedEvent } from './rules-saved.event.js';
 import { UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT } from './rules-workspace.context-token.js';
 import { loadRules, saveRules } from './rules.api.js';
 import { createLoadRules, createSaveRules } from './rules.requests.js';
-import type { RuleWarning } from './types.js';
+import type { LoadResult, RuleWarning, SaveResult } from './types.js';
 import { UnsavedRulesGuard } from './unsaved-rules-guard.js';
 
 /** The rules of one opened document type. Opening another one starts a new session, so late answers cannot mix. */
@@ -26,6 +27,8 @@ interface RulesSession {
   coordinator: RulesSaveCoordinator;
   /** `ready` when the draft may be edited: the rules were loaded, or the document type is new. */
   state: 'opened' | 'new' | 'loading' | 'ready' | 'failed';
+  /** The first load, for what has to wait until it is done. */
+  loaded?: Promise<void>;
 }
 
 /**
@@ -76,8 +79,11 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
 
     this.consumeContext(UMB_ACTION_EVENT_CONTEXT, (context) => {
       this.#events?.removeEventListener(UmbEntityUpdatedEvent.TYPE, this.#onEntityUpdated);
-      this.#events = context;
-      this.#events?.addEventListener(UmbEntityUpdatedEvent.TYPE, this.#onEntityUpdated);
+      this.#events?.removeEventListener(RulesSavedEvent.TYPE, this.#onRulesSaved);
+      // Kept when the workspace closes, like the notifications: a save that is still running is announced through it.
+      this.#events = context ?? this.#events;
+      context?.addEventListener(UmbEntityUpdatedEvent.TYPE, this.#onEntityUpdated);
+      context?.addEventListener(RulesSavedEvent.TYPE, this.#onRulesSaved);
     });
 
     this.consumeContext(UMB_DOCUMENT_TYPE_WORKSPACE_CONTEXT, (workspace) => {
@@ -150,12 +156,19 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
       draft,
       save: async (key, rules) => {
         const result = await saveRules(this.#save, key, rules);
-        if (result.kind === 'saved' && session === this.#session) {
-          this.#warnings.setValue(result.warnings);
+        this.#takeWarnings(session, result);
+        if (result.kind === 'saved') {
+          this.#events?.dispatchEvent(new RulesSavedEvent(key, this));
         }
         return result;
       },
-      notifyFailure: (message) => this.#notifyFailure(message),
+      load: async (key) => {
+        const result = await loadRules(this.#load, key);
+        this.#takeWarnings(session, result);
+        return result;
+      },
+      notifyFailure: (message) => this.#notify('danger', message),
+      notifyWarning: (message) => this.#notify('warning', message),
       getStructure: () => (session === this.#session ? this.#getStructure() : undefined),
       localize: (key, ...args) => this.#localize.term(key, ...args),
       canRetry: () => session === this.#session,
@@ -180,7 +193,7 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
       session.state = 'ready';
       void session.coordinator.onCreated(session.unique);
     } else if (isNew === false && session.state === 'opened') {
-      void this.#loadInto(session);
+      session.loaded = this.#loadInto(session);
     }
   }
 
@@ -195,10 +208,10 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
     if (result.kind === 'loaded') {
       session.state = 'ready';
       session.draft.load(result.rules);
-      this.#warnings.setValue(result.warnings);
+      this.#takeWarnings(session, result);
     } else {
       session.state = 'failed';
-      this.#notifyFailure(this.#localize.term('docTypeRules_loadFailed'));
+      this.#notify('danger', this.#localize.term('docTypeRules_loadFailed'));
     }
   }
 
@@ -206,10 +219,50 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
     const updated = event as UmbEntityUpdatedEvent;
     const unique = updated.getUnique();
 
-    if (unique && updated.getEntityType() === UMB_DOCUMENT_TYPE_ENTITY_TYPE) {
+    if (!unique || updated.getEntityType() !== UMB_DOCUMENT_TYPE_ENTITY_TYPE) {
+      return;
+    }
+
+    if (this.#isOwnEvent(updated)) {
       void this.#session?.coordinator.onUpdated(unique);
+    } else {
+      void this.#onChangedElsewhere(unique);
     }
   };
+
+  #onRulesSaved = (event: Event): void => {
+    const { unique, source } = event as RulesSavedEvent;
+
+    if (source !== this) {
+      void this.#onChangedElsewhere(unique);
+    }
+  };
+
+  /**
+   * Whether this workspace sent the event. All open workspaces share the event context, and the same document type can
+   * be open in two of them. Umbraco tells them apart with this id and has no public member for it: it is protected in
+   * 17.0 and in 17.4.
+   */
+  #isOwnEvent(event: UmbEntityUpdatedEvent): boolean {
+    const workspace = this.#workspace as unknown as { _workspaceEventUnique: string } | undefined;
+
+    return event.getEventUnique() === workspace?._workspaceEventUnique;
+  }
+
+  async #onChangedElsewhere(unique: string): Promise<void> {
+    const session = this.#session;
+    await session?.loaded;
+
+    if (session?.state === 'ready' && session === this.#session) {
+      await session.coordinator.onChangedElsewhere(unique);
+    }
+  }
+
+  #takeWarnings(session: RulesSession, result: LoadResult | SaveResult): void {
+    if ('warnings' in result && session === this.#session) {
+      this.#warnings.setValue(result.warnings);
+    }
+  }
 
   /** Brings the observables in line with the session that is on screen. */
   #publish(session: RulesSession): void {
@@ -244,8 +297,8 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
     ];
   }
 
-  #notifyFailure(message: string): void {
-    this.#notifications?.peek('danger', { data: { message } });
+  #notify(color: 'danger' | 'warning', message: string): void {
+    this.#notifications?.peek(color, { data: { message } });
   }
 }
 

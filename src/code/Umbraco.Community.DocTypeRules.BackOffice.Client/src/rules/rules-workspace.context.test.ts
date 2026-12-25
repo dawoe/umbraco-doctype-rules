@@ -73,6 +73,7 @@ class FakeWorkspace {
     getOwnerContentType: () => this.#owners.getValue()[0],
   };
   path = '';
+  _workspaceEventUnique = crypto.randomUUID();
   routes = { getActiveLocalPath: () => this.path };
   getUnique = () => this.#unique.getValue();
   getHasUnpersistedChanges = vi.fn(() => false);
@@ -113,10 +114,17 @@ const setup = () => {
   const peek = vi.fn();
   mocks.contexts.set('workspace', workspace).set('action', events).set('notification', { peek });
   const context = new DocTypeRulesWorkspaceContext({} as never);
-  const updated = (unique: string, entityType = 'document-type') =>
-    events.dispatchEvent(Object.assign(new Event('entity-updated'), { getUnique: () => unique, getEntityType: () => entityType }));
+  const updated = (unique: string, entityType = 'document-type', eventUnique: string | undefined = workspace._workspaceEventUnique) =>
+    events.dispatchEvent(
+      Object.assign(new Event('entity-updated'), {
+        getUnique: () => unique,
+        getEntityType: () => entityType,
+        getEventUnique: () => eventUnique,
+      }),
+    );
+  const updatedElsewhere = (unique: string) => updated(unique, 'document-type', 'another workspace');
 
-  return { workspace, peek, context, updated };
+  return { workspace, peek, context, updated, updatedElsewhere };
 };
 
 const navigate = (url: string) => {
@@ -324,5 +332,97 @@ describe('DocTypeRulesWorkspaceContext', () => {
     await settled();
 
     expect(peek.mock.calls).toEqual([['danger', { data: { message: 'docTypeRules_saveFailedAfterLeaving' } }]]);
+  });
+
+  describe('when the document type is saved in another workspace', () => {
+    const elsewhere = { data: { rules: { ...emptyRuleSet(), document: { a: 'elsewhere' } }, warnings: [] } };
+
+    it('reloads an unedited draft and does not save', async () => {
+      const { workspace, context, peek, updatedElsewhere } = setup();
+      workspace.open('t1');
+      await settled();
+      mocks.load.mockResolvedValue(elsewhere);
+
+      updatedElsewhere('t1');
+      await settled();
+
+      expect(latest(context.document)).toEqual({ a: 'elsewhere' });
+      expect(latest(context.warnings)).toEqual([]);
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(peek).not.toHaveBeenCalled();
+    });
+
+    it('keeps an edited draft, warns, and neither saves nor re-keys', async () => {
+      const { workspace, context, peek, updated, updatedElsewhere } = setup();
+      workspace.open('t1');
+      await settled();
+      context.setProperty('p1', 'title', { x: true });
+      mocks.load.mockResolvedValue(elsewhere);
+
+      updatedElsewhere('t1');
+      await settled();
+
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(context.getProperty('p1')).toEqual({ x: true });
+      expect(peek.mock.calls).toEqual([['warning', { data: { message: 'docTypeRules_changedElsewhere' } }]]);
+
+      workspace.setOwner({ unique: 't1', properties: [{ unique: 'p1', alias: 'title' }] });
+      updated('t1');
+      await settled();
+      expect(mocks.save).toHaveBeenCalledTimes(1);
+    });
+
+    it('reloads again once the other workspace has stored its rules, even when it closed meanwhile', async () => {
+      const outer = setup();
+      outer.workspace.open('t1');
+      await settled();
+      const inner = new FakeWorkspace();
+      mocks.contexts.set('workspace', inner);
+      const innerContext = new DocTypeRulesWorkspaceContext({} as never);
+      inner.open('t1');
+      await settled();
+      innerContext.setDocument({ a: 'elsewhere' });
+      let answer!: (value: unknown) => void;
+      mocks.save.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+
+      // The event of the inner workspace arrives while its rules are still on their way to the server.
+      outer.updated('t1', 'document-type', inner._workspaceEventUnique);
+      innerContext.destroy();
+      await settled();
+      expect(outer.context.getDocument()).toEqual({ a: 1 });
+
+      mocks.load.mockResolvedValue(elsewhere);
+      answer(elsewhere);
+      await settled();
+
+      expect(outer.context.getDocument()).toEqual({ a: 'elsewhere' });
+      expect(mocks.save).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not reload after its own save', async () => {
+      const { workspace, context, updated } = setup();
+      workspace.open('t1');
+      await settled();
+      context.setDocument({ a: 2 });
+
+      updated('t1');
+      await settled();
+
+      expect(mocks.save).toHaveBeenCalledTimes(1);
+      expect(mocks.load).toHaveBeenCalledTimes(1);
+    });
+
+    it('reloads after a load that was still running', async () => {
+      const { workspace, context, updatedElsewhere } = setup();
+      let answer!: (value: unknown) => void;
+      mocks.load.mockReturnValueOnce(new Promise((resolve) => (answer = resolve))).mockResolvedValue(elsewhere);
+      workspace.open('t1');
+
+      updatedElsewhere('t1');
+      answer({ data: { rules: stored, warnings: [] } });
+      await settled();
+
+      expect(context.getDocument()).toEqual({ a: 'elsewhere' });
+    });
   });
 });
