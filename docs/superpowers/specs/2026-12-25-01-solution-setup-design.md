@@ -63,7 +63,8 @@ published.
 ## Workflows
 
 All three build the client (install, test, build), restore, build, check pending model changes, test (with a SQL
-Server service container, test-only password), pack and check the package content, as in the reference.
+Server service container, test-only password), pack and check the package content, as in the reference. Each also has an E2E job that starts the test site on the
+runner and runs the Playwright tests; nothing is published unless both jobs pass.
 
 - `pr-validation.yml`: on pull requests to `main` and `release/v*`.
 - `ci.yml`: on push to `main` and `release/v*`. Publishes the prerelease package to NuGet.
@@ -91,7 +92,7 @@ Server service container, test-only password), pack and check the package conten
 
 These need the `DbContext` that spec 2 adds, so they are created there: `scripts/add-migration.ps1`,
 `scripts/check-pending-model-changes.ps1` and its workflow step, the SQL Server service container in the workflows,
-and the `Infrastructure.Tests` project. The package icon waits for a logo.
+and the `Infrastructure.Tests` project.
 
 ## Left to the builder
 
