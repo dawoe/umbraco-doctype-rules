@@ -67,7 +67,7 @@ Server service container, test-only password), pack and check the package conten
 runner and runs the Playwright tests; nothing is published unless both jobs pass.
 
 - `pr-validation.yml`: on pull requests to `main` and `release/v*`.
-- `ci.yml`: on push to `main` and `release/v*`. Publishes the prerelease package to NuGet.
+- `ci.yml`: on push to `main` and `release/v*`. Publishes the prerelease package to the MyGet feed `dawoe-umbraco`.
 - `release.yml`: `workflow_dispatch`, allowed on `main` and `release/v*` only. Publishes the stable package to NuGet
   with OIDC login (as the reference), then creates the tag `v<version>` on the built commit and a GitHub release for
   that tag with generated release notes and the packages attached. The tag and release are created only after the
@@ -83,7 +83,7 @@ runner and runs the Playwright tests; nothing is published unless both jobs pass
 
 ## Decisions made here (my calls)
 
-- Prerelease packages from `main` go to NuGet, as the reference does from `develop`.
+- Prerelease packages from `main` go to the MyGet feed `dawoe-umbraco` (decided by Dave); only releases go to NuGet.
 - Tag format `v17.0.3`.
 - CONTRIBUTING.md is new (the reference has none) and covers setup, commands, branching, tests and the "update the
   docs in the same change" rule.
