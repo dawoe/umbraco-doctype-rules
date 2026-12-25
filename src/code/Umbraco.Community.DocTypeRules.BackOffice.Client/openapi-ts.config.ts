@@ -8,21 +8,23 @@ import { defineConfig } from '@hey-api/openapi-ts';
 // see src/rules/rules.requests.ts.
 const input = process.env.OPENAPI_URL ?? 'https://localhost:44401/umbraco/swagger/doctype-rules/swagger.json';
 
-export default defineConfig({
-  input,
+// The document has no `servers`, so the generator would infer the origin it was fetched from (a dev-machine URL) into
+// the generated types. The generator has no hook to change the document, so it is fetched here and gets a relative
+// server.
+async function loadDocument(): Promise<Record<string, unknown>> {
+  const response = await fetch(input);
+
+  if (!response.ok) {
+    throw new Error(`Could not load ${input}: ${response.status}`);
+  }
+
+  return { ...(await response.json()), servers: [{ url: '/' }] };
+}
+
+export default defineConfig(async () => ({
+  input: await loadDocument(),
   output: {
     path: 'src/api',
-  },
-  parser: {
-    patch: {
-      // The document has no `servers`, so the generator would infer the origin it was fetched from
-      // (a dev-machine URL) into the generated types. Declare a relative server instead.
-      input: (spec) => {
-        if ('openapi' in spec) {
-          spec.servers = [{ url: '/' }];
-        }
-      },
-    },
   },
   plugins: [
     {
@@ -35,4 +37,4 @@ export default defineConfig({
     '@hey-api/typescript',
     '@hey-api/sdk',
   ],
-});
+}));

@@ -33,7 +33,7 @@ export type ProblemDetails = {
     status?: number | null;
     detail?: string | null;
     instance?: string | null;
-    [key: string]: unknown;
+    [key: string]: unknown | string | null | string | null | number | null | string | null | string | null | undefined;
 };
 
 export type PropertyRulesModel = {
@@ -49,7 +49,11 @@ export type RuleSetModel = {
     containers: {
         [key: string]: ContainerRulesModel;
     };
-    [key: string]: unknown;
+    [key: string]: unknown | number | DocumentRulesModel | {
+        [key: string]: PropertyRulesModel;
+    } | {
+        [key: string]: ContainerRulesModel;
+    };
 };
 
 export type RuleWarningModel = {

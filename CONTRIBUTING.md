@@ -53,7 +53,7 @@ The package has its own API under `/umbraco/doctyperules/api/v1`, for signed-in 
 | `PUT /document-type/{key}` | Settings section | Replaces them. |
 | `GET /effective?key=...&key=...` | Content section | The rules that apply to content of the given document types, including those of compositions. At most 40 keys per request, because of the URL length a default IIS accepts. |
 
-The client calls it through a generated TypeScript client in `src/code/Umbraco.Community.DocTypeRules.BackOffice.Client/src/api`, which is committed and never edited by hand. Regenerate it after a change to the API: start the test site, then run (PowerShell, in the client folder)
+The client calls it through a generated TypeScript client in `src/code/Umbraco.Community.DocTypeRules.BackOffice.Client/src/api`, which is committed and never edited by hand. The generator (`@hey-api/openapi-ts`) stays in the range `@umbraco-cms/backoffice` peer-requires (`^0.85.0` for 17.0): with another version `npm ci` fails. Regenerate it after a change to the API: start the test site, then run (PowerShell, in the client folder)
 
 ```
 $env:NODE_TLS_REJECT_UNAUTHORIZED = '0'
