@@ -2,14 +2,14 @@
 
 An Umbraco package (`Umbraco.Community.DocTypeRules`) that adds editor guardrails to document types: prevent unpublish/delete, hide preview/links, creation restrictions, hide and read-only per user group, conditional display and conditional mandatory. `main` targets Umbraco 17 on .NET 10.
 
-Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is in progress: the rules table with its migrations, the rules store with its cache and cache refresher, the rules service (validation, effective rules, clean-up when document types change), the Management API that reads and writes rules, the client functions that call it and the workspace context that saves rules with the document type are in place. No view edits rules yet.
+Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is in progress: the rules table with its migrations, the rules store with its cache and cache refresher, the rules service (validation, effective rules, clean-up when document types change), the Management API that reads and writes rules, the client functions that call it, the workspace context that saves rules with the document type and the two Rules views with their extension types are in place. No control is registered yet, so both views are empty.
 
 ## Where things are
 
 - `src/Umbraco.Community.DocTypeRules.slnx`: the solution.
 - `src/code/Umbraco.Community.DocTypeRules`: entry project and the only packed one; bundles the assemblies of the other projects and the client bundle as static web assets.
 - `src/code/*.Core` (shared constants and contracts), `*.Infrastructure` (`DocTypeRulesDbContext`, provider selection, migration at startup), `*.Persistence.Sqlite` and `*.Persistence.SqlServer` (provider and migrations per database), `*.BackOffice` (composer, Management API under `/umbraco/doctyperules/api/v1`, OpenAPI document `doctype-rules`).
-- `src/code/*.BackOffice.Client`: Vite + Lit + Vitest. Entry `src/entry.ts` registers `src/manifests.ts`. `src/api` is the generated API client, never edited by hand; `src/rules/rules.requests.ts` calls it through Umbraco's `umbHttpClient` and `rules.api.ts` maps the answers to result types. `src/rules/rules-workspace.context.ts` connects `RulesDraft`, `RulesSaveCoordinator` and `UnsavedRulesGuard` to the document type workspace; `src/localization` holds the English texts. Output goes to `*.BackOffice/wwwroot/App_Plugins/DocTypeRules` (git-ignored).
+- `src/code/*.BackOffice.Client`: Vite + Lit + Vitest. Entry `src/entry.ts` registers `src/manifests.ts`. `src/api` is the generated API client, never edited by hand; `src/rules/rules.requests.ts` calls it through Umbraco's `umbHttpClient` and `rules.api.ts` maps the answers to result types. `src/rules/rules-workspace.context.ts` connects `RulesDraft`, `RulesSaveCoordinator` and `UnsavedRulesGuard` to the document type workspace; `src/rules/views` holds the two Rules tabs, `src/rules/extension-types.ts` the types a control is registered with (`docTypeRulesDocumentEditor`, `docTypeRulesPropertyEditor`), `src/rules/conditions` when the tabs are shown. `src/localization` holds the English texts. Output goes to `*.BackOffice/wwwroot/App_Plugins/DocTypeRules` (git-ignored).
 - `src/test/*.BackOffice.Tests` and `*.Infrastructure.Tests` (NUnit + Moq), `*.Integration.Tests` (Umbraco integration tests on SQLite; persistence tests on SQLite and SQL Server), `*.E2E` (Playwright with `@umbraco/playwright-testhelpers`).
 - `test-sites/Website-V17`: Umbraco 17 site on `https://localhost:44401`, profile `single-site`, unattended install.
 - `.github/workflows`: `build-and-test.yml` (reusable: jobs `build` and `e2e`), called by `pr-validation.yml`, `ci.yml` (prerelease to NuGet) and `release.yml` (stable to NuGet, tag, GitHub release).
@@ -78,6 +78,10 @@ npm run test:e2e
 - In a client context's `destroy`, call `super.destroy()` before destroying the states: it runs the `consumeContext` callbacks once more, and setting a destroyed state throws on Umbraco 17.4.
 - The same document type can be open in two workspaces (a type that allows itself, opened from its Structure view), and both get every `UmbEntityUpdatedEvent`. Only the workspace's own event may save rules. That event comes before the rules are stored, so `RulesSavedEvent` tells the others when they are.
 - After a create, Umbraco replaces the create URL with the edit URL; a navigation guard must let that through.
+- Umbraco 17 adds a workspace view whose conditions turn true, but does not remove one whose conditions turn false (`UmbWorkspaceEditorContext`); clicking the leftover tab does nothing and logs `provideAt is not a function`. The document Rules tab does this after "element type" is switched on, until the document type is opened again.
+- `UMB_PROPERTY_TYPE_WORKSPACE_CONTEXT` and the property settings are shared with media and member types, hence the `DocTypeRules.Condition.InDocumentType` condition.
+- A property view is recreated on every tab switch. State that must live as long as the property settings belongs in a `workspaceContext`, like `property-rules-edit.context.ts`.
+- The package check matches chunk names with `-????????.js` (the content hash), so that `rules-workspace.context-token` cannot stand in for `rules-workspace.context`.
 - Pack fails on purpose when the client bundle has not been built.
 
 ## Branching and releases
@@ -86,4 +90,5 @@ Trunk-based: short-lived `feature/<issue>-<slug>` and `fix/<issue>-<slug>` branc
 
 ## Deferred to spec 2 (foundation)
 
-- The "Rules" tab on document types.
+- The effective rules context on the document workspace.
+- The test control that proves the round trip in E2E tests.

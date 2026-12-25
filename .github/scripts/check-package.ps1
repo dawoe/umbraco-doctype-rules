@@ -29,10 +29,16 @@ $expected = @(
     'readme.md'
 )
 
-# Chunks the client bundle loads on demand; their names carry a content hash.
+# Chunks the client bundle loads on demand; their names carry a content hash of eight characters. Matching its length
+# keeps a chunk such as rules-workspace.context-token from standing in for rules-workspace.context.
 $expectedPatterns = @(
     'staticwebassets/App_Plugins/DocTypeRules/en-*.js',
-    'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-*.js'
+    'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/document-rules-view.element-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/property-rules-view.element-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/not-element-type.condition-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/in-document-type.condition-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/property-rules-edit.context-????????.js'
 )
 
 $clientPrefix = 'staticwebassets/App_Plugins/DocTypeRules/'

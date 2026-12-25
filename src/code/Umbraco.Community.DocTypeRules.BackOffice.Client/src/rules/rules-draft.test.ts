@@ -229,3 +229,80 @@ describe('RulesDraft.rekey', () => {
     expect(draft.get().containers).toEqual({});
   });
 });
+
+describe('RulesDraft held property', () => {
+  const stored = (): RuleSet => ({ ...emptyRuleSet(), properties: { p: { a: 1, b: 2 } } });
+  const loaded = () => {
+    const draft = new RulesDraft();
+    draft.load(stored());
+    return draft;
+  };
+
+  it('puts the rules back when the edit is cancelled', () => {
+    const draft = loaded();
+    draft.holdProperty('p');
+    draft.setProperty('p', 'title', { a: 9, b: undefined, c: 3 });
+
+    draft.restoreProperty('p');
+
+    expect(draft.getProperty('p')).toEqual({ a: 1, b: 2 });
+    expect(draft.isDirty()).toBe(false);
+  });
+
+  it('removes the rules of a property that had none', () => {
+    const draft = loaded();
+    draft.holdProperty('new');
+    draft.setProperty('new', '', { a: 1 });
+
+    draft.restoreProperty('new');
+
+    expect(draft.get().properties).toEqual(stored().properties);
+  });
+
+  it('keeps an earlier edit that was submitted, with its alias', () => {
+    const draft = loaded();
+    draft.holdProperty('client-id');
+    draft.setProperty('client-id', 'title', { a: 1 });
+    draft.releaseProperty('client-id');
+    draft.holdProperty('client-id');
+    draft.setProperty('client-id', 'renamed', { a: 2 });
+
+    draft.restoreProperty('client-id');
+    draft.rekey([{ unique: 'server', alias: 'title' }], []);
+
+    expect(draft.get().properties).toEqual({ server: { a: 1 } });
+  });
+
+  it('keeps the edits when the edit is submitted', () => {
+    const draft = loaded();
+    draft.holdProperty('p');
+    draft.setProperty('p', 'title', { a: 9 });
+
+    draft.releaseProperty('p');
+    draft.restoreProperty('p');
+
+    expect(draft.getProperty('p')).toEqual({ a: 9, b: 2 });
+  });
+
+  it('leaves rules alone that only the server changed while they were held', () => {
+    const draft = loaded();
+    draft.holdProperty('p');
+    draft.refresh({ ...emptyRuleSet(), properties: { p: { a: 5 } } });
+
+    draft.restoreProperty('p');
+
+    expect(draft.getProperty('p')).toEqual({ a: 5 });
+  });
+
+  it('finds the rules of a new property by the alias it got after they were set', () => {
+    const draft = loaded();
+    draft.holdProperty('client-id');
+    draft.setProperty('client-id', '', { a: 1 });
+    draft.releaseProperty('client-id');
+
+    draft.noteAliases([{ unique: 'client-id', alias: 'title' }]);
+    draft.rekey([{ unique: 'server', alias: 'title' }], []);
+
+    expect(draft.get().properties).toEqual({ server: { a: 1 } });
+  });
+});

@@ -31,18 +31,27 @@ interface RulesSession {
   loaded?: Promise<void>;
 }
 
+/** An edit of one property's rules that is kept or discarded as a whole. */
+export interface RulesPropertyHold {
+  keep(): void;
+  discard(): void;
+}
+
 /**
  * Holds the edited rules of the document type in the surrounding workspace and saves them after Umbraco saved the
  * document type. It only connects the draft, the save coordinator and the guard to Umbraco; the logic is in those.
  */
 export class DocTypeRulesWorkspaceContext extends UmbContextBase {
   #ready = new UmbBooleanState(false);
+  #loadFailed = new UmbBooleanState(false);
   #document = new UmbObjectState<RuleSection>({});
   #warnings = new UmbObjectState<RuleWarning[]>([]);
   #isElement = new UmbBooleanState(undefined);
 
   /** Whether the rules can be edited. False while they load and after loading failed; setters then do nothing. */
   readonly ready = this.#ready.asObservable();
+  /** Whether loading the rules failed; `ready` then stays false. */
+  readonly loadFailed = this.#loadFailed.asObservable();
   /** The document rules of the draft. */
   readonly document = this.#document.asObservable();
   /** What the server had to say about the stored rules. */
@@ -117,6 +126,15 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
     this.#edit((draft) => draft.setProperty(unique, alias, partial));
   }
 
+  /** Starts an edit of a property's rules; until `keep` or `discard`, its changes can be taken back. */
+  holdProperty(unique: string): RulesPropertyHold {
+    // The draft of now: opening another document type must not move the hold to its draft.
+    const draft = this.#session?.draft;
+    draft?.holdProperty(unique);
+
+    return { keep: () => draft?.releaseProperty(unique), discard: () => draft?.restoreProperty(unique) };
+  }
+
   getContainer(unique: string): RuleSection {
     return this.#session?.draft.getContainer(unique) ?? {};
   }
@@ -131,6 +149,7 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
     // Before the states: it runs the context callbacks above once more, without a context, and those set the states.
     super.destroy();
     this.#ready.destroy();
+    this.#loadFailed.destroy();
     this.#document.destroy();
     this.#warnings.destroy();
     this.#isElement.destroy();
@@ -211,6 +230,7 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
       this.#takeWarnings(session, result);
     } else {
       session.state = 'failed';
+      this.#publish(session);
       this.#notify('danger', this.#localize.term('docTypeRules_loadFailed'));
     }
   }
@@ -273,6 +293,7 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
     this.#guard.reset();
     this.#document.setValue(session.draft.getDocument());
     this.#ready.setValue(session.state === 'new' || session.state === 'ready');
+    this.#loadFailed.setValue(session.state === 'failed');
   }
 
   #getStructure(): RulesStructure | undefined {

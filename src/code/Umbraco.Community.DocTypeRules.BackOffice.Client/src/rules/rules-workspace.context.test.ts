@@ -425,4 +425,32 @@ describe('DocTypeRulesWorkspaceContext', () => {
       expect(context.getDocument()).toEqual({ a: 'elsewhere' });
     });
   });
+
+  it('tells that loading failed, until another document type is opened', async () => {
+    mocks.load.mockRejectedValue(new Error('down'));
+    const { workspace, context } = setup();
+
+    workspace.open('a');
+    expect(latest(context.loadFailed)).toBe(false);
+    await settled();
+    expect(latest(context.loadFailed)).toBe(true);
+    expect(latest(context.ready)).toBe(false);
+
+    mocks.load.mockReset().mockResolvedValue({ data: { rules: stored, warnings: [] } });
+    workspace.open('b');
+    expect(latest(context.loadFailed)).toBe(false);
+  });
+
+  it('discards the held rules of a property', async () => {
+    const { workspace, context } = setup();
+    workspace.open('a');
+    await settled();
+
+    const hold = context.holdProperty('p');
+    context.setProperty('p', 'title', { x: true });
+    hold.discard();
+
+    expect(context.getProperty('p')).toEqual({});
+  });
+
 });

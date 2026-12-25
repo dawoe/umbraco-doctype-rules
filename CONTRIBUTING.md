@@ -72,7 +72,25 @@ Rules have no save button. A workspace context on the document type workspace (`
 | `RulesSaveCoordinator` | Saves changed rules after a create or update, one save at a time. A failed save keeps the rules for the next one. When the document type is saved in another open workspace, it reloads the rules, or keeps edited ones and warns. |
 | `UnsavedRulesGuard` | Asks before leaving when only rules changed. When Umbraco has changes too, Umbraco asks. |
 
-Views reach the context with `UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT`. They must wait for its `ready` observable: it refuses changes until the stored rules are loaded, because saving would otherwise replace them.
+### Adding a rule control
+
+The Rules tab of a document type and the Rules tab of the property settings show whatever is registered for them; each shows a text when nothing is. The types are in `src/rules/extension-types.ts`:
+
+```ts
+{
+  type: 'docTypeRulesDocumentEditor', // or 'docTypeRulesPropertyEditor'
+  alias: 'DocTypeRules.DocumentEditor.Example',
+  name: 'Example rule',
+  weight: 100,
+  element: () => import('./example-rule.element.js'),
+}
+```
+
+A document control gets no properties: it observes `document` on the rules context and writes with `setDocument`. A property control gets `propertyUnique` and `propertyAlias` (properties and attributes) and uses `getProperty(propertyUnique)` and `setProperty(propertyUnique, propertyAlias, members)`. Nothing more is needed to save: the document type's Save button stores the rules. Closing the property settings without Submit discards what was changed there. Code outside this bundle creates the context token itself, with the alias `DocTypeRules.WorkspaceContext`.
+
+The document tab is not shown for element types; the property tab is. When "element type" is switched on while the document type is open, Umbraco 17 leaves the tab there, without working, until the document type is opened again.
+
+Views and controls reach the context with `UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT`. They must wait for its `ready` observable: it refuses changes until the stored rules are loaded, because saving would otherwise replace them.
 
 ## Database migrations
 

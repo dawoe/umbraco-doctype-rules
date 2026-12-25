@@ -6,6 +6,7 @@ export default {
     rulesTab: 'Rules',
     propertyRulesTab: 'Rules',
     noRules: 'No rules are available yet.',
+    loading: 'Loading rules…',
     loadFailed: 'The rules of this document type could not be loaded. Reload the page to edit them.',
     saveFailed: 'The document type was saved, but its rules were not. Save again to retry.',
     saveFailedAfterLeaving:

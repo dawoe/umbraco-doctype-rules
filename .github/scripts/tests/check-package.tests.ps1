@@ -14,7 +14,12 @@ $complete = @(
     'staticwebassets/App_Plugins/DocTypeRules/entry-point.js',
     'staticwebassets/App_Plugins/DocTypeRules/umbraco-package.json',
     'staticwebassets/App_Plugins/DocTypeRules/en-AbC123.js',
-    'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-AbC123.js',
+    'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/document-rules-view.element-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/property-rules-view.element-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/not-element-type.condition-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/in-document-type.condition-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/property-rules-edit.context-AbC123_-.js',
     'logo.png',
     'readme.md'
 )
@@ -68,7 +73,16 @@ Invoke-Case 'missing localization chunk' {
 Invoke-Case 'missing workspace context chunk' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/rules-workspace.context-*.js' })
-} 1 'rules-workspace.context-*.js'
+} 1 'rules-workspace.context-????????.js'
+Invoke-Case 'context token chunk instead of the workspace context chunk' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') (@($complete | Where-Object { $_ -notlike '*/rules-workspace.context-*.js' }) +
+        'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-token-AbC123_-.js')
+} 1 'rules-workspace.context-????????.js'
+Invoke-Case 'missing property rules view chunk' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/property-rules-view.element-*.js' })
+} 1 'property-rules-view.element-????????.js'
 Invoke-Case 'localhost in the client bundle' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') $complete @{ 'staticwebassets/App_Plugins/DocTypeRules/entry-point.js' = 'fetch("https://localhost:44401")' }

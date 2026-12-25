@@ -21,6 +21,9 @@ export class RulesDraft {
   /** The properties whose rules were edited since the last load or save, in the order of their last edit. */
   #edited = new Map<string, string>();
 
+  /** The held properties, with what they had before their first edit; `undefined` as long as there was none. */
+  #held = new Map<string, { section: RuleSection; alias?: string } | undefined>();
+
   constructor(onChange: () => void = () => {}) {
     this.#onChange = onChange;
   }
@@ -30,6 +33,9 @@ export class RulesDraft {
     this.#baseline = structuredClone(rules);
     this.#current = structuredClone(rules);
     this.#edited.clear();
+    for (const unique of this.#held.keys()) {
+      this.#held.set(unique, undefined);
+    }
     this.#onChange();
   }
 
@@ -61,6 +67,9 @@ export class RulesDraft {
    * without members. The alias finds the property back when the server gives it another key, see `rekey`.
    */
   setProperty(unique: string, alias: string, partial: RuleSection): void {
+    if (this.#held.has(unique) && !this.#held.get(unique)) {
+      this.#held.set(unique, { section: this.getProperty(unique), alias: this.#edited.get(unique) });
+    }
     this.#edited.delete(unique);
     this.#edited.set(unique, alias);
     this.#update({ properties: withSection(this.#current.properties, unique, partial) });
@@ -74,6 +83,37 @@ export class RulesDraft {
   /** Merges the members into the rules of a tab or group, like `setProperty`. */
   setContainer(unique: string, partial: RuleSection): void {
     this.#update({ containers: withSection(this.#current.containers, unique, partial) });
+  }
+
+  /** Starts an edit of a property that can still be cancelled with `restoreProperty`. */
+  holdProperty(unique: string): void {
+    this.#held.set(unique, undefined);
+  }
+
+  /** Keeps what was edited since `holdProperty`. */
+  releaseProperty(unique: string): void {
+    this.#held.delete(unique);
+  }
+
+  /**
+   * Takes back what was edited since `holdProperty`. Rules that came from the server in the meantime are not edits
+   * and stay.
+   */
+  restoreProperty(unique: string): void {
+    const before = this.#held.get(unique);
+    this.#held.delete(unique);
+
+    if (!before) {
+      return;
+    }
+
+    if (before.alias === undefined) {
+      this.#edited.delete(unique);
+    } else {
+      this.#edited.set(unique, before.alias);
+    }
+
+    this.#update({ properties: withoutEmpty({ ...this.#current.properties, [unique]: before.section }) });
   }
 
   /** Whether the rules differ from what the server has. */
