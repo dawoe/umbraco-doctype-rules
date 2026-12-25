@@ -38,9 +38,12 @@ export interface DocumentTypeOptions {
   compositions?: string[];
 }
 
+/** Every document type and document the tests make has a name that starts with this. */
+const NAME_PREFIX = 'DTR E2E ';
+
 export function uniqueName(purpose: string): { name: string; alias: string } {
   const suffix = randomUUID().slice(0, 8);
-  return { name: `DTR E2E ${purpose} ${suffix}`, alias: `dtrE2e${suffix}` };
+  return { name: `${NAME_PREFIX}${purpose} ${suffix}`, alias: `dtrE2e${suffix}` };
 }
 
 /** Creates and reads test data over the APIs, and removes what was created, also through the backoffice. */
@@ -141,19 +144,39 @@ export class Backend {
     expect(response.status(), await response.text()).toBe(200);
   }
 
+  /** Names of the document types of the tests that are still on the site. The tests create them at the root. */
+  async getLeftoverDocumentTypes(): Promise<string[]> {
+    const response = await this.page.request.get(`${MANAGEMENT_API}/tree/document-type/root?skip=0&take=10000`, {
+      headers: HEADERS,
+    });
+    expect(response.status()).toBe(200);
+    const items: Array<{ name: string }> = (await response.json()).items;
+    return items.map((item) => item.name).filter((name) => name.startsWith(NAME_PREFIX));
+  }
+
   async cleanUp(): Promise<void> {
+    const failures: string[] = [];
+
     for (const id of this.#documents.reverse()) {
-      await this.#delete(`document/${id}`);
+      await this.#delete(`document/${id}`, failures);
     }
     // Newest first: a type that composes another goes before it.
     for (const id of this.#documentTypes.reverse()) {
-      await this.#delete(`document-type/${id}`);
+      await this.#delete(`document-type/${id}`, failures);
     }
+    expect(failures, 'test data that could not be deleted').toEqual([]);
   }
 
-  async #delete(path: string): Promise<void> {
-    const response = await this.page.request.delete(`${MANAGEMENT_API}/${path}`, { headers: HEADERS });
-    expect([200, 404], `deleting ${path}`).toContain(response.status());
+  /** Adds what went wrong to `failures`, so that one failed delete does not leave the rest behind. */
+  async #delete(path: string, failures: string[]): Promise<void> {
+    try {
+      const response = await this.page.request.delete(`${MANAGEMENT_API}/${path}`, { headers: HEADERS });
+      if (![200, 404].includes(response.status())) {
+        failures.push(`${path}: ${response.status()}`);
+      }
+    } catch (error) {
+      failures.push(`${path}: ${error}`);
+    }
   }
 
   /** Remembers the document types that the backoffice creates, so that they are removed too. */
@@ -269,11 +292,15 @@ export const test = base.extend<{ backend: Backend; browserErrors: void }>({
     await page.context().storageState({ path: STORAGE_STATE });
   },
 
-  backend: async ({ page }, use) => {
-    const backend = new Backend(page);
-    await use(backend);
-    await backend.cleanUp();
-  },
+  // Automatic: a test that only creates through the backoffice needs the clean-up too.
+  backend: [
+    async ({ page }, use) => {
+      const backend = new Backend(page);
+      await use(backend);
+      await backend.cleanUp();
+    },
+    { auto: true },
+  ],
 
   // Collects console errors and uncaught errors of every test and reports them; uncaught errors of the package fail it.
   browserErrors: [
