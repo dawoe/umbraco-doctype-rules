@@ -1,6 +1,10 @@
 import type { UmbEntryPointOnInit } from '@umbraco-cms/backoffice/extension-api';
 import { manifests } from './manifests.js';
 
+export { UMB_DOCTYPE_EFFECTIVE_RULES_CONTEXT } from './effective/effective-rules.context-token.js';
+export type { DocTypeRulesEffectiveRulesContext } from './effective/effective-rules.context.js';
+export type { ApplyEffectiveRules } from './effective/current-document-rules.js';
+export type { EffectiveRules } from './rules/types.js';
 export type * from './rules/extension-types.js';
 
 export const onInit: UmbEntryPointOnInit = (_host, extensionRegistry) => {

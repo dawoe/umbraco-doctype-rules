@@ -21,6 +21,8 @@ $complete = @(
     'staticwebassets/App_Plugins/DocTypeRules/in-document-type.condition-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/property-rules-edit.context-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/owner-element-type-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-token-AbC123_-.js',
     'logo.png',
     'readme.md'
 )
@@ -84,6 +86,10 @@ Invoke-Case 'missing property rules view chunk' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/property-rules-view.element-*.js' })
 } 1 'property-rules-view.element-????????.js'
+Invoke-Case 'context token chunk instead of the effective rules context chunk' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/effective-rules.context-AbC123_-.js' })
+} 1 'effective-rules.context-????????.js'
 Invoke-Case 'localhost in the client bundle' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') $complete @{ 'staticwebassets/App_Plugins/DocTypeRules/entry-point.js' = 'fetch("https://localhost:44401")' }

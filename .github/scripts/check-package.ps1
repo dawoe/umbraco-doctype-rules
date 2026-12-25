@@ -39,7 +39,9 @@ $expectedPatterns = @(
     'staticwebassets/App_Plugins/DocTypeRules/not-element-type.condition-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/in-document-type.condition-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/property-rules-edit.context-????????.js',
-    'staticwebassets/App_Plugins/DocTypeRules/owner-element-type-????????.js'
+    'staticwebassets/App_Plugins/DocTypeRules/owner-element-type-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-token-????????.js'
 )
 
 $clientPrefix = 'staticwebassets/App_Plugins/DocTypeRules/'

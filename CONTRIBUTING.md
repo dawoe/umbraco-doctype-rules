@@ -92,6 +92,25 @@ A document type that is opened as an element type has no document tab; the prope
 
 Views and controls reach the context with `UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT`. They must wait for its `ready` observable: it refuses changes until the stored rules are loaded, because saving would otherwise replace them.
 
+## Rules in the content editor
+
+A workspace context on the document workspace (`src/effective/effective-rules.context.ts` in the client) loads the effective rules of the open document's type. It applies no rule itself: a feature consumes it and does that. `EffectiveRulesLoader` requests and keeps the rules, `CurrentDocumentRules` follows the open document; both are plain classes with unit tests. Blocks have no context of their own yet.
+
+Code in this bundle uses the token `UMB_DOCTYPE_EFFECTIVE_RULES_CONTEXT`, which the package entry also exports; other code creates the token itself, with the alias `DocTypeRules.EffectiveRulesContext`. The context offers:
+
+| Member | What it is |
+|---|---|
+| `rules` | Observable: the rules of the document's type, `undefined` while they load, after loading failed and without a document. |
+| `loadFailed` | Observable: whether loading those rules failed. |
+| `onApply(callback)` | Runs `callback(rules)` after every change of the open document or its type and after the rules loaded, and at once when registering while there are rules. Returns what unregisters it. |
+| `forContentType(unique)` | A promise of the rules of any document type, such as the element type of a block; `undefined` when loading failed. |
+
+Use `onApply` for anything added to the workspace, such as guard rules: the workspace drops those when it opens another document. The callback must be synchronous, remove what its earlier call added and add nothing for `undefined`.
+
+A failed load leaves the editor without rules. It is logged to the browser console and tried again at the next change of document; the editor gets no notification, because they cannot act on it.
+
+Rules are kept per document type for as long as the workspace is open, and nowhere else. A change made in the Settings section therefore reaches the content editor when a document is opened again after the workspace was closed (for example after switching sections).
+
 ## Database migrations
 
 The package stores its rules in its own table (`docTypeRules`), with its own EF Core migrations history table (`__docTypeRulesMigrations`). The migrations run when Umbraco starts. Each database provider has its own migrations, in `src/code/*.Persistence.Sqlite` and `*.Persistence.SqlServer`.
