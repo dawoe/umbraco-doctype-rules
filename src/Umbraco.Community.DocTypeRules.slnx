@@ -19,7 +19,11 @@
     <Project Path="code/Umbraco.Community.DocTypeRules.Persistence.Sqlite/Umbraco.Community.DocTypeRules.Persistence.Sqlite.csproj" />
     <Project Path="code/Umbraco.Community.DocTypeRules.Persistence.SqlServer/Umbraco.Community.DocTypeRules.Persistence.SqlServer.csproj" />
   </Folder>
+  <Folder Name="/test-sites/">
+    <Project Path="../test-sites/Website-V17/Website-V17.csproj" />
+  </Folder>
   <Folder Name="/test/">
     <Project Path="test/Umbraco.Community.DocTypeRules.BackOffice.Tests/Umbraco.Community.DocTypeRules.BackOffice.Tests.csproj" />
+    <Project Path="test/Umbraco.Community.DocTypeRules.Integration.Tests/Umbraco.Community.DocTypeRules.Integration.Tests.csproj" />
   </Folder>
 </Solution>
