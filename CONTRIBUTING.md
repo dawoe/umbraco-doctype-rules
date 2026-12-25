@@ -69,12 +69,13 @@ The variable turns off certificate checks for the self-signed development certif
 
 ## Saving rules in the backoffice
 
-Rules have no save button. A workspace context on the document type workspace (`src/rules/rules-workspace.context.ts` in the client) holds the edited rules and sends them after Umbraco reports that it saved the document type. The logic is in three plain classes with unit tests; the context only connects them to Umbraco:
+Rules have no save button. A workspace context on the document type workspace (`src/rules/rules-workspace.context.ts` in the client) holds the edited rules and sends them after Umbraco reports that it saved the document type. The logic is in four plain classes with unit tests; the context only connects them to Umbraco:
 
 | Class | Does |
 |---|---|
 | `RulesDraft` | Holds the edited rules next to the stored ones, and moves property rules to the key the server kept. |
 | `RulesSaveCoordinator` | Saves changed rules after a create or update, one save at a time. A failed save keeps the rules for the next one. When the document type is saved in another open workspace, it reloads the rules, or keeps edited ones and warns. |
+| `OwnSaveCheck` | Tells the workspace's own save from one in another workspace, and reports when it cannot. |
 | `UnsavedRulesGuard` | Asks before leaving when only rules changed. When Umbraco has changes too, Umbraco asks. |
 
 ### Adding a rule
@@ -163,7 +164,7 @@ API and extensions:
 
 Umbraco versions:
 
-- The client tells its own save from another workspace's by an internal Umbraco field, `_workspaceEventUnique`. It must be checked again for Umbraco 18 and 19: if it is renamed, rules are no longer saved after an update. The E2E tests that use `saveWithRules` fail then.
+- The client tells its own save from another workspace's by an internal Umbraco field, `_workspaceEventUnique`. It must be checked again for each Umbraco version: if it is renamed, rules are no longer saved after an update. The browser console then has one error that names the field, and an editor who saves a document type with changed rules is told that the rules were not saved. The changes stay in the open document type. The E2E tests that use `saveWithRules` fail then.
 
 ## Branching
 

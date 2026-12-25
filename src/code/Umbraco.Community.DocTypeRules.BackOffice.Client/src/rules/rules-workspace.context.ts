@@ -11,6 +11,7 @@ import { UmbLocalizationController } from '@umbraco-cms/backoffice/localization-
 import { UMB_DISCARD_CHANGES_MODAL, umbOpenModal } from '@umbraco-cms/backoffice/modal';
 import { UMB_NOTIFICATION_CONTEXT } from '@umbraco-cms/backoffice/notification';
 import { UmbBooleanState, UmbObjectState } from '@umbraco-cms/backoffice/observable-api';
+import { OwnSaveCheck } from './own-save-check.js';
 import { observeOwnerIsElement } from './owner-element-type.js';
 import { RulesDraft, type RuleSection } from './rules-draft.js';
 import { RulesSaveCoordinator, type RulesStructure } from './rules-save-coordinator.js';
@@ -64,6 +65,7 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
   #events?: typeof UMB_ACTION_EVENT_CONTEXT.TYPE;
   #notifications?: typeof UMB_NOTIFICATION_CONTEXT.TYPE;
   #session?: RulesSession;
+  #ownSave = new OwnSaveCheck((message) => console.error(message));
 
   #localize = new UmbLocalizationController(this);
   #load = createLoadRules(this);
@@ -244,13 +246,16 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
     const updated = event as UmbEntityUpdatedEvent;
     const unique = updated.getUnique();
 
-    if (!unique || updated.getEntityType() !== UMB_DOCUMENT_TYPE_ENTITY_TYPE) {
+    if (!unique || !this.#workspace || updated.getEntityType() !== UMB_DOCUMENT_TYPE_ENTITY_TYPE) {
       return;
     }
 
-    if (this.#isOwnEvent(updated)) {
+    // All open workspaces share the event context, and the same document type can be open in two of them.
+    const sender = this.#ownSave.classify(this.#workspace, updated.getEventUnique());
+
+    if (sender === 'own') {
       void this.#session?.coordinator.onUpdated(unique);
-    } else {
+    } else if (sender === 'foreign' || !this.#session?.coordinator.onUnrecognisedUpdate(unique)) {
       void this.#onChangedElsewhere(unique);
     }
   };
@@ -262,17 +267,6 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
       void this.#onChangedElsewhere(unique);
     }
   };
-
-  /**
-   * Whether this workspace sent the event. All open workspaces share the event context, and the same document type can
-   * be open in two of them. Umbraco tells them apart with this id and has no public member for it: it is protected in
-   * 17.0 and in 17.4.
-   */
-  #isOwnEvent(event: UmbEntityUpdatedEvent): boolean {
-    const workspace = this.#workspace as unknown as { _workspaceEventUnique: string } | undefined;
-
-    return event.getEventUnique() === workspace?._workspaceEventUnique;
-  }
 
   async #onChangedElsewhere(unique: string): Promise<void> {
     const session = this.#session;

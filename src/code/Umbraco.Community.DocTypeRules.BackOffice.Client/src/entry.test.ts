@@ -29,6 +29,7 @@ describe('entry point', () => {
       'saveFailedAfterLeaving',
       'saveInvalid',
       'saveNotFound',
+      'saveNotRecognised',
       'changedElsewhere',
       'reloadFailed',
     ]);

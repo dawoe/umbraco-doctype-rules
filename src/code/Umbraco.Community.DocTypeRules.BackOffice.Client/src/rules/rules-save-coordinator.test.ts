@@ -413,3 +413,27 @@ describe('RulesSaveCoordinator.onChangedElsewhere', () => {
     expect(notifyFailure).not.toHaveBeenCalled();
   });
 });
+
+describe('RulesSaveCoordinator.onUnrecognisedUpdate', () => {
+  it('tells that edited rules were not saved, and keeps them', () => {
+    const { coordinator, draft, save, load, notifyFailure } = setup();
+    draft.setDocument({ a: 1 });
+
+    expect(coordinator.onUnrecognisedUpdate(unique)).toBe(true);
+
+    expect(notifyFailure.mock.calls).toEqual([['docTypeRules_saveNotRecognised']]);
+    expect(coordinator.hasUnsavedChanges()).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('says nothing without edited rules or for another document type', () => {
+    const { coordinator, draft, notifyFailure } = setup();
+
+    expect(coordinator.onUnrecognisedUpdate(unique)).toBe(false);
+    draft.setDocument({ a: 1 });
+    expect(coordinator.onUnrecognisedUpdate('type-2')).toBe(false);
+
+    expect(notifyFailure).not.toHaveBeenCalled();
+  });
+});

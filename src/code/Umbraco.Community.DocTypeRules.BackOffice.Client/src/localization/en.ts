@@ -14,6 +14,8 @@ export default {
       'The document type was saved, but its rules were not. Open the document type and set its rules again.',
     saveInvalid: 'The rules were not saved: {0}',
     saveNotFound: 'The rules were not saved: the server does not know this document type.',
+    saveNotRecognised:
+      'The document type was saved, but its rules were not: Doctype Rules does not work with this version of Umbraco.',
     changedElsewhere: 'The rules of this document type were changed elsewhere. Saving will replace them with yours.',
     reloadFailed:
       'This document type was saved elsewhere and its rules could not be reloaded. Saving may replace rules you have not seen.',

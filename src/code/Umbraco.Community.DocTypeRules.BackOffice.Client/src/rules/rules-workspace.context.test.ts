@@ -432,6 +432,45 @@ describe('DocTypeRulesWorkspaceContext', () => {
     });
   });
 
+  describe('when the own save cannot be recognised', () => {
+    it('stores nothing, tells the editor, keeps the draft and logs once', async () => {
+      const { workspace, context, peek, updated } = setup();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      (workspace as { _workspaceEventUnique?: string })._workspaceEventUnique = undefined;
+      workspace.open('t1');
+      await settled();
+      context.setDocument({ a: 2 });
+
+      updated('t1');
+      await settled();
+      updated('t1');
+      await settled();
+
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(peek.mock.calls[0]).toEqual(['danger', { data: { message: 'docTypeRules_saveNotRecognised' } }]);
+      expect(context.getDocument()).toEqual({ a: 2 });
+      expect(navigate('/umbraco/section/content')).toBe(true);
+      expect(error).toHaveBeenCalledTimes(1);
+      error.mockRestore();
+    });
+
+    it('still takes over rules saved elsewhere while nothing was edited', async () => {
+      const { workspace, context, peek, updated } = setup();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      (workspace as { _workspaceEventUnique?: string })._workspaceEventUnique = undefined;
+      workspace.open('t1');
+      await settled();
+      mocks.load.mockResolvedValue({ data: { rules: { ...emptyRuleSet(), document: { a: 'elsewhere' } }, warnings: [] } });
+
+      updated('t1');
+      await settled();
+
+      expect(context.getDocument()).toEqual({ a: 'elsewhere' });
+      expect(peek).not.toHaveBeenCalled();
+      error.mockRestore();
+    });
+  });
+
   it('tells that loading failed, until another document type is opened', async () => {
     mocks.load.mockRejectedValue(new Error('down'));
     const { workspace, context } = setup();

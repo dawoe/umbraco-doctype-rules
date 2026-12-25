@@ -55,6 +55,20 @@ export class RulesSaveCoordinator {
     }
   }
 
+  /**
+   * Umbraco updated a document type, and it is not known whether this workspace did that. Saving could store the draft
+   * for another workspace's save, so unsaved rules stay in the draft and the editor is told. Returns whether that was
+   * the case.
+   */
+  onUnrecognisedUpdate(unique: string): boolean {
+    if (unique !== this.#unique || !this.hasUnsavedChanges()) {
+      return false;
+    }
+
+    this.#options.notifyFailure(this.#options.localize('docTypeRules_saveNotRecognised'));
+    return true;
+  }
+
   /** The document type or its rules were saved in another workspace; any other document type is ignored. */
   async onChangedElsewhere(unique: string): Promise<void> {
     if (unique === this.#unique) {

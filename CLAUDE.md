@@ -88,7 +88,7 @@ npm run test:e2e
 - Umbraco keeps the document workspace when another document is opened, so its `data` and `contentTypeUnique` can belong to the previous one: trust `data` only when its `unique` is the workspace's. Its `resetState` drops the guard rules a feature added; add them in `onApply` of the effective rules context.
 - `UMB_PROPERTY_TYPE_WORKSPACE_CONTEXT` and the property settings are shared with media and member types, hence the `DocTypeRules.Condition.InDocumentType` condition.
 - A property view is recreated on every tab switch. State that must live as long as the property settings belongs in a `workspaceContext`, like `property-rules-edit.context.ts`.
-- The client knows its own save by the internal `_workspaceEventUnique`; check it for Umbraco 18 and 19.
+- The client knows its own save by the internal `_workspaceEventUnique` (`src/rules/own-save-check.ts`); check it for each Umbraco version. Without the field no update saves rules: the console gets one error, and the editor a notification when there are unsaved rules.
 - Effective rules are cached per document type while the content editor stays open: a rule changed in Settings shows after leaving the Content section or a browser refresh.
 - The package check matches chunk names with `-????????.js` (the content hash), so that `rules-workspace.context-token` cannot stand in for `rules-workspace.context`.
 - Pack fails on purpose when the client bundle has not been built.
