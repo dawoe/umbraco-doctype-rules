@@ -148,6 +148,14 @@ cp .env.example .env
 npm run test:e2e
 ```
 
+The package has no rule control of its own yet, so the test site brings one for the tests: `test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`, plain JavaScript without a build step. It adds a text input to both Rules tabs, stored as the member `e2eMarker` (which the server does not know), and writes the effective rules of the open document into a hidden element (`data-mark="dtr-e2e-effective"`). It is for testing only and never part of the package; the package check fails when it is. The site reads it at startup, so restart the site after a change to it.
+
+The tests create their own document types and documents with unique names and delete them afterwards, so they can run repeatedly against the same site. `tests/helpers.ts` has what they share:
+
+- The `test` to import. It reports the browser console errors of each test, fails on an uncaught error from the package's bundle, and hands the renewed login to the next test. Without that last part the server revokes the session, so every spec file that opens the backoffice uses it.
+- The API requests, made with the logged-in page. `umbracoApi` of `@umbraco/playwright-testhelpers` does not work here: it reads its token from local storage, where Umbraco 17.9 does not put it.
+- `saveWithRules`, which clicks Save and requires the rules request. A test that expects rules to be saved uses it: the client recognises its own save by an internal Umbraco field, and this is what notices when that field is renamed.
+
 ## Branching
 
 Development is trunk-based.

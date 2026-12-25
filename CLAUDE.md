@@ -2,7 +2,7 @@
 
 An Umbraco package (`Umbraco.Community.DocTypeRules`) that adds editor guardrails to document types: prevent unpublish/delete, hide preview/links, creation restrictions, hide and read-only per user group, conditional display and conditional mandatory. `main` targets Umbraco 17 on .NET 10.
 
-Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is in progress: the rules table with its migrations, the rules store with its cache and cache refresher, the rules service (validation, effective rules, clean-up when document types change), the Management API that reads and writes rules, the client functions that call it, the workspace context that saves rules with the document type, the two Rules views with their extension types and the context that loads the effective rules in the document workspace are in place. No control is registered and nothing applies a rule yet.
+Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is in progress: the rules table with its migrations, the rules store with its cache and cache refresher, the rules service (validation, effective rules, clean-up when document types change), the Management API that reads and writes rules, the client functions that call it, the workspace context that saves rules with the document type, the two Rules views with their extension types and the context that loads the effective rules in the document workspace are in place. E2E tests prove the save path with a test-only marker control. The package registers no control and nothing applies a rule yet.
 
 ## Where things are
 
@@ -10,10 +10,10 @@ Status: the solution, pipeline and release process exist (spec 1). No rule is bu
 - `src/code/Umbraco.Community.DocTypeRules`: entry project and the only packed one; bundles the assemblies of the other projects and the client bundle as static web assets.
 - `src/code/*.Core` (shared constants and contracts), `*.Infrastructure` (`DocTypeRulesDbContext`, provider selection, migration at startup), `*.Persistence.Sqlite` and `*.Persistence.SqlServer` (provider and migrations per database), `*.BackOffice` (composer, Management API under `/umbraco/doctyperules/api/v1`, OpenAPI document `doctype-rules`).
 - `src/code/*.BackOffice.Client`: Vite + Lit + Vitest. Entry `src/entry.ts` registers `src/manifests.ts`. `src/api` is the generated API client, never edited by hand; `src/rules/rules.requests.ts` calls it through Umbraco's `umbHttpClient` and `rules.api.ts` maps the answers to result types. `src/rules/rules-workspace.context.ts` connects `RulesDraft`, `RulesSaveCoordinator` and `UnsavedRulesGuard` to the document type workspace; `src/rules/views` holds the two Rules tabs, `src/rules/extension-types.ts` the types a control is registered with (`docTypeRulesDocumentEditor`, `docTypeRulesPropertyEditor`), `src/rules/conditions` when the tabs are shown. `src/effective` holds the context on the document workspace that offers features the effective rules (`EffectiveRulesLoader`, `CurrentDocumentRules`). `src/localization` holds the English texts. Output goes to `*.BackOffice/wwwroot/App_Plugins/DocTypeRules` (git-ignored).
-- `src/test/*.BackOffice.Tests` and `*.Infrastructure.Tests` (NUnit + Moq), `*.Integration.Tests` (Umbraco integration tests on SQLite; persistence tests on SQLite and SQL Server), `*.E2E` (Playwright with `@umbraco/playwright-testhelpers`).
-- `test-sites/Website-V17`: Umbraco 17 site on `https://localhost:44401`, profile `single-site`, unattended install.
+- `src/test/*.BackOffice.Tests` and `*.Infrastructure.Tests` (NUnit + Moq), `*.Integration.Tests` (Umbraco integration tests on SQLite; persistence tests on SQLite and SQL Server), `*.E2E` (Playwright with `@umbraco/playwright-testhelpers`; `tests/helpers.ts` has the shared `test` fixture and API requests).
+- `test-sites/Website-V17`: Umbraco 17 site on `https://localhost:44401`, profile `single-site`, unattended install. `App_Plugins/DocTypeRulesE2E` is the test-only marker control the E2E tests use; it never goes into the package (the package check enforces it).
 - `.github/workflows`: `build-and-test.yml` (reusable: jobs `build` and `e2e`), called by `pr-validation.yml`, `ci.yml` (prerelease to NuGet) and `release.yml` (stable to NuGet, tag, GitHub release).
-- `.github/scripts/check-package.ps1` and its tests: the list of files the package must contain. Add new assemblies there.
+- `.github/scripts/check-package.ps1` and its tests: the list of files the package must contain (and the test-only files it must not). Add new assemblies there.
 - `docs/superpowers/specs`: overall design plus one spec per piece (01 to 14). `docs/superpowers/plans`: implementation plans.
 
 ## Commands
@@ -85,11 +85,8 @@ npm run test:e2e
 - A property view is recreated on every tab switch. State that must live as long as the property settings belongs in a `workspaceContext`, like `property-rules-edit.context.ts`.
 - The package check matches chunk names with `-????????.js` (the content hash), so that `rules-workspace.context-token` cannot stand in for `rules-workspace.context`.
 - Pack fails on purpose when the client bundle has not been built.
+- E2E: the backoffice renews its tokens when it loads and the server revokes the session when an old refresh token is reused, so import `test` from `tests/helpers.ts`, which hands the new ones to the next test. `umbracoApi` of the testhelpers does not work with the cookie tokens of Umbraco 17.9.
 
 ## Branching and releases
 
 Trunk-based: short-lived `feature/<issue>-<slug>` and `fix/<issue>-<slug>` branches into `main`; `release/v<major>` branches for older Umbraco versions. Versions come from Nerdbank.GitVersioning (`version.json`, major = Umbraco major, patch = git height). Only `release.yml` builds a stable version (`-p:PublicRelease=true`); every other build is a prerelease. Details in `CONTRIBUTING.md`.
-
-## Deferred to spec 2 (foundation)
-
-- The test control that proves the round trip in E2E tests.

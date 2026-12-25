@@ -94,6 +94,10 @@ Invoke-Case 'localhost in the client bundle' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') $complete @{ 'staticwebassets/App_Plugins/DocTypeRules/entry-point.js' = 'fetch("https://localhost:44401")' }
 } 1 'localhost'
+Invoke-Case 'marker extension of the test site in the package' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') (@($complete) + 'staticwebassets/App_Plugins/DocTypeRulesE2E/marker.js')
+} 1 'DocTypeRulesE2E'
 Invoke-Case 'two packages' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') $complete

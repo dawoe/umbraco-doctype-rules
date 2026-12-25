@@ -1,0 +1,27 @@
+{
+    "name": "DocTypeRules E2E Marker",
+    "version": "1.0.0",
+    "extensions": [
+        {
+            "type": "docTypeRulesDocumentEditor",
+            "alias": "DocTypeRules.E2E.DocumentEditor",
+            "name": "Doctype Rules E2E Document Marker",
+            "js": "/App_Plugins/DocTypeRulesE2E/marker.js",
+            "elementName": "dtr-e2e-document-marker"
+        },
+        {
+            "type": "docTypeRulesPropertyEditor",
+            "alias": "DocTypeRules.E2E.PropertyEditor",
+            "name": "Doctype Rules E2E Property Marker",
+            "js": "/App_Plugins/DocTypeRulesE2E/marker.js",
+            "elementName": "dtr-e2e-property-marker"
+        },
+        {
+            "type": "workspaceContext",
+            "alias": "DocTypeRules.E2E.EffectiveRulesProbe",
+            "name": "Doctype Rules E2E Effective Rules Probe",
+            "api": "/App_Plugins/DocTypeRulesE2E/marker.js",
+            "conditions": [{ "alias": "Umb.Condition.WorkspaceAlias", "match": "Umb.Workspace.Document" }]
+        }
+    ]
+}

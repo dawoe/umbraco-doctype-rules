@@ -69,6 +69,12 @@ if ($withLocalhost.Count -gt 0) {
     throw "Package '$($packages[0].Name)' has 'localhost' in the client bundle: $($withLocalhost -join ', ')"
 }
 
+# The marker extension of the test site is for the E2E tests only.
+$testOnly = @($entries -like '*DocTypeRulesE2E*')
+if ($testOnly.Count -gt 0) {
+    throw "Package '$($packages[0].Name)' has test-only files: $($testOnly -join ', ')"
+}
+
 $missing = @($expected | Where-Object { $entries -notcontains $_ }) +
     @($expectedPatterns | Where-Object { @($entries -like $_).Count -eq 0 })
 if ($missing.Count -gt 0) {
