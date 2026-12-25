@@ -1,0 +1,17 @@
+{
+  "AuthorDetails": {
+    "Name": "Dave Woestenborghs",
+    "Description": "Umbraco MVP, contributor and package creator from Belgium",
+    "Url": "https://github.com/dawoe",
+    "ImageUrl": "https://github.com/dawoe.png",
+    "SyncContributorsFromRepository": true
+  },
+  "Category": "Editor Tools",
+  "DocumentationUrl": "https://github.com/dawoe/umbraco-doctype-rules/blob/main/README.md",
+  "LicenseTypes": [ "Free" ],
+  "IssueTrackerUrl": "https://github.com/dawoe/umbraco-doctype-rules/issues",
+  "PackageType": "Package",
+  "PackagesByAuthor": [ "Our.Umbraco.MultilanguageTextbox", "Dawoe.OEmbedPickerPropertyEditor", "Umbraco.Community.PagespeedOptimizer", "Umbraco.Community.Search.Examine.Reindex", "Umbraco.Community.PageNotFoundTracker" ],
+  "Tags": [ "document-types", "rules", "validation", "permissions" ],
+  "Title": "Doctype Rules"
+}

@@ -1,0 +1,96 @@
+# Contributing to Doctype Rules
+
+## Prerequisites
+
+- .NET SDK 10
+- Node.js 24
+- PowerShell 7 (`pwsh`), for the package check
+- A trusted ASP.NET Core development certificate (`dotnet dev-certs https --trust`), for the test site
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `src/code/Umbraco.Community.DocTypeRules` | The entry project. It is the only project that is packed; it bundles the others. |
+| `src/code/*.Core`, `*.Infrastructure`, `*.Persistence.Sqlite`, `*.Persistence.SqlServer`, `*.BackOffice` | The layers of the package. |
+| `src/code/*.BackOffice.Client` | The backoffice client (TypeScript, Lit, Vite). Builds into `*.BackOffice/wwwroot/App_Plugins/DocTypeRules`. |
+| `src/test` | Unit tests, Umbraco integration tests and the Playwright E2E project. |
+| `test-sites/Website-V17` | An Umbraco 17 site that references the package projects. |
+| `docs/superpowers` | The specifications and implementation plans. |
+
+## Build and test
+
+Client (in `src/code/Umbraco.Community.DocTypeRules.BackOffice.Client`):
+
+```
+npm ci
+npm test
+npm run build
+```
+
+Build the client before packing or starting the test site: the bundle is not committed.
+
+Server (in `src`):
+
+```
+dotnet build
+dotnet test
+dotnet pack -c Release --output ../artifacts/nuget
+pwsh ../.github/scripts/check-package.ps1 -PackageDirectory ../artifacts/nuget
+```
+
+The build must finish with 0 warnings. The package check fails when the package misses an assembly, the client bundle, the icon or the readme.
+
+Package versions are pinned by `packages.lock.json` files. When you add or update a package, run `dotnet restore --force-evaluate` in `src` and commit the changed lock files.
+
+## Test site and E2E tests
+
+```
+dotnet run --project test-sites/Website-V17 --launch-profile single-site
+```
+
+The site runs on `https://localhost:44401` and installs itself on first start, with a SQLite database and a test-only backoffice user defined in `test-sites/Website-V17/Properties/launchSettings.json`. Delete `test-sites/Website-V17/umbraco/Data` to start from an empty database.
+
+With the site running (in `src/test/Umbraco.Community.DocTypeRules.E2E`):
+
+```
+npm ci
+npx playwright install chromium
+cp .env.example .env
+npm run test:e2e
+```
+
+## Branching
+
+Development is trunk-based.
+
+- `main` is the trunk and always targets the latest supported Umbraco version.
+- Work happens on short-lived branches from `main`: `feature/<issue>-<slug>` or `fix/<issue>-<slug>`, merged back with a pull request.
+- An older Umbraco version lives on a `release/v<major>` branch (for example `release/v17`), created when `main` moves to the next Umbraco major. Fixes for that version are pull requests into that branch.
+
+Pull request titles follow `Area: Description (closes #issue)`, with `Fixes #issue` on its own line in the body. Commit messages follow Conventional Commits (`feat(core): ...`, `fix(client): ...`).
+
+## Versions and releases
+
+Versions come from git through [Nerdbank.GitVersioning](https://github.com/dotnet/Nerdbank.GitVersioning). `version.json` sets major and minor; the major is the Umbraco major. The patch number is the number of commits since `version.json` last changed, so you never edit a version by hand.
+
+| Workflow | Runs on | Result |
+|---|---|---|
+| `pr-validation.yml` | Pull requests into `main` or `release/v*` | Build, tests, package check and E2E tests. Publishes nothing. |
+| `ci.yml` | Pushes to `main` or `release/v*` | The same checks, then a prerelease package (`17.0.<n>-g<commit>`) on NuGet. |
+| `release.yml` | Started by hand on `main` or `release/v*` | The same checks, then the stable package (`17.0.<n>`) on NuGet, the git tag `v17.0.<n>` and a GitHub release with generated notes. |
+
+To release: open the Actions tab, choose **Release**, pick the branch and run it. A run that failed halfway can be started again; steps that already succeeded are skipped.
+
+To raise the minor version, change `version.json` in a pull request.
+
+## Coding rules
+
+- Follow `src/.editorconfig` and StyleCop. The build must have 0 warnings.
+- Apply SOLID, DRY and YAGNI.
+- Keep classes `internal sealed` unless they need to be public or are meant as an extension point.
+- Database code uses EF Core and supports both SQLite and SQL Server.
+- Write unit tests for server and client code, Umbraco integration tests where they fit, and E2E tests for what an editor sees. Write the test first and watch it fail.
+- Check the Umbraco source for the version you target before you decompile or guess.
+- Rule configuration is saved with the document type's Save button. Never add a separate save button.
+- Update `README.md`, the docs, this file and `CLAUDE.md` in the same change as the code they describe.

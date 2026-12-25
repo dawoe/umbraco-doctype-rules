@@ -1,0 +1,67 @@
+# Doctype Rules
+
+An Umbraco package (`Umbraco.Community.DocTypeRules`) that adds editor guardrails to document types: prevent unpublish/delete, hide preview/links, creation restrictions, hide and read-only per user group, conditional display and conditional mandatory. `main` targets Umbraco 17 on .NET 10.
+
+Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is next.
+
+## Where things are
+
+- `src/Umbraco.Community.DocTypeRules.slnx`: the solution.
+- `src/code/Umbraco.Community.DocTypeRules`: entry project and the only packed one; bundles the assemblies of the other projects and the client bundle as static web assets.
+- `src/code/*.Core` (shared constants and contracts), `*.Infrastructure`, `*.Persistence.Sqlite`, `*.Persistence.SqlServer` (all three empty until spec 2), `*.BackOffice` (composer, OpenAPI document `doctype-rules`).
+- `src/code/*.BackOffice.Client`: Vite + Lit + Vitest. Entry `src/entry.ts` registers `src/manifests.ts`. Output goes to `*.BackOffice/wwwroot/App_Plugins/DocTypeRules` (git-ignored).
+- `src/test/*.BackOffice.Tests` (NUnit + Moq), `*.Integration.Tests` (Umbraco integration tests on SQLite), `*.E2E` (Playwright with `@umbraco/playwright-testhelpers`).
+- `test-sites/Website-V17`: Umbraco 17 site on `https://localhost:44401`, profile `single-site`, unattended install.
+- `.github/workflows`: `build-and-test.yml` (reusable: jobs `build` and `e2e`), called by `pr-validation.yml`, `ci.yml` (prerelease to NuGet) and `release.yml` (stable to NuGet, tag, GitHub release).
+- `.github/scripts/check-package.ps1` and its tests: the list of files the package must contain. Add new assemblies there.
+- `docs/superpowers/specs`: overall design plus one spec per piece (01 to 14). `docs/superpowers/plans`: implementation plans.
+
+## Commands
+
+```
+# client, in src/code/Umbraco.Community.DocTypeRules.BackOffice.Client
+npm ci && npm test && npm run build
+
+# server, in src
+dotnet build
+dotnet test
+dotnet pack -c Release --output ../artifacts/nuget
+pwsh ../.github/scripts/check-package.ps1 -PackageDirectory ../artifacts/nuget
+pwsh ../.github/scripts/tests/check-package.tests.ps1
+
+# test site (repo root), then E2E in src/test/Umbraco.Community.DocTypeRules.E2E
+dotnet run --project test-sites/Website-V17 --launch-profile single-site
+npm run test:e2e
+```
+
+## Rules
+
+- Check the Umbraco source in the local folders first (`C:\forks\Umbraco-CMS-release-17.4.2`, `-18.3.0`, `-19.0.0`) before decompiling or downloading anything.
+- StyleCop and `src/.editorconfig` apply; every C# file starts with the licence header; the build must end with 0 warnings.
+- Classes are `internal sealed` unless they must be public. Composers are internal too; Umbraco still finds them.
+- EF Core for database code, with SQLite and SQL Server providers.
+- Tests first: unit tests for server and client, Umbraco integration tests where possible, E2E for editor-facing behaviour.
+- Rule configuration saves with the document type's Save button; no separate save buttons.
+- Hide and read-only per user group is a tidy-screen feature, not access control. Say so wherever it is documented.
+- Update README, docs, CONTRIBUTING.md and this file in the same change.
+- Package versions are locked (`packages.lock.json`); after changing a package run `dotnet restore --force-evaluate` in `src`.
+- A new manifest alias starts with `DocTypeRules.` (a client test enforces it).
+
+## Things that bite
+
+- The root `.gitignore` has `*.e2e` (Visual Studio); a negation keeps the E2E project folder tracked. Keep it.
+- `UmbracoIntegrationTest` discovers composers but does not run them; `PackageBootTests.CustomTestSetup` runs the package composers itself.
+- `NuGetAuditMode` is `direct`: the lock files pin Umbraco 17.0.0, whose transitive packages have advisories fixed in later 17.x releases.
+- `umbraco-package.json` carries a fixed version `17.0.0`; it is not stamped from the git version.
+- Pack fails on purpose when the client bundle has not been built.
+
+## Branching and releases
+
+Trunk-based: short-lived `feature/<issue>-<slug>` and `fix/<issue>-<slug>` branches into `main`; `release/v<major>` branches for older Umbraco versions. Versions come from Nerdbank.GitVersioning (`version.json`, major = Umbraco major, patch = git height). Only `release.yml` builds a stable version (`-p:PublicRelease=true`); every other build is a prerelease. Details in `CONTRIBUTING.md`.
+
+## Deferred to spec 2 (foundation)
+
+- EF Core `DbContext`, migrations for both providers and the pending-model-changes check.
+- A SQL Server container in CI and an `Infrastructure.Tests` project.
+- The generated Management API client and the first API endpoints.
+- The "Rules" tab on document types and saving rules after the document type saves.
