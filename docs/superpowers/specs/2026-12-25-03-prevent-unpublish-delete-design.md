@@ -1,7 +1,7 @@
 # Spec 3: Prevent unpublish / delete
 
 Parent: [overall design](2026-12-25-doctype-rules-overall-design.md). Depends on: spec 2 (foundation, built).
-GitHub issue: #4. Status: full spec, waiting for approval.
+GitHub issue: #4. Status: built; see [As built](#as-built).
 
 Lines marked **(my call)** were decided by the author of this spec, not by the product owner. Everything about
 Umbraco's behaviour comes from reading the Umbraco 17.4.2 source, not from running it; the plan must prove each point
@@ -180,8 +180,8 @@ All in Infrastructure, `internal sealed`, registered by the existing composer.
   | `ContentEmptyingRecycleBinNotification` | empty bin; it is cancelled by setting `Cancel` and adding the message |
   | `ContentTypeDeletingNotification` | delete of a document type. The notification names only the type itself; the handler adds the types that inherit from it |
 
-  The check for pages below the pages of a deleted type is one count per page of those types, stopping at the first
-  hit, and only when a type has a rule. That can be many queries on a large type **(my call)**: deleting a document
+  The check for pages below the pages of a deleted type covers the pages in the recycle bin too. It is up to one
+  count per rule per page of those types, stopping at the first hit, and only when a type has a rule. That can be many queries on a large type **(my call)**: deleting a document
   type that has pages is rare and done by an administrator. When a type deletion passes, Umbraco then raises
   `ContentDeletingNotification` with every page of the type; the delete handler runs again there and finds nothing.
 
@@ -202,8 +202,8 @@ All in Infrastructure, `internal sealed`, registered by the existing composer.
   a type when `RulesSavedEvent` names it. The workspace's effective rules context stays as it is **(my call)**:
   sharing one loader between the two is a refactoring this piece does not need.
 - **Condition** `DocTypeRules.Condition.DocumentNotProtected`, with config `rule`: `unpublish`, `trash` or `delete`.
-  It takes the page's key from `UMB_ENTITY_CONTEXT`, resolves the page through Umbraco's document item repository
-  (document type, trashed, variant states), loads the type's rules through the global context and permits according
+  It takes the page's key from `UMB_ENTITY_CONTEXT`, resolves the page's document type through Umbraco's
+  document item repository, asks the server for the variant states where they matter, loads the type's rules through the global context and permits according
   to the table under "What the editor sees". The decision itself is a plain function with unit tests.
   - Not the entity content type context: collection table rows do not have it, and the action would vanish there for
     every page.
@@ -221,6 +221,8 @@ All in Infrastructure, `internal sealed`, registered by the existing composer.
 ### Known limits
 
 - The item repository request per menu: one request for a page whose item is not cached by Umbraco. Accepted.
+- One more request, to the server, for the published state: only for Trash on a page whose type has Prevent
+  unpublish and not Prevent delete. Not batched. Accepted.
 - Bulk Unpublish shows Umbraco's success notification even when pages were refused; the package's refusals appear
   next to it. Umbraco's own behaviour.
 - A refused scheduled unpublish is not retried and not shown to an editor.
@@ -245,7 +247,7 @@ Written first.
 
 - **Unit (server):** the decision, one test per row of the Behaviour table and per allowed case; `IsEmpty` with the
   new members; the mapper in both directions; the messages.
-- **Integration (Umbraco, SQLite; the count query also on SQL Server):** each handler through `IContentService` and
+- **Integration (Umbraco, SQLite; the count query also run by hand on SQL Server):** each handler through `IContentService` and
   `IContentTypeService`: page itself, page below, published and unpublished below, page in the recycle bin, empty
   bin with and without a protected page, one language of a multi-language page, the last language, a scheduled
   unpublish, delete of a document type with and without pages, of a type whose inheriting type is protected, of an unprotected type with a protected page of another type below one of its pages, a rule on a composition that must not apply, and a
@@ -268,3 +270,36 @@ of the control, and whether the workspace menu item can use the same condition u
 
 Content Protector, Our.Umbraco.NodeDefender, DotSee.Discipline, Cogworks.ContentGuard / ContentLock: the idea of
 cancelling content notifications to protect nodes. No code was taken.
+
+## As built
+
+Decisions taken while building that changed or settled something in the plan or in this spec. Where the text above
+differs, this section and the code are right.
+
+1. **Tests of the decision.** The plan left open where the tests of the Core decision class live. They are in the
+   Infrastructure test project; Core's internals are visible to it. No difference from this spec.
+2. **Optional members in the OpenAPI document.** Umbraco's schema filter makes every non-nullable property required,
+   so the generated client demanded `preventUnpublish` and `preventDelete`. A document filter of the package makes
+   them optional, for `DocumentRulesModel` only. The test project of the back office sees its internals. This spec
+   only says that the client is regenerated.
+3. **Count query on SQL Server.** CI runs the query tests on SQLite only. They were run once by hand on a local SQL
+   Server and passed. This differs from "the count query also on SQL Server" under Tests. The handlers have not been
+   run on SQL Server, which "Done when" asks for.
+4. **Reading the pages of a type** uses the `IDocumentRepository.GetPage` overload with six arguments, the only one
+   in Umbraco 17.0.0. It is obsolete in 17.4.2 and removed in 19, so it must change on the Umbraco 19 branch.
+5. **Locks.** Each read takes a read lock on the content tree. When a document type is deleted, that happens before
+   Umbraco's write lock, so two type deletions at the same moment can deadlock on SQL Server. One of them fails with
+   an exception; nothing is left unprotected. This spec does not mention it.
+6. **Pages in the recycle bin count when a document type is deleted.** The plan skipped them in the check for
+   protected pages below. They are checked, with the same test as for Delete, because Umbraco asks to delete them
+   with the others and cannot finish deleting the type when that is refused. This matches the Behaviour table.
+7. **Umbraco 17.0.0 reports success** (`IContentTypeService.DeleteAsync`) for a refused document type deletion;
+   17.4.2 reports that a notification cancelled it. The type and its pages stay. The backoffice was checked on
+   Umbraco 17.9 only: it shows the refusal and no success message. This spec assumes the refusal is always visible.
+8. **The published state comes from the server**, not from the document item repository, because Umbraco's cached
+   item is not refreshed on publish. The repository still gives the document type. The extra request is made only
+   for Trash on a page whose type has Prevent unpublish and not Prevent delete.
+
+Also built, beyond the condition as described above: Umbraco keeps a menu once it is built, so the condition asks
+again when the page is reloaded after publishing, when the children of a page are reloaded, and when the rules of the
+type are saved. A publish by another user or in another tab does not update a menu that is already built.

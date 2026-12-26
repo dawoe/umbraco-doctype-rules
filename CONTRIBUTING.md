@@ -136,7 +136,7 @@ cp .env.example .env
 npm run test:e2e
 ```
 
-The package has no rule control of its own yet, so the test site brings one for the tests: `test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`, plain JavaScript without a build step. It adds a text input to both Rules tabs, stored as the member `e2eMarker` (which the server does not know), and writes the effective rules of the open document into a hidden element (`data-mark="dtr-e2e-effective"`). It is for testing only and never part of the package; the package check fails when it is. The site reads it at startup, so restart the site after a change to it.
+`tests/protection.spec.ts` covers the protection rules. To test the extension points without depending on a rule, the test site brings its own control: `test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`, plain JavaScript without a build step. It adds a text input to both Rules tabs, stored as the member `e2eMarker` (which the server does not know), and writes the effective rules of the open document into a hidden element (`data-mark="dtr-e2e-effective"`). It is for testing only and never part of the package; the package check fails when it is. The site reads it at startup, so restart the site after a change to it.
 
 The tests create their own document types and documents with unique names and delete them afterwards, so they can run repeatedly against the same site. The clean-up is automatic, and `tests/leftovers.teardown.ts` fails the run when a document type of the tests is left on the site. `tests/helpers.ts` has what they share:
 
@@ -155,6 +155,29 @@ Rules and saving:
 - A stored record that cannot be read is logged and reads as no rules. Saving rules for that document type replaces it.
 - After "element type" is switched on for an open document type, its Rules tab stays and shows a text. A type opened as an element type has no such tab.
 
+Prevent unpublish and Prevent delete, what editors see:
+
+- The menus are decided by the page's own document type. The actions on a page above a protected page, the bulk actions, Empty recycle bin and Unpublish at stay visible; the server refuses. Bulk Unpublish shows Umbraco's success message also when pages were refused.
+- A rule changed by another user or in another browser tab is not seen by the menus until a refresh: they keep the rules per document type, and only a save in the same tab forgets them. A menu that is already built is also not updated when another user or tab publishes or unpublishes the page. Until then a menu can offer an action that the server refuses, or miss one that is allowed. Bulk publish has not been tried in the browser.
+- The actions are shown while the rules load and when loading fails.
+- For Trash on a page whose type has Prevent unpublish but not Prevent delete, the published state is asked from the server. These requests are not batched: each such menu sends its own, again when the children of a page or of the content root are reloaded.
+
+Prevent unpublish and Prevent delete, server:
+
+- Code that suppresses notifications, and direct database changes, are not stopped.
+- A refused scheduled unpublish is not retried. Umbraco clears the date and only the log shows the refusal.
+- A document type whose stored rules cannot be read is not protected (logged).
+- Emptying a large recycle bin costs one count query per top-level page in the bin when a document type has Prevent delete.
+- Deleting a document type with pages loads all those pages, with their properties, and can run two count queries for each. This only happens while some document type has a rule.
+- Two document types deleted at the same moment can deadlock on SQL Server. One deletion fails with an error; no page loses its protection.
+- Umbraco 17.0.0 reports success for a refused document type deletion. The type and its pages stay; what the backoffice shows there has not been checked.
+
+Tests of the protection rules:
+
+- CI runs the query and handler tests on SQLite only. The query tests were run once by hand on SQL Server; the handler tests have not been.
+- There is no E2E test for bulk Unpublish, Empty recycle bin, the schedule dialog or multi-language pages.
+- One E2E run had a transient 404 (`ContentTypeNotFound`) on creating a page right after its document type was created. It did not happen again in four full runs. The cause is unknown and there is no retry.
+
 Content editor:
 
 - Effective rules are cached per document type while the content editor stays open. A rule changed in the Settings section, or in the document type dialog opened from the Info tab, shows only after leaving the Content section or refreshing the browser.
@@ -167,6 +190,7 @@ API and extensions:
 Umbraco versions:
 
 - The client tells its own save from another workspace's by an internal Umbraco field, `_workspaceEventUnique`. It must be checked again for each Umbraco version: if it is renamed, rules are no longer saved after an update. The browser console then has one error that names the field, and an editor who saves a document type with changed rules is told that the rules were not saved. The changes stay in the open document type. The E2E tests that use `saveWithRules` fail then.
+- The query that reads the pages of a document type (`ProtectedContentQuery`) uses the `IDocumentRepository.GetPage` overload with six arguments, the only one in Umbraco 17.0.0. It is obsolete in 17.4.2 and removed in 19, so it must change on the Umbraco 19 branch.
 
 ## Branching
 
