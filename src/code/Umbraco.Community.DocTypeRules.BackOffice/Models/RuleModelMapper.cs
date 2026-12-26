@@ -21,6 +21,8 @@ internal static class RuleModelMapper
         {
             PreventUnpublish = model.Document.PreventUnpublish,
             PreventDelete = model.Document.PreventDelete,
+            HidePreview = model.Document.HidePreview,
+            HideLinks = model.Document.HideLinks,
             Extra = model.Document.Extra,
         },
         Properties = model.Properties
@@ -68,6 +70,8 @@ internal static class RuleModelMapper
     {
         PreventUnpublish = rules.PreventUnpublish,
         PreventDelete = rules.PreventDelete,
+        HidePreview = rules.HidePreview,
+        HideLinks = rules.HideLinks,
         Extra = rules.Extra,
     };
 

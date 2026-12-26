@@ -11,6 +11,8 @@ export type ContainerRulesModel = {
 export type DocumentRulesModel = {
     preventUnpublish?: boolean;
     preventDelete?: boolean;
+    hidePreview?: boolean;
+    hideLinks?: boolean;
     [key: string]: unknown | boolean | undefined;
 };
 
