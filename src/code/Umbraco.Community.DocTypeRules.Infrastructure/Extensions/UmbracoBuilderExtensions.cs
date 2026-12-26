@@ -87,6 +87,9 @@ internal static class UmbracoBuilderExtensions
     /// Registers what the protection rules need.
     /// </summary>
     /// <param name="builder">The Umbraco builder.</param>
-    private static void AddProtection(IUmbracoBuilder builder) =>
+    private static void AddProtection(IUmbracoBuilder builder)
+    {
         builder.Services.AddSingleton<IProtectedTypesProvider, ProtectedTypesProvider>();
+        builder.Services.AddSingleton<IProtectedContentQuery, ProtectedContentQuery>();
+    }
 }
