@@ -21,5 +21,12 @@ export default {
     changedElsewhere: 'The rules of this document type were changed elsewhere. Saving will replace them with yours.',
     reloadFailed:
       'This document type was saved elsewhere and its rules could not be reloaded. Saving may replace rules you have not seen.',
+    protectionHeadline: 'Protection',
+    preventUnpublish: 'Prevent unpublish',
+    preventUnpublishDescription:
+      'Pages of this type cannot be unpublished. A published page can also not be moved to the recycle bin, and a page above it cannot be unpublished or trashed.',
+    preventDelete: 'Prevent delete',
+    preventDeleteDescription:
+      'Pages of this type cannot be moved to the recycle bin or deleted. A page above it can also not be trashed or deleted.',
   },
 } as UmbLocalizationDictionary;

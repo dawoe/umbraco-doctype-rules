@@ -16,6 +16,10 @@ describe('entry point', () => {
     expect(manifests.every((m) => m.alias.startsWith('DocTypeRules.'))).toBe(true);
   });
 
+  it('registers the protection control', () => {
+    expect(manifests).toContainEqual(expect.objectContaining({ alias: 'DocTypeRules.DocumentEditor.Protection' }));
+  });
+
   it('registers the English texts', () => {
     expect(manifests).toContainEqual(expect.objectContaining({ type: 'localization', meta: { culture: 'en' } }));
     expect(Object.keys(en.docTypeRules)).toEqual([
@@ -34,6 +38,11 @@ describe('entry point', () => {
       'saveNotRecognised',
       'changedElsewhere',
       'reloadFailed',
+      'protectionHeadline',
+      'preventUnpublish',
+      'preventUnpublishDescription',
+      'preventDelete',
+      'preventDeleteDescription',
     ]);
   });
 });
