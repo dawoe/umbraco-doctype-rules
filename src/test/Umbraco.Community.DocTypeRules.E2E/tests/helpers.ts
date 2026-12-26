@@ -15,6 +15,8 @@ const RULES_API = '/umbraco/doctyperules/api/v1';
 const HEADERS = { Authorization: 'Bearer [redacted]' };
 /** Umbraco's built-in "Textstring" data type. */
 const TEXTSTRING = '0cc0eba1-9960-42c9-bf9b-60e150b429ae';
+/** Umbraco's built-in "List View - Content" data type: a document type that uses it shows its pages as a collection. */
+const CONTENT_LIST_VIEW = 'c0808dd3-8133-4e4b-8ce8-e2bea84a96a4';
 /** Uncaught errors from here fail the test. */
 const PACKAGE_BUNDLE = '/App_Plugins/DocTypeRules/';
 
@@ -22,6 +24,17 @@ export const saveFailedText = (name: string): string =>
   `The document type "${name}" was saved, but its rules were not. Save again to retry.`;
 export const saveFailedAfterLeavingText = (name: string): string =>
   `The document type "${name}" was saved, but its rules were not. Open the document type and set its rules again.`;
+
+/** The headline of every refusal. */
+export const REFUSAL_HEADLINE = 'Doctype Rules';
+
+/** The texts of the server, as in `ProtectionMessages.cs`. */
+export const cannotDeleteText = (page: string, type: string): string =>
+  `"${page}" cannot be deleted: its document type "${type}" has the rule "Prevent delete". Switch the rule off on the document type first.`;
+export const pagesBelowDeleteText = (page: string, count: number): string =>
+  `"${page}" cannot be deleted: ${count} page(s) below it are protected by the rule "Prevent delete".`;
+export const documentTypeOwnRuleText = (type: string, protectedType: string, count: number): string =>
+  `The document type "${type}" cannot be deleted: "${protectedType}" has a protection rule and ${count} page(s) of that type exist. Switch the rules off first.`;
 
 export interface Rules {
   document: Record<string, unknown>;
@@ -39,6 +52,15 @@ export interface DocumentType {
 export interface DocumentTypeOptions {
   properties?: string[];
   compositions?: string[];
+  /** Keys of the document types that pages of this type may have below them. */
+  allowedChildren?: string[];
+  /** Shows the pages below as a collection. */
+  collection?: boolean;
+}
+
+export interface Document {
+  id: string;
+  name: string;
 }
 
 /** Every document type and document the tests make has a name that starts with this. */
@@ -88,7 +110,11 @@ export class Backend {
         isElement: false,
         properties,
         containers: group ? [{ id: group, name: 'Content', type: 'Group', sortOrder: 0 }] : [],
-        allowedDocumentTypes: [],
+        allowedDocumentTypes: (options.allowedChildren ?? []).map((child, sortOrder) => ({
+          documentType: { id: child },
+          sortOrder,
+        })),
+        collection: options.collection ? { id: CONTENT_LIST_VIEW } : null,
         allowedTemplates: [],
         compositions: (options.compositions ?? []).map((composition) => ({
           documentType: { id: composition },
@@ -104,22 +130,54 @@ export class Backend {
   }
 
   async createDocument(purpose: string, documentType: DocumentType): Promise<string> {
+    return (await this.createPage(purpose, documentType)).id;
+  }
+
+  /** As `createDocument`, also below another page, and returns the name too. The page is not published. */
+  async createPage(purpose: string, documentType: DocumentType, parent?: Document): Promise<Document> {
     const id = randomUUID();
+    const { name } = uniqueName(purpose);
     const response = await this.page.request.post(`${MANAGEMENT_API}/document`, {
       headers: HEADERS,
       data: {
         id,
-        parent: null,
+        parent: parent ? { id: parent.id } : null,
         documentType: { id: documentType.id },
         template: null,
         values: [],
-        variants: [{ culture: null, segment: null, name: uniqueName(purpose).name }],
+        variants: [{ culture: null, segment: null, name }],
       },
     });
     expect(response.status(), await response.text()).toBe(201);
     this.#documents.push(id);
 
-    return id;
+    return { id, name };
+  }
+
+  async publish(document: Document): Promise<void> {
+    const response = await this.page.request.put(`${MANAGEMENT_API}/document/${document.id}/publish`, {
+      headers: HEADERS,
+      data: { publishSchedules: [{ culture: null }] },
+    });
+    expect(response.status(), await response.text()).toBe(200);
+  }
+
+  async trash(document: Document): Promise<void> {
+    const response = await this.page.request.put(`${MANAGEMENT_API}/document/${document.id}/move-to-recycle-bin`, {
+      headers: HEADERS,
+    });
+    expect(response.status(), await response.text()).toBe(200);
+  }
+
+  /** The delete request as sent, for a test that expects a refusal. */
+  async deleteDocument(document: Document) {
+    return this.page.request.delete(`${MANAGEMENT_API}/document/${document.id}`, { headers: HEADERS });
+  }
+
+  async getDocument(document: Document): Promise<{ isTrashed: boolean; variants: Array<{ state: string }> }> {
+    const response = await this.page.request.get(`${MANAGEMENT_API}/document/${document.id}`, { headers: HEADERS });
+    expect(response.status()).toBe(200);
+    return response.json();
   }
 
   async getDocumentType(id: string): Promise<{ name: string; alias: string; isElement: boolean }> {
@@ -147,6 +205,18 @@ export class Backend {
     expect(response.status(), await response.text()).toBe(200);
   }
 
+  /** Names of the pages of the tests that are still in the content tree or the recycle bin, at their root. */
+  async getLeftoverDocuments(): Promise<string[]> {
+    const names: string[] = [];
+    for (const tree of ['tree/document/root', 'recycle-bin/document/root']) {
+      const response = await this.page.request.get(`${MANAGEMENT_API}/${tree}?skip=0&take=10000`, { headers: HEADERS });
+      expect(response.status()).toBe(200);
+      const items: Array<{ variants: Array<{ name: string }> }> = (await response.json()).items;
+      names.push(...items.map((item) => item.variants[0].name));
+    }
+    return names.filter((name) => name.startsWith(NAME_PREFIX));
+  }
+
   /** Names of the document types of the tests that are still on the site. The tests create them at the root. */
   async getLeftoverDocumentTypes(): Promise<string[]> {
     const response = await this.page.request.get(`${MANAGEMENT_API}/tree/document-type/root?skip=0&take=10000`, {
@@ -160,6 +230,11 @@ export class Backend {
   async cleanUp(): Promise<void> {
     const failures: string[] = [];
 
+    // Rules first: a protection rule refuses the deletes below.
+    for (const id of this.#documentTypes) {
+      await this.#removeRules(id, failures);
+    }
+
     for (const id of this.#documents.reverse()) {
       await this.#delete(`document/${id}`, failures);
     }
@@ -168,6 +243,17 @@ export class Backend {
       await this.#delete(`document-type/${id}`, failures);
     }
     expect(failures, 'test data that could not be deleted').toEqual([]);
+  }
+
+  async #removeRules(documentTypeId: string, failures: string[]): Promise<void> {
+    try {
+      // A test may have deleted the type already.
+      if ((await this.page.request.get(`${MANAGEMENT_API}/document-type/${documentTypeId}`, { headers: HEADERS })).status() !== 404) {
+        await this.putRules(documentTypeId, {});
+      }
+    } catch (error) {
+      failures.push(`rules of ${documentTypeId}: ${error}`);
+    }
   }
 
   /** Adds what went wrong to `failures`, so that one failed delete does not leave the rest behind. */
@@ -258,6 +344,64 @@ export const rulesTab = (page: Page): Locator => page.getByRole('tab', { name: '
 export const documentMarker = (page: Page): Locator => page.getByTestId('dtr-e2e-document-marker');
 export const propertyMarker = (page: Page): Locator => page.getByTestId('dtr-e2e-property-marker');
 export const discardDialog = (page: Page): Locator => page.locator('umb-discard-changes-modal');
+
+export const protectionSwitch = (page: Page, rule: 'unpublish' | 'delete'): Locator =>
+  page.locator('doc-type-rules-protection-editor').getByTestId(`dtr-prevent-${rule}`);
+
+/** An action of an entity action menu, by the alias of Umbraco's action. */
+export const entityAction = (menu: Locator, alias: 'Publish' | 'Unpublish' | 'RecycleBin.Trash' | 'Delete'): Locator =>
+  menu.getByTestId(`entity-action:Umb.EntityAction.Document.${alias}`);
+
+/** The menu opened last. Umbraco keeps the menus it built before in the page, hidden. */
+const openedMenu = (page: Page): Locator => page.locator('umb-entity-action-list').filter({ visible: true }).last();
+
+/** Opens the "..." menu of the tree item of a page. */
+export async function openTreeMenu(page: Page, name: string): Promise<Locator> {
+  // The button only shows while the pointer is on its item.
+  await treeItemLink(page, name).hover();
+  return openActionMenu(page, name);
+}
+
+/** Opens the "..." menu of a collection card or a collection row, by the name of its page. */
+export async function openActionMenu(page: Page, name: string): Promise<Locator> {
+  await page.getByRole('button', { name: `View actions for '${name}'`, exact: true }).click();
+  return openedMenu(page);
+}
+
+/** Opens the "..." menu of the header of the open workspace. */
+export async function openWorkspaceMenu(page: Page): Promise<Locator> {
+  const menu = openedMenu(page);
+  // The button is there before it can open its menu, while the workspace loads.
+  await expect(async () => {
+    if (!(await menu.isVisible())) {
+      await page.getByTestId('workspace:action-menu-button').click();
+    }
+    await expect(menu).toBeVisible({ timeout: 2_000 });
+  }).toPass();
+  return menu;
+}
+
+/** Opens the menu next to "Save and publish" of the open page. Returns its items. */
+export async function openPublishMenu(page: Page): Promise<Locator> {
+  const menu = page.locator('umb-workspace-action-menu').filter({ visible: true }).last();
+  await menu.locator('#popover-trigger').click();
+  return menu.locator('umb-workspace-action-menu-item');
+}
+
+export async function closeMenu(page: Page): Promise<void> {
+  await page.keyboard.press('Escape');
+  await expect(openedMenu(page)).toHaveCount(0);
+}
+
+export const treeItemLink = (page: Page, name: string): Locator => page.getByRole('link', { name, exact: true });
+
+export const notification = (page: Page, text: string): Locator =>
+  page.locator('uui-toast-notification').filter({ hasText: text });
+
+export async function openDocument(page: Page, document: Document): Promise<void> {
+  await page.goto(`/umbraco/section/content/workspace/document/edit/${document.id}`);
+  await expect(nameInput(page)).toHaveValue(document.name);
+}
 
 export async function openRulesTab(page: Page): Promise<Locator> {
   await rulesTab(page).click();
