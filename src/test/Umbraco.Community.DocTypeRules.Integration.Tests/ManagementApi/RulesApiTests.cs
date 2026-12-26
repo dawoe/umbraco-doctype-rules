@@ -3,9 +3,14 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.OpenApi;
+using Swashbuckle.AspNetCore.Swagger;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Models;
+using Umbraco.Cms.Core.Services;
 using Umbraco.Community.DocTypeRules.BackOffice.Controllers;
+using Umbraco.Community.DocTypeRules.Core;
+using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
 
 namespace Umbraco.Community.DocTypeRules.Integration.Tests.ManagementApi;
@@ -225,6 +230,73 @@ internal sealed class RulesApiTests : RulesApiTestBase<GetRulesController>
 
         JsonNode json = await ReadJsonAsync(response, HttpStatusCode.OK);
         Assert.That(json["rules"]!["properties"]!.AsObject(), Is.Empty);
+    }
+
+    /// <summary>
+    /// A prevent rule that is saved is read back and applies to content of the type.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Prevent_rules_are_saved_and_returned()
+    {
+        await this.SignInAsync("dtrPrevent");
+        IContentType type = await this.CreateTypeAsync("dtrPrevent");
+        JsonNode body = Body();
+        body["rules"]!["document"] = new JsonObject { ["preventDelete"] = true };
+
+        using HttpResponseMessage put = await this.PutRulesAsync(type.Key, body);
+        using HttpResponseMessage get = await this.GetAsync($"/document-type/{type.Key}");
+        EffectiveRules effective = (await this.GetRequiredService<IDocTypeRulesService>()
+            .GetEffectiveAsync([type.Key], [], CancellationToken.None)).Single();
+
+        JsonNode saved = await ReadJsonAsync(put, HttpStatusCode.OK);
+        JsonNode read = await ReadJsonAsync(get, HttpStatusCode.OK);
+        var expected = new JsonObject { ["preventDelete"] = true };
+        Assert.Multiple(() =>
+        {
+            Assert.That(JsonNode.DeepEquals(saved["rules"]!["document"], expected), Is.True, saved.ToJsonString());
+            Assert.That(JsonNode.DeepEquals(read["rules"]!["document"], expected), Is.True, read.ToJsonString());
+            Assert.That(effective.Document.PreventDelete, Is.True);
+            Assert.That(effective.Document.PreventUnpublish, Is.False);
+        });
+    }
+
+    /// <summary>
+    /// An element type cannot have a prevent rule.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Prevent_rules_on_an_element_type_are_rejected()
+    {
+        await this.SignInAsync("dtrPreventElement");
+        IContentType type = await this.CreateTypeAsync("dtrPreventElement");
+        type.IsElement = true;
+        var update = await this.GetRequiredService<IContentTypeService>().UpdateAsync(type, Constants.Security.SuperUserKey);
+        Assert.That(update.Success, Is.True, update.Result.ToString());
+        JsonNode body = Body();
+        body["rules"]!["document"] = new JsonObject { ["preventUnpublish"] = true };
+
+        using HttpResponseMessage response = await this.PutRulesAsync(type.Key, body);
+
+        JsonNode json = await ReadJsonAsync(response, HttpStatusCode.BadRequest);
+        Assert.That(json["detail"]!.GetValue<string>(), Does.Contain("element type"));
+        Assert.That(await this.IsStoredAsync(type.Key), Is.False);
+    }
+
+    /// <summary>
+    /// The OpenAPI document does not require the prevent rules: one that is off is left out of requests and responses.
+    /// </summary>
+    [Test]
+    public void Prevent_rules_are_optional_in_the_openapi_document()
+    {
+        OpenApiDocument document = this.GetRequiredService<ISwaggerProvider>().GetSwagger(DocTypeRulesConstants.ApiName);
+
+        IOpenApiSchema schema = document.Components!.Schemas!["DocumentRulesModel"];
+        Assert.Multiple(() =>
+        {
+            Assert.That(schema.Properties!.Keys, Is.SupersetOf(new[] { "preventUnpublish", "preventDelete" }));
+            Assert.That(schema.Required ?? new HashSet<string>(), Has.No.Member("preventUnpublish").And.No.Member("preventDelete"));
+        });
     }
 
     private static JsonNode Body() => new JsonObject

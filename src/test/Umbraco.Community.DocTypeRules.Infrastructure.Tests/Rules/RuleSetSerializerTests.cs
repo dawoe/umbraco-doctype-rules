@@ -54,7 +54,7 @@ internal sealed class RuleSetSerializerTests
     /// </summary>
     /// <param name="json">The stored JSON.</param>
     [TestCase("""{"schemaVersion":1,"document":{},"properties":{},"containers":{},"future":{"a":[1,2.50,null,"x"]}}""")]
-    [TestCase("""{"schemaVersion":1,"document":{"preventDelete":true},"properties":{},"containers":{}}""")]
+    [TestCase("""{"schemaVersion":1,"document":{"futureRule":true},"properties":{},"containers":{}}""")]
     [TestCase("""{"schemaVersion":1,"document":{},"properties":{"0f8fad5b-d9cb-469f-a165-70867728950e":{"readOnly":["editor"]}},"containers":{}}""")]
     [TestCase("""{"schemaVersion":1,"document":{},"properties":{},"containers":{"0f8fad5b-d9cb-469f-a165-70867728950e":{"hidden":true}}}""")]
     public void Unknown_members_survive_a_round_trip(string json)
@@ -124,6 +124,51 @@ internal sealed class RuleSetSerializerTests
 
         Assert.That(set.IsEmpty, Is.True);
         this.VerifyWarnings(Times.Once());
+    }
+
+    /// <summary>
+    /// The prevent rules survive a round trip as typed members.
+    /// </summary>
+    [Test]
+    public void Prevent_rules_round_trip()
+    {
+        var set = new DocTypeRuleSet { Document = new DocumentRules { PreventUnpublish = true, PreventDelete = true } };
+
+        string json = this.serializer.Serialize(set);
+        DocTypeRuleSet back = this.serializer.Deserialize(json, Guid.NewGuid());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(json, Does.Contain("\"document\":{\"preventUnpublish\":true,\"preventDelete\":true}"));
+            Assert.That(back.Document.PreventUnpublish, Is.True);
+            Assert.That(back.Document.PreventDelete, Is.True);
+            Assert.That(back.Document.Extra, Is.Null);
+        });
+    }
+
+    /// <summary>
+    /// A prevent rule that is off is the same as absent and is not written.
+    /// </summary>
+    [Test]
+    public void A_false_prevent_rule_is_not_written()
+    {
+        var set = new DocTypeRuleSet { Document = new DocumentRules { PreventUnpublish = false, PreventDelete = false } };
+
+        Assert.That(this.serializer.Serialize(set), Is.EqualTo(EmptyJson));
+    }
+
+    /// <summary>
+    /// A prevent rule that is on is data; rules that are off are not.
+    /// </summary>
+    [Test]
+    public void A_set_with_only_a_prevent_rule_is_not_empty()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(new DocumentRules { PreventUnpublish = true }.IsEmpty, Is.False);
+            Assert.That(new DocumentRules { PreventDelete = true }.IsEmpty, Is.False);
+            Assert.That(new DocumentRules { PreventUnpublish = false, PreventDelete = false }.IsEmpty, Is.True);
+        });
     }
 
     private void VerifyWarnings(Times times) =>

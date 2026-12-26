@@ -66,6 +66,7 @@ npm run test:e2e
 
 - The API controllers are `internal`; `DocTypeRulesControllerFeatureProvider` makes MVC find them, so a new one must derive from `DocTypeRulesControllerBase`.
 - The API has its own models: a typed member added to a rules section class must also be added to its model and to `RuleModelMapper`, or a save through the API drops it.
+- Umbraco's Management API makes every non-nullable property required in all OpenAPI documents, ours too. `OptionalRulesDocumentFilter` (in `ConfigureSwaggerOptions`) undoes that for the members of `DocumentRulesModel` that are left out when off; a model of another section needs adding there.
 - The OpenAPI operation id is the action name in camel case; it becomes the function name in the generated client.
 - `GET /effective` accepts at most 40 keys, so the query string (about 41 characters per key) stays under the 2048 characters IIS allows by default. A caller with more keys sends several requests.
 - The 17.0.0 test package does not let `CustomMvcSetup` be overridden; API tests add the application part in `CustomTestSetup`.

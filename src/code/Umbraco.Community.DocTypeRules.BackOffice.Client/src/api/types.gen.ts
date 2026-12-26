@@ -9,7 +9,9 @@ export type ContainerRulesModel = {
 };
 
 export type DocumentRulesModel = {
-    [key: string]: unknown;
+    preventUnpublish?: boolean;
+    preventDelete?: boolean;
+    [key: string]: unknown | boolean | undefined;
 };
 
 export type EffectiveRulesModel = {
