@@ -44,7 +44,13 @@ $expectedPatterns = @(
     'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-token-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/icons-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/icon-doctype-rules-????????.js',
-    'staticwebassets/App_Plugins/DocTypeRules/protection-editor.element-????????.js'
+    'staticwebassets/App_Plugins/DocTypeRules/protection-editor.element-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/protection-rules.context-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/protection-rules.context-token-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/document-not-protected.condition-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/effective-rules-loader-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/protection-members-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/rules-saved.event-????????.js'
 )
 
 $clientPrefix = 'staticwebassets/App_Plugins/DocTypeRules/'

@@ -2,6 +2,11 @@
 export const stub = (contexts: Map<unknown, unknown>, passed: unknown[] = []) => ({
   UmbConditionBase: class {
     permitted = false;
+    config: unknown;
+
+    constructor(_host?: unknown, args?: { config?: unknown }) {
+      this.config = args?.config;
+    }
 
     consumeContext(token: unknown, callback: (context: unknown) => void) {
       callback(contexts.get(token));
