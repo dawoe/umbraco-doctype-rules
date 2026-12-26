@@ -23,6 +23,8 @@ $complete = @(
     'staticwebassets/App_Plugins/DocTypeRules/owner-element-type-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-token-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/icons-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/icon-doctype-rules-AbC123_-.js',
     'logo.png',
     'readme.md'
 )

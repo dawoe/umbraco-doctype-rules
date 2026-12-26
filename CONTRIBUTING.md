@@ -125,6 +125,8 @@ dotnet run --project test-sites/Website-V17 --launch-profile single-site
 
 Build the client first. The site runs on `https://localhost:44401` and installs itself on first start, with a SQLite database and a test-only backoffice user defined in `test-sites/Website-V17/Properties/launchSettings.json`. Delete `test-sites/Website-V17/umbraco/Data` to start from an empty database.
 
+The site uses the [Clean starter kit](https://www.nuget.org/packages/Clean), which installs document types, content and media on first start, so there is something to try rules on. Its views and assets under `Views` and `wwwroot` are committed; `Views/_ViewImports.cshtml` is ours and the front end does not compile without it.
+
 With the site running (in `src/test/Umbraco.Community.DocTypeRules.E2E`):
 
 ```

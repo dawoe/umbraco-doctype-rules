@@ -31,7 +31,7 @@ describe('rules manifests', () => {
     expect(byAlias('DocTypeRules.WorkspaceView.DocumentType.Rules')).toMatchObject({
       type: 'workspaceView',
       weight: 500,
-      meta: { label: '#docTypeRules_rulesTab', pathname: 'rules', icon: 'icon-traffic' },
+      meta: { label: '#docTypeRules_rulesTab', pathname: 'rules', icon: 'icon-doctype-rules' },
       conditions: [workspace('Umb.Workspace.DocumentType'), { alias: 'DocTypeRules.Condition.NotElementType' }],
     });
   });
@@ -40,7 +40,7 @@ describe('rules manifests', () => {
     expect(byAlias('DocTypeRules.WorkspaceView.PropertyType.Rules')).toMatchObject({
       type: 'workspaceView',
       weight: 500,
-      meta: { label: '#docTypeRules_propertyRulesTab', pathname: 'rules', icon: 'icon-traffic' },
+      meta: { label: '#docTypeRules_propertyRulesTab', pathname: 'rules', icon: 'icon-doctype-rules' },
       conditions: [workspace('Umb.Workspace.PropertyType'), { alias: 'DocTypeRules.Condition.InDocumentType' }],
     });
   });

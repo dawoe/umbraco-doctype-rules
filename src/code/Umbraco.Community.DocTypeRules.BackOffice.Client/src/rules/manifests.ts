@@ -1,3 +1,5 @@
+import { DOCTYPE_RULES_ICON } from '../icons/icon-names.js';
+
 const workspaceAlias = (match: string) => ({ alias: 'Umb.Condition.WorkspaceAlias' as const, match });
 
 // The property settings are the same for document, media and member types.
@@ -25,7 +27,7 @@ export const manifests: Array<UmbExtensionManifest> = [
     name: 'Doctype Rules Document Type Rules View',
     element: () => import('./views/document-rules-view.element.js'),
     weight: 500,
-    meta: { label: '#docTypeRules_rulesTab', pathname: 'rules', icon: 'icon-traffic' },
+    meta: { label: '#docTypeRules_rulesTab', pathname: 'rules', icon: DOCTYPE_RULES_ICON },
     conditions: [workspaceAlias('Umb.Workspace.DocumentType'), { alias: 'DocTypeRules.Condition.NotElementType' }],
   },
   {
@@ -34,7 +36,7 @@ export const manifests: Array<UmbExtensionManifest> = [
     name: 'Doctype Rules Property Rules View',
     element: () => import('./views/property-rules-view.element.js'),
     weight: 500,
-    meta: { label: '#docTypeRules_propertyRulesTab', pathname: 'rules', icon: 'icon-traffic' },
+    meta: { label: '#docTypeRules_propertyRulesTab', pathname: 'rules', icon: DOCTYPE_RULES_ICON },
     conditions: documentTypePropertyConditions(),
   },
   {

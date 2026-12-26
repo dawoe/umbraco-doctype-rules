@@ -11,6 +11,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Starter kit: gives the test site document types and content to try rules on. -->
+    <PackageReference Include="clean" Version="7.0.8" />
     <PackageReference Include="Umbraco.Cms" Version="17.9.0" />
     <PackageReference Include="Umbraco.Cms.DevelopmentMode.Backoffice" Version="17.9.0" />
   </ItemGroup>
