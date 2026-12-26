@@ -1,6 +1,9 @@
 // Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Collections.Frozen;
+using Microsoft.Extensions.Logging;
+using Umbraco.Cms.Core;
+using Umbraco.Cms.Core.Services;
 using Umbraco.Community.DocTypeRules.Core.Protection;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
@@ -13,7 +16,13 @@ namespace Umbraco.Community.DocTypeRules.Infrastructure.Protection;
 /// </summary>
 /// <param name="store">The rules store.</param>
 /// <param name="cache">The rules cache; its generation tells whether the kept answer is still current.</param>
-internal sealed class ProtectedTypesProvider(IDocTypeRulesStore store, DocTypeRulesCache cache) : IProtectedTypesProvider
+/// <param name="runtimeState">Tells whether Umbraco is still starting.</param>
+/// <param name="logger">The logger.</param>
+internal sealed class ProtectedTypesProvider(
+    IDocTypeRulesStore store,
+    DocTypeRulesCache cache,
+    IRuntimeState runtimeState,
+    ILogger<ProtectedTypesProvider> logger) : IProtectedTypesProvider
 {
     // One reference, so concurrent calls never see the generation of one read with the types of another.
     private volatile Snapshot? snapshot;
@@ -29,13 +38,35 @@ internal sealed class ProtectedTypesProvider(IDocTypeRulesStore store, DocTypeRu
             return kept.Types;
         }
 
-        IReadOnlyDictionary<Guid, DocTypeRuleSet> all = await store.GetAllAsync(ct);
+        IReadOnlyDictionary<Guid, DocTypeRuleSet> all;
+        try
+        {
+            all = await store.GetAllAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && this.IsStarting())
+        {
+            // Not kept, so the rules count as soon as they can be read.
+            logger.LogWarning(ex, "Doctype Rules: the rules cannot be read while Umbraco is starting, so no page is protected yet.");
+            return ProtectedTypes.None;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Doctype Rules: the rules cannot be read. Unpublishing and deleting are refused until they can.");
+            throw;
+        }
+
         var types = new ProtectedTypes(
             all.Where(pair => pair.Value.Document.PreventUnpublish).Select(pair => pair.Key).ToFrozenSet(),
             all.Where(pair => pair.Value.Document.PreventDelete).Select(pair => pair.Key).ToFrozenSet());
         this.snapshot = new Snapshot(generation, types);
         return types;
     }
+
+    // Package migrations can change content before the rules table is created. Umbraco 17.0 runs them at level Run, so
+    // the level alone does not tell; the reason is an upgrade until they are done.
+    private bool IsStarting() =>
+        runtimeState.Level < RuntimeLevel.Run
+        || runtimeState.Reason is RuntimeLevelReason.UpgradeMigrations or RuntimeLevelReason.UpgradePackageMigrations;
 
     private sealed record Snapshot(long Generation, ProtectedTypes Types);
 }

@@ -99,6 +99,25 @@ internal sealed class ProtectionTests : DocTypeRulesTestBase
     }
 
     /// <summary>
+    /// Publishing one language takes nothing offline, so the rules do not stop it.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Publishing_one_language_of_a_protected_page_is_allowed()
+    {
+        (IContent page, IContentType type) = await this.CreateVariantPageAsync([English]);
+        await this.ProtectAsync(type, preventUnpublish: true, preventDelete: true);
+
+        PublishResult result = this.ContentService.Publish(page, [Danish]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Success, Is.True);
+            Assert.That(this.Reload(page).PublishedCultures, Is.EquivalentTo(new[] { English, Danish }));
+        });
+    }
+
+    /// <summary>
     /// Unpublishing the only published language would unpublish the page.
     /// </summary>
     /// <returns>A task.</returns>
@@ -279,11 +298,9 @@ internal sealed class ProtectionTests : DocTypeRulesTestBase
 
         List<PublishResult> results = this.ContentService.PerformScheduledPublish(now.AddMinutes(1)).ToList();
 
-        Assert.Multiple(() =>
-        {
-            Assert.That(results, Has.Count.EqualTo(1), "The schedule was not processed.");
-            Assert.That(this.Reload(page).Published, Is.True);
-        });
+        Assert.That(results, Has.Count.EqualTo(1), "The schedule was not processed.");
+        this.AssertRefused(results[0], ProtectionMessages.CannotUnpublish("Home", "page"));
+        Assert.That(this.Reload(page).Published, Is.True);
     }
 
     /// <summary>

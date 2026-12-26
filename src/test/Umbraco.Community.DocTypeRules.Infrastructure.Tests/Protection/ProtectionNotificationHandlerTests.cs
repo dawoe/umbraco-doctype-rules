@@ -28,6 +28,7 @@ internal sealed class ProtectionNotificationHandlerTests
         var query = new Mock<IProtectedContentQuery>(MockBehavior.Strict);
         var contentTypes = new Mock<IContentTypeService>(MockBehavior.Strict);
         var content = new Mock<IContent>(MockBehavior.Strict);
+        content.SetupGet(item => item.Published).Returns(false);
         var handler = new ProtectionNotificationHandler(
             types.Object,
             new ProtectionDecision(query.Object),
@@ -57,5 +58,35 @@ internal sealed class ProtectionNotificationHandlerTests
                 Is.All.False);
             Assert.That(messages.GetAll(), Is.Empty);
         });
+    }
+
+    /// <summary>
+    /// A publish that takes no language offline is allowed without reading the rules: Umbraco publishes before the
+    /// rules table exists, when a package migration does.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_plain_publish_does_not_read_the_rules()
+    {
+        var type = Guid.NewGuid();
+        var types = new Mock<IProtectedTypesProvider>();
+        types
+            .Setup(provider => provider.GetAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProtectedTypes(new HashSet<Guid> { type }, new HashSet<Guid> { type }));
+        var contentType = Mock.Of<ISimpleContentType>(item => item.Key == type && item.Variations == ContentVariation.Culture);
+        var content = new Mock<IContent>();
+        content.SetupGet(item => item.Published).Returns(true);
+        content.SetupGet(item => item.ContentType).Returns(contentType);
+        var handler = new ProtectionNotificationHandler(
+            types.Object,
+            new ProtectionDecision(Mock.Of<IProtectedContentQuery>()),
+            Mock.Of<IContentTypeService>(),
+            NullLogger<ProtectionNotificationHandler>.Instance);
+        var publishing = new ContentPublishingNotification(content.Object, new EventMessages());
+
+        await handler.HandleAsync(publishing, CancellationToken.None);
+
+        Assert.That(publishing.Cancel, Is.False);
+        types.Verify(provider => provider.GetAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 }

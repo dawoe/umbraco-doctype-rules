@@ -50,16 +50,23 @@ internal sealed class ProtectionNotificationHandler(
     /// <inheritdoc />
     public async Task HandleAsync(ContentPublishingNotification notification, CancellationToken cancellationToken)
     {
+        // Unpublishing one language is a publish of the page. It has to be refused here: cancelling the unpublishing
+        // notification of the last language comes too late.
+        IContent[] unpublishing = notification.PublishedEntities
+            .Where(content => content.GetCulturesUnpublishing() is { Count: > 0 })
+            .ToArray();
+
+        // Before the rules are read: a plain publish must also work when they cannot be.
+        if (unpublishing.Length == 0)
+        {
+            return;
+        }
+
         ProtectedTypes protectedTypes = await types.GetAsync(cancellationToken);
         if (protectedTypes.IsEmpty)
         {
             return;
         }
-
-        // Unpublishing one language is a publish of the page. It has to be refused here: cancelling the unpublishing
-        // notification of the last language comes too late.
-        IEnumerable<IContent> unpublishing = notification.PublishedEntities
-            .Where(content => content.GetCulturesUnpublishing() is { Count: > 0 });
 
         if (this.FirstPageRefusal("unpublish language", unpublishing, page => decision.Unpublish(page, protectedTypes)) is { } message)
         {

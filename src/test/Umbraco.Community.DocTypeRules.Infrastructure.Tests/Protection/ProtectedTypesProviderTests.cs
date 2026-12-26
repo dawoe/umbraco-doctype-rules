@@ -1,7 +1,10 @@
 // Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Microsoft.Extensions.Logging;
 using Moq;
+using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Cache;
+using Umbraco.Cms.Core.Services;
 using Umbraco.Community.DocTypeRules.Core.Protection;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Protection;
@@ -17,6 +20,8 @@ internal sealed class ProtectedTypesProviderTests
     private DocTypeRulesCache cache = null!;
     private Mock<IDocTypeRulesStore> store = null!;
     private Dictionary<Guid, DocTypeRuleSet> stored = null!;
+    private Mock<IRuntimeState> runtimeState = null!;
+    private Mock<ILogger<ProtectedTypesProvider>> logger = null!;
     private ProtectedTypesProvider provider = null!;
 
     /// <summary>
@@ -32,7 +37,10 @@ internal sealed class ProtectedTypesProviderTests
         this.store
             .Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new Dictionary<Guid, DocTypeRuleSet>(this.stored));
-        this.provider = new ProtectedTypesProvider(this.store.Object, this.cache);
+        this.runtimeState = new Mock<IRuntimeState>();
+        this.SetRuntime(RuntimeLevel.Run, RuntimeLevelReason.Run);
+        this.logger = new Mock<ILogger<ProtectedTypesProvider>>();
+        this.provider = new ProtectedTypesProvider(this.store.Object, this.cache, this.runtimeState.Object, this.logger.Object);
     }
 
     /// <summary>
@@ -128,8 +136,93 @@ internal sealed class ProtectedTypesProviderTests
         });
     }
 
+    /// <summary>
+    /// While Umbraco starts, package migrations change content before the rules table exists. No rule can be stored
+    /// then, so nothing is protected. The answer is not kept: the rules count as soon as they can be read. Umbraco 17.0
+    /// runs those migrations at level Run, later versions at a level below it.
+    /// </summary>
+    /// <param name="level">The runtime level.</param>
+    /// <param name="reason">The reason of the runtime level.</param>
+    /// <returns>A task.</returns>
+    [TestCase(RuntimeLevel.Install, RuntimeLevelReason.InstallEmptyDatabase)]
+    [TestCase(RuntimeLevel.Upgrade, RuntimeLevelReason.UpgradePackageMigrations)]
+    [TestCase(RuntimeLevel.Run, RuntimeLevelReason.UpgradePackageMigrations)]
+    [TestCase(RuntimeLevel.Run, RuntimeLevelReason.UpgradeMigrations)]
+    public async Task Rules_that_cannot_be_read_before_the_site_runs_protect_nothing_and_are_read_again(RuntimeLevel level, RuntimeLevelReason reason)
+    {
+        var key = Guid.NewGuid();
+        this.stored[key] = Rules(preventDelete: true);
+        this.SetRuntime(level, reason);
+        this.FailNextRead(new InvalidOperationException("no such table"));
+
+        ProtectedTypes before = await this.provider.GetAsync(CancellationToken.None);
+        ProtectedTypes after = await this.provider.GetAsync(CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(before.IsEmpty, Is.True);
+            Assert.That(after.PreventDelete, Is.EquivalentTo(new[] { key }));
+        });
+        this.VerifyLogged(LogLevel.Warning, Times.Once());
+        this.VerifyLogged(LogLevel.Error, Times.Never());
+    }
+
+    /// <summary>
+    /// On a running site a failed read fails the operation, so that no page loses its protection, and is logged once.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Rules_that_cannot_be_read_on_a_running_site_fail_the_operation()
+    {
+        var key = Guid.NewGuid();
+        this.stored[key] = Rules(preventDelete: true);
+        this.FailNextRead(new InvalidOperationException("no such table"));
+
+        Assert.ThrowsAsync<InvalidOperationException>(() => this.provider.GetAsync(CancellationToken.None));
+
+        this.VerifyLogged(LogLevel.Error, Times.Once());
+        Assert.That((await this.provider.GetAsync(CancellationToken.None)).PreventDelete, Is.EquivalentTo(new[] { key }));
+    }
+
+    /// <summary>
+    /// A cancelled read is not a failure of the rules.
+    /// </summary>
+    [Test]
+    public void A_cancelled_read_is_not_logged()
+    {
+        this.SetRuntime(RuntimeLevel.Upgrade, RuntimeLevelReason.UpgradePackageMigrations);
+        this.FailNextRead(new OperationCanceledException());
+
+        Assert.ThrowsAsync<OperationCanceledException>(() => this.provider.GetAsync(CancellationToken.None));
+
+        this.VerifyLogged(LogLevel.Warning, Times.Never());
+        this.VerifyLogged(LogLevel.Error, Times.Never());
+    }
+
     private static DocTypeRuleSet Rules(bool preventUnpublish = false, bool preventDelete = false) =>
         new() { Document = new() { PreventUnpublish = preventUnpublish, PreventDelete = preventDelete } };
+
+    private void SetRuntime(RuntimeLevel level, RuntimeLevelReason reason)
+    {
+        this.runtimeState.SetupGet(state => state.Level).Returns(level);
+        this.runtimeState.SetupGet(state => state.Reason).Returns(reason);
+    }
+
+    private void FailNextRead(Exception exception) =>
+        this.store
+            .SetupSequence(s => s.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception)
+            .ReturnsAsync(new Dictionary<Guid, DocTypeRuleSet>(this.stored));
+
+    private void VerifyLogged(LogLevel level, Times times) =>
+        this.logger.Verify(
+            l => l.Log(
+                level,
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.IsAny<Exception?>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            times);
 
     private void VerifyReads(int count) =>
         this.store.Verify(s => s.GetAllAsync(It.IsAny<CancellationToken>()), Times.Exactly(count));
