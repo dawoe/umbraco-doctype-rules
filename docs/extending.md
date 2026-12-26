@@ -276,8 +276,14 @@ The editor loads the rules of a document type once while it stays open. See [Kno
 | `GET /document-type/{key}` | `getRules` | Settings section | `{ rules, warnings }`; 404 for an unknown document type. |
 | `PUT /document-type/{key}` with `{ rules }` | `updateRules` | Settings section | The stored `{ rules, warnings }`; 400 when the rules do not fit the document type, 404 for an unknown one. |
 | `GET /effective?key=...&key=...` | `getEffectiveRules` | Content section | `{ items }`, one per known document type. At most 40 keys per request. |
+| `GET /protected-types` | `getProtectedTypes` | Content section | `{ preventUnpublish, preventDelete }`: the keys of the document types that have each rule. |
 
-The protection rules refuse in Umbraco's notifications, so your code gets the same refusal when it unpublishes or deletes through Umbraco's content services: the operation reports that it was cancelled (on Umbraco 17.0.0 a refused document type deletion reports success), with a message of the category `Doctype Rules`. The message texts can change.
+The protection rules refuse in Umbraco's notifications, so your code gets the same refusal when it unpublishes or deletes through Umbraco's services:
+
+- `IContentService` returns a result that says the operation was cancelled, with a message of the category `Doctype Rules`.
+- `IContentTypeService` gives no message when it refuses to delete a document type. `Delete` returns nothing, and `DeleteAsync` returns only a status: cancelled by a notification, or on Umbraco 17.0.0 success. The message is in Umbraco's event messages. Check whether the document type still exists.
+
+The message texts can change.
 
 `PUT` replaces the whole set. It is rejected when a property or container key does not belong to the document type itself, or when an element type gets document rules.
 

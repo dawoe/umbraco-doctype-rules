@@ -57,6 +57,7 @@ The package has its own API under `/umbraco/doctyperules/api/v1`, for signed-in 
 | `GET /document-type/{key}` | Settings section | The rules of a document type, with warnings. |
 | `PUT /document-type/{key}` | Settings section | Replaces them. |
 | `GET /effective?key=...&key=...` | Content section | The rules that apply to content of the given document types, including those of compositions. At most 40 keys per request, because of the URL length a default IIS accepts. |
+| `GET /protected-types` | Content section | The keys of the document types that have Prevent unpublish and of those that have Prevent delete. |
 
 The client calls it through a generated TypeScript client in `src/code/Umbraco.Community.DocTypeRules.BackOffice.Client/src/api`, which is committed and never edited by hand. The generator (`@hey-api/openapi-ts`) stays in the range `@umbraco-cms/backoffice` peer-requires (`^0.85.0` for 17.0): with another version `npm ci` fails. Regenerate it after a change to the API: start the test site, then run (PowerShell, in the client folder)
 
@@ -152,21 +153,26 @@ Rules and saving:
 - When the same document type is open twice in one window, a save in one reloads the rules in the other, or keeps its edited rules and warns.
 - If saving the rules fails after the editor left the document type, or in a document type dialog (which closes on save), the edited rules are lost. An error that names the document type says so and stays until it is dismissed.
 - If loading the rules of a document type fails, they cannot be edited until the page is reloaded.
-- A stored record that cannot be read is logged and reads as no rules. Saving rules for that document type replaces it.
+- A stored record that cannot be read is logged and reads as no rules, except for Prevent unpublish and Prevent delete: see below. Saving changed rules for that document type replaces it.
 - After "element type" is switched on for an open document type, its Rules tab stays and shows a text. A type opened as an element type has no such tab.
 
 Prevent unpublish and Prevent delete, what editors see:
 
 - The menus are decided by the page's own document type. The actions on a page above a protected page, the bulk actions, Empty recycle bin and Unpublish at stay visible; the server refuses. Bulk Unpublish shows Umbraco's success message also when pages were refused.
-- A rule changed by another user or in another browser tab is not seen by the menus until a refresh: they keep the rules per document type, and only a save in the same tab forgets them. A menu that is already built is also not updated when another user or tab publishes or unpublishes the page. Until then a menu can offer an action that the server refuses, or miss one that is allowed. Bulk publish has not been tried in the browser.
+- A rule changed by another user or in another browser tab is not seen by the menus until a refresh: they keep which document types are protected, and only a save in the same tab makes them ask again. A menu that is already built is also not updated when another user or tab publishes or unpublishes the page. Until then a menu can offer an action that the server refuses, or miss one that is allowed. Bulk publish has not been tried in the browser.
 - The actions are shown while the rules load and when loading fails.
-- For Trash on a page whose type has Prevent unpublish but not Prevent delete, the published state is asked from the server. These requests are not batched: each such menu sends its own, again when the children of a page or of the content root are reloaded.
+- Umbraco creates the actions of a page, with their conditions, for every tree item and collection row or card in view, not when a menu opens. So the condition runs per visible page:
+  - One request tells which document types are protected. When none has the rule, nothing else is asked.
+  - Otherwise each visible page whose item Umbraco has not cached costs one item request, whatever its own type. These requests are not batched. With 40 children in view that is 40 requests.
+  - For Trash on a page whose type has Prevent unpublish but not Prevent delete, the published state is asked from the server too: one more request per visible page, again when the children of a page or of the content root are reloaded.
 
 Prevent unpublish and Prevent delete, server:
 
 - Code that suppresses notifications, and direct database changes, are not stopped.
 - A refused scheduled unpublish is not retried. Umbraco clears the date and only the log shows the refusal.
-- A document type whose stored rules cannot be read is not protected (logged).
+- A document type whose stored rules cannot be read counts as having both rules (logged as an error). Its Rules tab shows both rules off, and the refusal says to switch the rule off. To repair it, switch a rule on, save, switch off what is not wanted and save again. Saving without a change does not repair it. Any other rules in the record are lost.
+- When the rules table cannot be read on a running site, unpublishing and deleting fail for every page; a publish still works. While Umbraco is starting or running migrations, nothing is protected in that case.
+- Moving a protected published page under an unpublished page, and deleting a language of a protected page, are not refused.
 - Emptying a large recycle bin costs one count query per top-level page in the bin when a document type has Prevent delete.
 - Deleting a document type with pages loads all those pages, with their properties, and can run two count queries for each. This only happens while some document type has a rule.
 - Two document types deleted at the same moment can deadlock on SQL Server. One deletion fails with an error; no page loses its protection.

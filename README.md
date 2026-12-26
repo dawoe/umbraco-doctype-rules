@@ -60,7 +60,11 @@ A rule you change applies to the menus in the same browser tab at once. Another 
 Limits:
 
 - Code that suppresses Umbraco's notifications, and direct changes to the database, are not stopped.
-- If the stored rules of a document type cannot be read, its pages are not protected. The log says so.
+- Moving a protected published page under a page that is not published takes it offline. This is not refused.
+- Deleting a language removes that language's version of a protected page. This is not refused.
+- If the stored rules of a document type cannot be read, its pages are protected by both rules until they are repaired. The log names the document type. To repair them, switch a rule on on its Rules tab and save the document type. Then switch off the rules you do not want and save again.
+- If the rules cannot be read at all, for example because the rules table could not be created, unpublishing and deleting fail for every page. The log says so. Publishing still works. While Umbraco is still starting, nothing is protected in that case.
+- On sites where a document type has one of these rules, the backoffice sends one small request for each page it shows in the tree or in a collection, once per page. For the published state of a page with Prevent unpublish it sends one more. Sites without these rules send no such requests.
 - On Umbraco 17.0.0, the content type service reports success when it refuses to delete a document type. The document type and its pages stay. What the backoffice shows there has not been checked.
 
 ## Planned rules

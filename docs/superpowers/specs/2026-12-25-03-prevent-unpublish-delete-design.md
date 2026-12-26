@@ -156,7 +156,9 @@ the check at one count query per rule.
 
 ### Server
 
-All in Infrastructure, `internal sealed`, registered by the existing composer.
+The decision, the messages, `PageInfo`, `ProtectedTypes` and the interfaces are in Core. The queries, the provider of
+the protected types and the notification handler are in Infrastructure. All of it is internal and registered by the
+existing composer.
 
 - **Which types are protected.** A small service answers "the ids of the document types with Prevent unpublish" and
   the same for Prevent delete, plus "has this type the rule". It reads through the rules store, so it follows the
@@ -189,8 +191,9 @@ All in Infrastructure, `internal sealed`, registered by the existing composer.
   Unlike the foundation's clean-up handlers, these let an exception through: failing open would unprotect a page.
 - **Not handled on purpose:** `ContentDeletingVersionsNotification` (version clean-up), `ContentMovingNotification`,
   rollback.
-- Every refusal is logged at information level with the page key, the rule and the operation, so a refused scheduled
-  unpublish can be found.
+- Every refusal is logged at information level with the operation, a key and the message, so a refused scheduled
+  unpublish can be found. The key is that of the page, of the document type, or of the recycle bin when that is
+  emptied. The message names the rule, except for a document type's own rule.
 
 ### Backoffice client
 
@@ -198,13 +201,13 @@ All in Infrastructure, `internal sealed`, registered by the existing composer.
   It consumes the rules workspace context, observes `document`, and writes `preventUnpublish` / `preventDelete` with
   `setDocument`; switching off writes `undefined` so an empty section is removed. Texts in `src/localization/en.ts`.
 - **Rules outside a document workspace.** The effective rules context of the foundation lives in the document
-  workspace; a tree menu has none. A `globalContext` holds one `EffectiveRulesLoader` for the conditions. It forgets
-  a type when `RulesSavedEvent` names it. The workspace's effective rules context stays as it is **(my call)**:
-  sharing one loader between the two is a refactoring this piece does not need.
+  workspace; a tree menu has none. A `globalContext` holds, for the conditions, which document types are protected.
+  It asks again after `RulesSavedEvent`. The workspace's effective rules context stays as it is.
 - **Condition** `DocTypeRules.Condition.DocumentNotProtected`, with config `rule`: `unpublish`, `trash` or `delete`.
-  It takes the page's key from `UMB_ENTITY_CONTEXT`, resolves the page's document type through Umbraco's
-  document item repository, asks the server for the variant states where they matter, loads the type's rules through the global context and permits according
-  to the table under "What the editor sees". The decision itself is a plain function with unit tests.
+  It takes the page's key from `UMB_ENTITY_CONTEXT` and asks the global context which document types are protected.
+  When none has a rule that matters, it stops there. Otherwise it resolves the page's document type through Umbraco's
+  document item repository, asks the server for the variant states where they matter, and permits according to the
+  table under "What the editor sees". The decision itself is a plain function with unit tests.
   - Not the entity content type context: collection table rows do not have it, and the action would vanish there for
     every page.
   - While it loads, and when the page or the rules cannot be loaded, the action is **shown (my call)**: the server
@@ -220,9 +223,12 @@ All in Infrastructure, `internal sealed`, registered by the existing composer.
 
 ### Known limits
 
-- The item repository request per menu: one request for a page whose item is not cached by Umbraco. Accepted.
-- One more request, to the server, for the published state: only for Trash on a page whose type has Prevent
-  unpublish and not Prevent delete. Not batched. Accepted.
+- When a document type has a rule: one item request per visible page (tree item, collection row or card) whose item
+  Umbraco has not cached. Not per menu: Umbraco runs the conditions for every page in view. Not batched. Accepted.
+- One more request per visible page, to the server, for the published state: only for Trash on a page whose type has
+  Prevent unpublish and not Prevent delete. Not batched. Accepted.
+- Moving a protected published page under an unpublished page takes it offline, and deleting a language removes that
+  version of a protected page. Neither is refused.
 - Bulk Unpublish shows Umbraco's success notification even when pages were refused; the package's refusals appear
   next to it. Umbraco's own behaviour.
 - A refused scheduled unpublish is not retried and not shown to an editor.
@@ -299,6 +305,18 @@ differs, this section and the code are right.
 8. **The published state comes from the server**, not from the document item repository, because Umbraco's cached
    item is not refreshed on publish. The repository still gives the document type. The extra request is made only
    for Trash on a page whose type has Prevent unpublish and not Prevent delete.
+9. **Rules that cannot be read at start-up.** Umbraco runs package migrations before the rules table is created, and a
+   starter kit can publish pages in one. A fresh install of the test site failed to boot on that. Now a publish that
+   takes no language offline does not read the rules at all. For the other operations: when the rules cannot be read
+   while Umbraco is starting or upgrading, nothing is protected, a warning is logged and the answer is not kept. On a
+   running site the operation fails and an error is logged. Umbraco 17.0.0 runs package migrations at runtime level
+   `Run`, so the reason of the level is checked too.
+10. **A stored row that cannot be read** protects its document type with both rules, and an error is logged that names
+    the type and the repair: save its rules again. Before, such a type was not protected.
+11. **An endpoint for the protected types**, `GET /protected-types`, which "no new endpoint" under Approaches did not
+    foresee. The condition runs for every visible page, and without the endpoint it had to look up each page, also on
+    sites without any protection rule. Measured with 40 children in view and no rule: 40 item requests before, none
+    after. The condition reads the protected types from this answer and no longer asks for effective rules.
 
 Also built, beyond the condition as described above: Umbraco keeps a menu once it is built, so the condition asks
 again when the page is reloaded after publishing, when the children of a page are reloaded, and when the rules of the
