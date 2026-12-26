@@ -8,6 +8,8 @@ export const stub = (contexts: Map<unknown, unknown>, passed: unknown[] = []) =>
       this.config = args?.config;
     }
 
+    destroy() {}
+
     consumeContext(token: unknown, callback: (context: unknown) => void) {
       callback(contexts.get(token));
       return { passContextAliasMatches: () => passed.push(token) };

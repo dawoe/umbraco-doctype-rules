@@ -8,8 +8,14 @@ const mocks = vi.hoisted(() => ({ contexts: new Map<unknown, unknown>(), send: v
 
 vi.mock('@umbraco-cms/backoffice/class-api', () => ({
   UmbContextBase: class {
+    #consumers: Array<(context: unknown) => void> = [];
     consumeContext(token: unknown, callback: (context: unknown) => void) {
+      this.#consumers.push(callback);
       callback(mocks.contexts.get(token));
+    }
+    // As Umbraco does: the consume callbacks run once more, without a context.
+    destroy() {
+      this.#consumers.forEach((callback) => callback(undefined));
     }
   },
 }));
@@ -72,6 +78,17 @@ describe('protection rules context', () => {
     await context.forContentType('b');
 
     expect(mocks.send.mock.calls).toEqual([[['a']], [['b']]]);
+  });
+
+  it('stops listening for saved rules when destroyed', async () => {
+    const { context, saved } = setup();
+    await context.forContentType('a');
+
+    context.destroy();
+    saved('a');
+    await context.forContentType('a');
+
+    expect(mocks.send).toHaveBeenCalledTimes(1);
   });
 
   it('gives undefined when loading failed', async () => {

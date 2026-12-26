@@ -1,9 +1,21 @@
+import { UMB_ACTION_EVENT_CONTEXT } from '@umbraco-cms/backoffice/action';
 import type { UmbControllerHost } from '@umbraco-cms/backoffice/controller-api';
-import { UMB_DOCUMENT_ENTITY_TYPE, UmbDocumentItemRepository } from '@umbraco-cms/backoffice/document';
+import {
+  UMB_DOCUMENT_ENTITY_TYPE,
+  UMB_DOCUMENT_ROOT_ENTITY_TYPE,
+  UmbDocumentItemRepository,
+} from '@umbraco-cms/backoffice/document';
 import { UMB_ENTITY_CONTEXT } from '@umbraco-cms/backoffice/entity';
+import {
+  UmbRequestReloadChildrenOfEntityEvent,
+  UmbRequestReloadStructureForEntityEvent,
+} from '@umbraco-cms/backoffice/entity-action';
 import type { UmbConditionConfigBase, UmbConditionControllerArguments } from '@umbraco-cms/backoffice/extension-api';
 import { UmbConditionBase } from '@umbraco-cms/backoffice/extension-registry';
+import { DocumentService } from '@umbraco-cms/backoffice/external/backend-api';
 import { mergeObservables } from '@umbraco-cms/backoffice/observable-api';
+import { tryExecute } from '@umbraco-cms/backoffice/resources';
+import { RulesSavedEvent } from '../rules/rules-saved.event.js';
 import { readProtection } from './protection-members.js';
 import { isActionPermitted, isPublished, type ProtectedAction } from './action-permitted.js';
 import { UMB_DOCTYPE_PROTECTION_RULES_CONTEXT } from './protection-rules.context-token.js';
@@ -16,12 +28,18 @@ export type DocumentNotProtectedConditionConfig = UmbConditionConfigBase<'DocTyp
  * Not permitted when the rules of the page's document type take the configured action away. Permitted while that is
  * not known, also when the page or the rules cannot be loaded: the server refuses anyway, and hiding on failure would
  * take the actions away from every page.
+ *
+ * Umbraco keeps a menu once it is built, with its conditions, so this asks again when the page or its type's rules may
+ * have changed.
  */
 export class DocumentNotProtectedCondition extends UmbConditionBase<DocumentNotProtectedConditionConfig> {
   #items = new UmbDocumentItemRepository(this);
   #rules?: typeof UMB_DOCTYPE_PROTECTION_RULES_CONTEXT.TYPE;
   #unique?: string;
-  // Counts the pages looked at, to drop what arrives for an earlier one.
+  #documentType?: string;
+  #dependsOnPublished = false;
+  #events?: typeof UMB_ACTION_EVENT_CONTEXT.TYPE;
+  // Counts the checks, to drop what arrives for an earlier one.
   #request = 0;
 
   constructor(host: UmbControllerHost, args: UmbConditionControllerArguments<DocumentNotProtectedConditionConfig>) {
@@ -42,53 +60,136 @@ export class DocumentNotProtectedCondition extends UmbConditionBase<DocumentNotP
           ),
         (unique) => {
           this.#unique = unique;
+          this.#documentType = undefined;
+          this.#dependsOnPublished = false;
+          // Nothing is known about another page; a check of the same page keeps the answer until it has a new one.
+          this.permitted = true;
           void this.#check();
         },
         'observeEntity',
       );
     });
+
+    this.consumeContext(UMB_ACTION_EVENT_CONTEXT, (context) => {
+      this.#stopListening();
+      this.#events = context;
+      context?.addEventListener(UmbRequestReloadStructureForEntityEvent.TYPE, this.#onReload);
+      context?.addEventListener(UmbRequestReloadChildrenOfEntityEvent.TYPE, this.#onReloadChildren);
+      context?.addEventListener(RulesSavedEvent.TYPE, this.#onRulesSaved);
+    });
   }
+
+  override destroy(): void {
+    this.#stopListening();
+    super.destroy();
+  }
+
+  #stopListening(): void {
+    this.#events?.removeEventListener(UmbRequestReloadStructureForEntityEvent.TYPE, this.#onReload);
+    this.#events?.removeEventListener(UmbRequestReloadChildrenOfEntityEvent.TYPE, this.#onReloadChildren);
+    this.#events?.removeEventListener(RulesSavedEvent.TYPE, this.#onRulesSaved);
+    this.#events = undefined;
+  }
+
+  // What publish, unpublish and save and publish dispatch.
+  #onReload = (event: Event): void => {
+    const reload = event as UmbRequestReloadStructureForEntityEvent;
+
+    if (reload.getEntityType() === UMB_DOCUMENT_ENTITY_TYPE && reload.getUnique() === this.#unique) {
+      void this.#check();
+    }
+  };
+
+  // Bulk publish and unpublish, and publish with descendants, dispatch only this, about the parent or an ancestor.
+  #onReloadChildren = (event: Event): void => {
+    const entityType = (event as UmbRequestReloadChildrenOfEntityEvent).getEntityType();
+
+    if (
+      this.#dependsOnPublished &&
+      (entityType === UMB_DOCUMENT_ENTITY_TYPE || entityType === UMB_DOCUMENT_ROOT_ENTITY_TYPE)
+    ) {
+      void this.#check();
+    }
+  };
+
+  #onRulesSaved = (event: Event): void => {
+    if ((event as RulesSavedEvent).unique === this.#documentType) {
+      void this.#check();
+    }
+  };
 
   async #check(): Promise<void> {
     const request = ++this.#request;
     const unique = this.#unique;
     const rules = this.#rules;
-    this.permitted = true;
 
     if (!unique || !rules) {
+      this.permitted = true;
       return;
     }
 
-    const { data, asObservable } = await this.#items.requestItems([unique]);
+    // The item is cached by Umbraco, which is fine for the document type only.
+    const { data } = await this.#items.requestItems([unique]);
     const documentType = data?.[0]?.documentType.unique;
 
-    if (request !== this.#request || !documentType) {
+    if (request !== this.#request) {
       return;
     }
 
-    const items = asObservable();
+    if (!documentType) {
+      this.permitted = true;
+      return;
+    }
+
+    this.#documentType = documentType;
+
+    // Asked after the item, so every listener of a save, the one that forgets the type included, has run.
     const effective = await rules.forContentType(documentType);
 
-    if (request !== this.#request || !effective) {
+    if (request !== this.#request) {
+      return;
+    }
+
+    if (!effective) {
+      this.permitted = true;
       return;
     }
 
     const protection = readProtection(effective.document);
-    const apply = (found: typeof data) => {
-      const item = found?.find((candidate) => candidate.unique === unique);
+    // Only then is the published state needed, and asked for.
+    this.#dependsOnPublished =
+      this.config.rule === 'trash' && protection.preventUnpublish && !protection.preventDelete;
+    let published = false;
 
-      if (request === this.#request) {
-        this.permitted =
-          !item || isActionPermitted(this.config.rule, { ...protection, published: isPublished(item.variants) });
+    if (this.#dependsOnPublished) {
+      const state = await this.#loadPublished(unique);
+
+      if (request !== this.#request) {
+        return;
       }
-    };
 
-    if (items) {
-      // Follows a publish or unpublish of the page.
-      this.observe(items, apply, 'observeItem');
-    } else {
-      apply(data);
+      if (state === undefined) {
+        this.permitted = true;
+        return;
+      }
+
+      published = state;
     }
+
+    this.permitted = isActionPermitted(this.config.rule, { ...protection, published });
+  }
+
+  /**
+   * Asks the server, `undefined` when that failed. Not through the item repository: Umbraco keeps the item it has when
+   * a page is published or unpublished, as the server sends no event for that.
+   */
+  async #loadPublished(unique: string): Promise<boolean | undefined> {
+    const { data } = await tryExecute(this, DocumentService.getItemDocument({ query: { id: [unique] } }), {
+      disableNotifications: true,
+    });
+    const item = data?.[0];
+
+    return item && isPublished(item.variants);
   }
 }
 
