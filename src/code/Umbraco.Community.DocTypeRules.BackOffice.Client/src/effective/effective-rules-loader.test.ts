@@ -87,4 +87,45 @@ describe('EffectiveRulesLoader', () => {
     expect(request).toHaveBeenCalledTimes(2);
     expect(subject.get('a')).toEqual(rulesOf('a'));
   });
+
+  it('forget_makes_the_next_load_ask_again', async () => {
+    const { request, subject } = loader();
+    await subject.load(['a', 'b']);
+
+    subject.forget('a');
+
+    expect(subject.get('a')).toBeUndefined();
+    expect(subject.get('b')).toEqual(rulesOf('b'));
+    await subject.load(['a', 'b']);
+    expect(request.mock.calls).toEqual([[['a', 'b']], [['a']]]);
+    expect(subject.get('a')).toEqual(rulesOf('a'));
+  });
+
+  it('forget_drops_an_answer_that_is_on_its_way', async () => {
+    const { request, subject } = loader();
+    const answers: Array<(items: EffectiveRules[]) => void> = [];
+    request.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const old = subject.load(['a', 'b']);
+
+    subject.forget('a');
+    const fresh = subject.load(['a']);
+    const newer = { ...rulesOf('a'), document: { of: 'newer' } };
+    answers[1]([newer]);
+    await fresh;
+    answers[0]([rulesOf('a'), rulesOf('b')]);
+    await old;
+
+    expect(subject.get('a')).toEqual(newer);
+    expect(subject.get('b')).toEqual(rulesOf('b'));
+  });
+
+  it('keeps nothing of a forgotten answer that nothing asked for again', async () => {
+    const { subject } = loader();
+    const late = subject.load(['a']);
+
+    subject.forget('a');
+    await late;
+
+    expect(subject.get('a')).toBeUndefined();
+  });
 });

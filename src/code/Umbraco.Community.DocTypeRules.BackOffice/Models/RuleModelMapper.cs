@@ -17,7 +17,12 @@ internal static class RuleModelMapper
     public static DocTypeRuleSet ToRules(RuleSetModel model) => new()
     {
         SchemaVersion = model.SchemaVersion,
-        Document = new DocumentRules { Extra = model.Document.Extra },
+        Document = new DocumentRules
+        {
+            PreventUnpublish = model.Document.PreventUnpublish,
+            PreventDelete = model.Document.PreventDelete,
+            Extra = model.Document.Extra,
+        },
         Properties = model.Properties
             .Where(pair => pair.Value is not null)
             .ToDictionary(pair => pair.Key, pair => new PropertyRules { Extra = pair.Value.Extra }),
@@ -59,7 +64,12 @@ internal static class RuleModelMapper
         Containers = ToModels(rules.Containers),
     };
 
-    private static DocumentRulesModel ToModel(DocumentRules rules) => new() { Extra = rules.Extra };
+    private static DocumentRulesModel ToModel(DocumentRules rules) => new()
+    {
+        PreventUnpublish = rules.PreventUnpublish,
+        PreventDelete = rules.PreventDelete,
+        Extra = rules.Extra,
+    };
 
     private static Dictionary<Guid, PropertyRulesModel> ToModels(IReadOnlyDictionary<Guid, PropertyRules> sections) =>
         sections.ToDictionary(pair => pair.Key, pair => new PropertyRulesModel { Extra = pair.Value.Extra });

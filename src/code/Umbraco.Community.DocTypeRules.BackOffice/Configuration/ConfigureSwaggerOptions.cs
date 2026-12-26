@@ -1,10 +1,14 @@
 // Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.SwaggerGen;
 using Umbraco.Cms.Api.Management.OpenApi;
+using Umbraco.Community.DocTypeRules.BackOffice.Models;
 using Umbraco.Community.DocTypeRules.Core;
 
 namespace Umbraco.Community.DocTypeRules.BackOffice.Configuration;
@@ -28,6 +32,7 @@ internal sealed class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOpti
             });
 
         options.OperationFilter<SecurityRequirementsOperationFilter>();
+        options.DocumentFilter<OptionalRulesDocumentFilter>();
     }
 
     /// <summary>
@@ -37,5 +42,27 @@ internal sealed class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOpti
     {
         /// <inheritdoc />
         protected override string ApiName => DocTypeRulesConstants.ApiName;
+    }
+
+    /// <summary>
+    /// Makes the rules that are left out when they are off optional. Umbraco's Management API adds a schema filter to
+    /// every document that requires all non-nullable properties; a document filter runs after all schema filters.
+    /// </summary>
+    private sealed class OptionalRulesDocumentFilter : IDocumentFilter
+    {
+        /// <inheritdoc />
+        public void Apply(OpenApiDocument swaggerDoc, DocumentFilterContext context)
+        {
+            if (context.SchemaRepository.TryLookupByType(typeof(DocumentRulesModel), out OpenApiSchemaReference? reference)
+                && reference.Reference.Id is { } id
+                && swaggerDoc.Components?.Schemas?[id].Required is { } required)
+            {
+                foreach (PropertyInfo property in typeof(DocumentRulesModel).GetProperties()
+                    .Where(p => p.GetCustomAttribute<JsonIgnoreAttribute>()?.Condition == JsonIgnoreCondition.WhenWritingDefault))
+                {
+                    required.Remove(JsonNamingPolicy.CamelCase.ConvertName(property.Name));
+                }
+            }
+        }
     }
 }

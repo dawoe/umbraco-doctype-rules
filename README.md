@@ -4,9 +4,68 @@
 
 Editor guardrails you configure on the document type itself, for the Umbraco backoffice. NuGet id: `Umbraco.Community.DocTypeRules`.
 
-> **Status: in development. No rule works yet.** The foundation that the rules are built on is done; the rules below are planned. There is no stable release.
+> **Status: in development. One rule works: [Prevent unpublish and Prevent delete](#prevent-unpublish-and-prevent-delete).** The other rules below are planned. There is no stable release.
 >
-> Installing the package today gives you a **Rules** tab on document types and in the settings of their properties, both empty, and the package's own database table and API. Nothing changes for editors. Other packages can already add controls to these tabs, see [Extending Doctype Rules](docs/extending.md).
+> Installing the package gives you a **Rules** tab on document types and in the settings of their properties, and the package's own database table and API. The tab on a document type has the two protection switches; the tab of a property is still empty. Nothing changes for editors until you switch a rule on. Other packages can add controls to these tabs, see [Extending Doctype Rules](docs/extending.md).
+
+## Prevent unpublish and Prevent delete
+
+Some pages must never go offline or disappear: the home page, a settings page, a page that a hard-coded link points to. Mark their document type and the pages are protected.
+
+Open the document type in the Settings section, go to the **Rules** tab, and find the box **Protection**. It has two switches, both off by default:
+
+- **Prevent unpublish**: pages of this type cannot be unpublished.
+- **Prevent delete**: pages of this type cannot be moved to the recycle bin or deleted.
+
+Save the document type. The rule counts for all pages of that type. Element types have no such switches. A rule set on a composition does not apply to the document types that use it: set it on each document type.
+
+### What is refused
+
+The server refuses these, also for calls that do not come from the backoffice but go through Umbraco's content services. A page "below" another page means any page under it, at any depth.
+
+| Action | Refused when |
+|---|---|
+| Unpublish a page, entirely or one language of a multi-language page | The page has Prevent unpublish, or a published page below it has it. |
+| Move a page to the recycle bin | The page has Prevent delete, or it is published and has Prevent unpublish. Or a page below it has Prevent delete, or a published page below it has Prevent unpublish. |
+| Delete a page, from the recycle bin or directly through the API | The page or a page below it has Prevent delete. For a page that is not in the recycle bin also: it or a page below it is published and has Prevent unpublish. |
+| Empty the recycle bin | A page in it has Prevent delete. Nothing is deleted. |
+| Delete a document type | The document type, or one that inherits from it, has either rule and pages of it exist, in the recycle bin too. Or a page of those types has a page below it that has Prevent delete, or is published and has Prevent unpublish. |
+| Unpublish on a scheduled date | As for unpublish. The page stays published. Umbraco clears the date and does not try again. Only the log shows the refusal. |
+
+So a protected page also protects the pages above it. Unpublishing one language of a page above is refused even when the protected page below does not have that language.
+
+Not refused: publishing, saving, moving, copying, sorting, rollback and restoring from the recycle bin. A page of a type that got Prevent delete while it was in the recycle bin can be restored, but not deleted, and it blocks emptying the recycle bin.
+
+**Nobody is exempt, administrators included.** To unpublish or delete a protected page, first switch the rule off on its document type.
+
+### What editors see
+
+The menus of a page (tree, page header, collection card and row) no longer offer:
+
+- **Unpublish**, also under the Save and publish button, when the page has Prevent unpublish.
+- **Trash**, when the page has Prevent delete, or is published and has Prevent unpublish.
+- **Delete** in the recycle bin, when the page has Prevent delete.
+
+These stay visible and the server refuses them:
+
+- The actions on a page above a protected page. The menus look at the page's own document type only.
+- The bulk actions Unpublish and Trash. Protected pages are refused one by one, the others go through. For Unpublish, Umbraco also shows its success message.
+- **Empty recycle bin**.
+- **Unpublish at** in the schedule dialog.
+
+A refusal is a message with the headline "Doctype Rules" that names the reason. For unpublish and for emptying the recycle bin, Umbraco shows its own general error next to it.
+
+A rule you change applies to the menus in the same browser tab at once. Another tab or another user sees it after a refresh. The same is true for a page that someone else publishes: a menu that was already built can still offer, or miss, **Trash**. While the rules are loading, or when they cannot be loaded, the actions are shown. In all these cases the server decides.
+
+Limits:
+
+- Code that suppresses Umbraco's notifications, and direct changes to the database, are not stopped.
+- Moving a protected published page under a page that is not published takes it offline. This is not refused.
+- Deleting a language removes that language's version of a protected page. This is not refused.
+- If the stored rules of a document type cannot be read, its pages are protected by both rules until they are repaired. The log names the document type. To repair them, switch a rule on on its Rules tab and save the document type. Then switch off the rules you do not want and save again.
+- If the rules cannot be read at all, for example because the rules table could not be created, unpublishing and deleting fail for every page. The log says so. Publishing still works. While Umbraco is still starting, nothing is protected in that case.
+- On sites where a document type has one of these rules, the backoffice sends one small request for each page it shows in the tree or in a collection, once per page. For the published state of a page with Prevent unpublish it sends one more. Sites without these rules send no such requests.
+- On Umbraco 17.0.0, the content type service reports success when it refuses to delete a document type. The document type and its pages stay. What the backoffice shows there has not been checked.
 
 ## Planned rules
 
@@ -14,7 +73,6 @@ All rules are set on the document type (or on one of its properties) and saved w
 
 | Rule | What it does |
 |---|---|
-| Prevent unpublish / delete | Pages of the type cannot be unpublished or deleted, in the backoffice and on the server. |
 | Hide preview / links | Hides the preview button and the links box for the type. |
 | Creation restrictions | Allow a type once in the CMS, once under its parent, or once under an ancestor of a chosen type. |
 | Hide and read-only per user group | Hides a property, tab or group, or makes a property read-only, for chosen user groups. Keeps the editing screen tidy; it is not access control. |

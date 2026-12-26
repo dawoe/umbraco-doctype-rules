@@ -1,5 +1,10 @@
-import type { EffectiveRulesResponseModel, RulesResponseModel, UpdateRulesRequestModel } from '../api/index.js';
-import type { EffectiveRules, LoadResult, RuleSet, SaveResult } from './types.js';
+import type {
+  EffectiveRulesResponseModel,
+  ProtectedTypesResponseModel,
+  RulesResponseModel,
+  UpdateRulesRequestModel,
+} from '../api/index.js';
+import type { EffectiveRules, LoadResult, ProtectedTypes, RuleSet, SaveResult } from './types.js';
 
 // Pure mapping of the rules requests. No backoffice runtime imports, so it runs in Vitest; callers pass the real
 // request (the generated client through Umbraco's tryExecute) as `send`.
@@ -15,6 +20,8 @@ export type LoadRulesSend = (unique: string) => Promise<RulesApiResponse<RulesRe
 export type SaveRulesSend = (unique: string, body: UpdateRulesRequestModel) => Promise<RulesApiResponse<RulesResponseModel>>;
 
 export type LoadEffectiveRulesSend = (uniques: string[]) => Promise<RulesApiResponse<EffectiveRulesResponseModel>>;
+
+export type LoadProtectedTypesSend = () => Promise<RulesApiResponse<ProtectedTypesResponseModel>>;
 
 /** The most keys the effective rules endpoint accepts in one request. */
 export const EFFECTIVE_RULES_BATCH_SIZE = 40;
@@ -66,6 +73,15 @@ export async function loadEffectiveRules(send: LoadEffectiveRulesSend, uniques: 
   }
 
   return items;
+}
+
+/** Loads which document types have a protection rule. Returns `undefined` when that fails. It never throws. */
+export async function loadProtectedTypes(send: LoadProtectedTypesSend): Promise<ProtectedTypes | undefined> {
+  const { data, error } = await answerOf(send);
+
+  return error || !data
+    ? undefined
+    : { preventUnpublish: new Set(data.preventUnpublish), preventDelete: new Set(data.preventDelete) };
 }
 
 /** A rejected request (for example a network failure) becomes an answer with an error. */

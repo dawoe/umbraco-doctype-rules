@@ -28,6 +28,17 @@ internal interface IDocTypeRulesStore
     Task<IReadOnlyDictionary<Guid, DocTypeRuleSet>> GetManyAsync(IReadOnlyCollection<Guid> keys, CancellationToken ct);
 
     /// <summary>
+    /// Gets every stored set, read from the database: this is not cached.
+    /// </summary>
+    /// <remarks>
+    /// A stored row that cannot be read is null here, unlike with <see cref="GetAsync"/>, and is not logged: the caller
+    /// decides what that means.
+    /// </remarks>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The rules by document type key; null for rules that cannot be read.</returns>
+    Task<IReadOnlyDictionary<Guid, DocTypeRuleSet?>> GetAllAsync(CancellationToken ct);
+
+    /// <summary>
     /// Stores the rules of a document type, replacing the stored ones. An empty set removes them.
     /// </summary>
     /// <param name="documentTypeKey">The key of the document type.</param>

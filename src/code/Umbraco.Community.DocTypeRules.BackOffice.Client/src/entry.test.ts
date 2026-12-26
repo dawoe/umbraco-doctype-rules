@@ -7,13 +7,31 @@ describe('entry point', () => {
   it('registers every package manifest on init', () => {
     const registerMany = vi.fn();
 
-    onInit({} as never, { registerMany } as never);
+    onInit({} as never, { registerMany, appendCondition: vi.fn() } as never);
 
     expect(registerMany).toHaveBeenCalledWith(manifests);
   });
 
+  it('appends the protection conditions after registering the manifests', () => {
+    const registerMany = vi.fn();
+    const appendCondition = vi.fn();
+
+    onInit({} as never, { registerMany, appendCondition } as never);
+
+    expect(appendCondition).toHaveBeenCalledWith('Umb.EntityAction.Document.Unpublish', {
+      alias: 'DocTypeRules.Condition.DocumentNotProtected',
+      rule: 'unpublish',
+    });
+    // The condition is registered first: an extension with an unknown condition stays hidden.
+    expect(registerMany.mock.invocationCallOrder[0]).toBeLessThan(appendCondition.mock.invocationCallOrder[0]);
+  });
+
   it('gives every manifest an alias that starts with DocTypeRules.', () => {
     expect(manifests.every((m) => m.alias.startsWith('DocTypeRules.'))).toBe(true);
+  });
+
+  it('registers the protection control', () => {
+    expect(manifests).toContainEqual(expect.objectContaining({ alias: 'DocTypeRules.DocumentEditor.Protection' }));
   });
 
   it('registers the English texts', () => {
@@ -34,6 +52,11 @@ describe('entry point', () => {
       'saveNotRecognised',
       'changedElsewhere',
       'reloadFailed',
+      'protectionHeadline',
+      'preventUnpublish',
+      'preventUnpublishDescription',
+      'preventDelete',
+      'preventDeleteDescription',
     ]);
   });
 });

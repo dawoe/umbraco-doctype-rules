@@ -284,6 +284,39 @@ internal sealed class DocTypeRulesStoreTests(RulesDatabase database) : RulesData
         Assert.That(Marker(await failing.GetAsync(key, CancellationToken.None)), Is.EqualTo("one"));
     }
 
+    /// <summary>
+    /// Every stored set is returned, read from the database on every call. A row that cannot be read is null.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task GetAll_returns_every_stored_set()
+    {
+        await using (DocTypeRulesDbContext dbContext = this.CreateContext())
+        {
+            await dbContext.Records.ExecuteDeleteAsync();
+        }
+
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var unreadable = Guid.NewGuid();
+        await this.store.SaveAsync(first, Rules("one"), CancellationToken.None);
+        await this.store.SaveAsync(second, Rules("two"), CancellationToken.None);
+        await this.InsertAsync(unreadable, "not json");
+
+        IReadOnlyDictionary<Guid, DocTypeRuleSet?> all = await this.store.GetAllAsync(CancellationToken.None);
+        int reads = this.factory.Created;
+        await this.store.GetAllAsync(CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(all.Keys, Is.EquivalentTo(new[] { first, second, unreadable }));
+            Assert.That(Marker(all[first]), Is.EqualTo("one"));
+            Assert.That(Marker(all[second]), Is.EqualTo("two"));
+            Assert.That(all[unreadable], Is.Null);
+            Assert.That(this.factory.Created, Is.EqualTo(reads + 1), "The answer is not cached.");
+        });
+    }
+
     private static DocTypeRuleSet Rules(string marker) =>
         new() { Extra = new() { ["marker"] = System.Text.Json.JsonSerializer.SerializeToElement(marker) } };
 
@@ -305,10 +338,10 @@ internal sealed class DocTypeRulesStoreTests(RulesDatabase database) : RulesData
         return new DocTypeRulesDbContext(options.Options);
     }
 
-    private async Task InsertAsync(Guid key)
+    private async Task InsertAsync(Guid key, string rules = "{}")
     {
         await using DocTypeRulesDbContext dbContext = this.CreateContext();
-        dbContext.Records.Add(new DocTypeRulesRecord { DocumentTypeKey = key, SchemaVersion = 1, Rules = "{}", Updated = DateTime.UtcNow });
+        dbContext.Records.Add(new DocTypeRulesRecord { DocumentTypeKey = key, SchemaVersion = 1, Rules = rules, Updated = DateTime.UtcNow });
         await dbContext.SaveChangesAsync();
     }
 

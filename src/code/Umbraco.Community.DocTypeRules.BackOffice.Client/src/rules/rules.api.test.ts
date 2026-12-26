@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EFFECTIVE_RULES_BATCH_SIZE, loadEffectiveRules, loadRules, saveRules } from './rules.api.js';
+import { EFFECTIVE_RULES_BATCH_SIZE, loadEffectiveRules, loadProtectedTypes, loadRules, saveRules } from './rules.api.js';
 import { emptyRuleSet, type RuleSet } from './types.js';
 
 const unique = '0b2a5a10-1111-4222-8333-944455566677';
@@ -102,6 +102,19 @@ describe('saveRules', () => {
     const send = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
 
     expect(await saveRules(send, unique, rules)).toEqual({ kind: 'error', message: 'Failed to fetch' });
+  });
+});
+
+describe('loadProtectedTypes', () => {
+  it('returns the document types per rule', async () => {
+    const send = async () => ({ data: { preventUnpublish: ['a'], preventDelete: ['a', 'b'] } });
+
+    expect(await loadProtectedTypes(send)).toEqual({ preventUnpublish: new Set(['a']), preventDelete: new Set(['a', 'b']) });
+  });
+
+  it('returns undefined on an error, without throwing', async () => {
+    expect(await loadProtectedTypes(async () => ({ error: apiError(500) }))).toBeUndefined();
+    expect(await loadProtectedTypes(vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))).toBeUndefined();
   });
 });
 

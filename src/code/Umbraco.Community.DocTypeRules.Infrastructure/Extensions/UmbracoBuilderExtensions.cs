@@ -4,8 +4,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Umbraco.Cms.Core.DependencyInjection;
 using Umbraco.Cms.Core.Notifications;
+using Umbraco.Community.DocTypeRules.Core.Protection;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
+using Umbraco.Community.DocTypeRules.Infrastructure.Protection;
 using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
 using Umbraco.Extensions;
 
@@ -26,6 +28,7 @@ internal static class UmbracoBuilderExtensions
         AddRulesPersistence(builder);
         AddRulesStore(builder);
         AddRulesService(builder);
+        AddProtection(builder);
         return builder;
     }
 
@@ -38,6 +41,7 @@ internal static class UmbracoBuilderExtensions
         // Database providers are registered with Add (not TryAdd), so several can exist; the selector picks the last
         // registered one for Umbraco's provider name.
         builder.Services.AddSingleton<RulesDatabaseProviderSelector>();
+        builder.Services.AddSingleton<RulesStartupState>();
 
         // The options action runs when the pooled factory is first resolved. With no matching provider the options
         // stay unconfigured.
@@ -78,5 +82,22 @@ internal static class UmbracoBuilderExtensions
         builder.Services.AddSingleton<IDocTypeRulesService, DocTypeRulesService>();
         builder.AddNotificationAsyncHandler<ContentTypeSavedNotification, ContentTypeSavedHandler>();
         builder.AddNotificationAsyncHandler<ContentTypeDeletedNotification, ContentTypeDeletedHandler>();
+    }
+
+    /// <summary>
+    /// Registers what the protection rules need and the handler that enforces them.
+    /// </summary>
+    /// <param name="builder">The Umbraco builder.</param>
+    private static void AddProtection(IUmbracoBuilder builder)
+    {
+        builder.Services.AddSingleton<IProtectedTypesProvider, ProtectedTypesProvider>();
+        builder.Services.AddSingleton<IProtectedContentQuery, ProtectedContentQuery>();
+        builder.Services.AddSingleton<ProtectionDecision>();
+        builder.AddNotificationAsyncHandler<ContentUnpublishingNotification, ProtectionNotificationHandler>();
+        builder.AddNotificationAsyncHandler<ContentPublishingNotification, ProtectionNotificationHandler>();
+        builder.AddNotificationAsyncHandler<ContentMovingToRecycleBinNotification, ProtectionNotificationHandler>();
+        builder.AddNotificationAsyncHandler<ContentDeletingNotification, ProtectionNotificationHandler>();
+        builder.AddNotificationAsyncHandler<ContentEmptyingRecycleBinNotification, ProtectionNotificationHandler>();
+        builder.AddNotificationAsyncHandler<ContentTypeDeletingNotification, ProtectionNotificationHandler>();
     }
 }

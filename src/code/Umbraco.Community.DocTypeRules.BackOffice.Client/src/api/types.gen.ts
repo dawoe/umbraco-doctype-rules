@@ -9,7 +9,9 @@ export type ContainerRulesModel = {
 };
 
 export type DocumentRulesModel = {
-    [key: string]: unknown;
+    preventUnpublish?: boolean;
+    preventDelete?: boolean;
+    [key: string]: unknown | boolean | undefined;
 };
 
 export type EffectiveRulesModel = {
@@ -38,6 +40,11 @@ export type ProblemDetails = {
 
 export type PropertyRulesModel = {
     [key: string]: unknown;
+};
+
+export type ProtectedTypesResponseModel = {
+    preventUnpublish: Array<string>;
+    preventDelete: Array<string>;
 };
 
 export type RuleSetModel = {
@@ -179,3 +186,30 @@ export type GetEffectiveRulesResponses = {
 };
 
 export type GetEffectiveRulesResponse = GetEffectiveRulesResponses[keyof GetEffectiveRulesResponses];
+
+export type GetProtectedTypesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/umbraco/doctyperules/api/v1/protected-types';
+};
+
+export type GetProtectedTypesErrors = {
+    /**
+     * The resource is protected and requires an authentication token
+     */
+    401: unknown;
+    /**
+     * The authenticated user does not have access to this resource
+     */
+    403: unknown;
+};
+
+export type GetProtectedTypesResponses = {
+    /**
+     * OK
+     */
+    200: ProtectedTypesResponseModel;
+};
+
+export type GetProtectedTypesResponse = GetProtectedTypesResponses[keyof GetProtectedTypesResponses];

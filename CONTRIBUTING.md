@@ -57,6 +57,7 @@ The package has its own API under `/umbraco/doctyperules/api/v1`, for signed-in 
 | `GET /document-type/{key}` | Settings section | The rules of a document type, with warnings. |
 | `PUT /document-type/{key}` | Settings section | Replaces them. |
 | `GET /effective?key=...&key=...` | Content section | The rules that apply to content of the given document types, including those of compositions. At most 40 keys per request, because of the URL length a default IIS accepts. |
+| `GET /protected-types` | Content section | The keys of the document types that have Prevent unpublish and of those that have Prevent delete. |
 
 The client calls it through a generated TypeScript client in `src/code/Umbraco.Community.DocTypeRules.BackOffice.Client/src/api`, which is committed and never edited by hand. The generator (`@hey-api/openapi-ts`) stays in the range `@umbraco-cms/backoffice` peer-requires (`^0.85.0` for 17.0): with another version `npm ci` fails. Regenerate it after a change to the API: start the test site, then run (PowerShell, in the client folder)
 
@@ -136,7 +137,7 @@ cp .env.example .env
 npm run test:e2e
 ```
 
-The package has no rule control of its own yet, so the test site brings one for the tests: `test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`, plain JavaScript without a build step. It adds a text input to both Rules tabs, stored as the member `e2eMarker` (which the server does not know), and writes the effective rules of the open document into a hidden element (`data-mark="dtr-e2e-effective"`). It is for testing only and never part of the package; the package check fails when it is. The site reads it at startup, so restart the site after a change to it.
+`tests/protection.spec.ts` covers the protection rules. To test the extension points without depending on a rule, the test site brings its own control: `test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`, plain JavaScript without a build step. It adds a text input to both Rules tabs, stored as the member `e2eMarker` (which the server does not know), and writes the effective rules of the open document into a hidden element (`data-mark="dtr-e2e-effective"`). It is for testing only and never part of the package; the package check fails when it is. The site reads it at startup, so restart the site after a change to it.
 
 The tests create their own document types and documents with unique names and delete them afterwards, so they can run repeatedly against the same site. The clean-up is automatic, and `tests/leftovers.teardown.ts` fails the run when a document type of the tests is left on the site. `tests/helpers.ts` has what they share:
 
@@ -152,8 +153,36 @@ Rules and saving:
 - When the same document type is open twice in one window, a save in one reloads the rules in the other, or keeps its edited rules and warns.
 - If saving the rules fails after the editor left the document type, or in a document type dialog (which closes on save), the edited rules are lost. An error that names the document type says so and stays until it is dismissed.
 - If loading the rules of a document type fails, they cannot be edited until the page is reloaded.
-- A stored record that cannot be read is logged and reads as no rules. Saving rules for that document type replaces it.
+- A stored record that cannot be read is logged and reads as no rules, except for Prevent unpublish and Prevent delete: see below. Saving changed rules for that document type replaces it.
 - After "element type" is switched on for an open document type, its Rules tab stays and shows a text. A type opened as an element type has no such tab.
+
+Prevent unpublish and Prevent delete, what editors see:
+
+- The menus are decided by the page's own document type. The actions on a page above a protected page, the bulk actions, Empty recycle bin and Unpublish at stay visible; the server refuses. Bulk Unpublish shows Umbraco's success message also when pages were refused.
+- A rule changed by another user or in another browser tab is not seen by the menus until a refresh: they keep which document types are protected, and only a save in the same tab makes them ask again. A menu that is already built is also not updated when another user or tab publishes or unpublishes the page. Until then a menu can offer an action that the server refuses, or miss one that is allowed. Bulk publish has not been tried in the browser.
+- The actions are shown while the rules load and when loading fails.
+- Umbraco creates the actions of a page, with their conditions, for every tree item and collection row or card in view, not when a menu opens. So the condition runs per visible page:
+  - One request tells which document types are protected. When none has the rule, nothing else is asked.
+  - Otherwise each visible page whose item Umbraco has not cached costs one item request, whatever its own type. These requests are not batched. With 40 children in view that is 40 requests.
+  - For Trash on a page whose type has Prevent unpublish but not Prevent delete, the published state is asked from the server too: one more request per visible page, again when the children of a page or of the content root are reloaded.
+
+Prevent unpublish and Prevent delete, server:
+
+- Code that suppresses notifications, and direct database changes, are not stopped.
+- A refused scheduled unpublish is not retried. Umbraco clears the date and only the log shows the refusal.
+- A document type whose stored rules cannot be read counts as having both rules (logged as an error). Its Rules tab shows both rules off, and the refusal says to switch the rule off. To repair it, switch a rule on, save, switch off what is not wanted and save again. Saving without a change does not repair it. Any other rules in the record are lost.
+- When the rules table cannot be read on a running site, unpublishing and deleting fail for every page; a publish still works. Until Umbraco has finished starting, its migrations included, nothing is protected in that case.
+- Moving a protected published page under an unpublished page, and deleting a language of a protected page, are not refused.
+- Emptying a large recycle bin costs one count query per top-level page in the bin when a document type has Prevent delete.
+- Deleting a document type with pages loads all those pages, with their properties, and can run two count queries for each. This only happens while some document type has a rule.
+- Two document types deleted at the same moment can deadlock on SQL Server. One deletion fails with an error; no page loses its protection.
+- Umbraco 17.0.0 reports success for a refused document type deletion. The type and its pages stay; what the backoffice shows there has not been checked.
+
+Tests of the protection rules:
+
+- CI runs the query and handler tests on SQLite only. The query tests were run once by hand on SQL Server; the handler tests have not been.
+- There is no E2E test for bulk Unpublish, Empty recycle bin, the schedule dialog or multi-language pages.
+- One E2E run had a transient 404 (`ContentTypeNotFound`) on creating a page right after its document type was created. It did not happen again in four full runs. The cause is unknown and there is no retry.
 
 Content editor:
 
@@ -167,6 +196,7 @@ API and extensions:
 Umbraco versions:
 
 - The client tells its own save from another workspace's by an internal Umbraco field, `_workspaceEventUnique`. It must be checked again for each Umbraco version: if it is renamed, rules are no longer saved after an update. The browser console then has one error that names the field, and an editor who saves a document type with changed rules is told that the rules were not saved. The changes stay in the open document type. The E2E tests that use `saveWithRules` fail then.
+- The query that reads the pages of a document type (`ProtectedContentQuery`) uses the `IDocumentRepository.GetPage` overload with six arguments, the only one in Umbraco 17.0.0. It is obsolete in 17.4.2 and removed in 19, so it must change on the Umbraco 19 branch.
 
 ## Branching
 
