@@ -199,13 +199,14 @@ test('switching the rule off brings the actions back without a reload', async ({
   await page.evaluate((url) => window.history.pushState(null, '', url), `/umbraco/section/settings/workspace/document-type/edit/${type.id}`);
   await rulesTab(page).click();
   await protectionSwitch(page, 'unpublish').click();
-  await protectionSwitch(page, 'delete').click();
   await saveWithRules(page, type.id);
   await page.getByRole('tab', { name: 'Content', exact: true }).first().click();
 
   const after = await openTreeMenu(page, document.name);
+  await expect(entityAction(after, 'Publish')).toBeVisible();
+  // A new menu offers every action until the rules are loaded. Trash, hidden by the rule that stays on, shows they are.
+  await expect(entityAction(after, 'RecycleBin.Trash')).toHaveCount(0);
   await expect(entityAction(after, 'Unpublish')).toBeVisible();
-  await expect(entityAction(after, 'RecycleBin.Trash')).toBeVisible();
   expect(await page.evaluate(() => 'dtrSamePage' in window)).toBe(true);
 });
 
