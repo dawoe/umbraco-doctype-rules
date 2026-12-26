@@ -26,7 +26,7 @@ document (for example a `schemaVersion` only) and tests the round trip with it. 
 
 ## Storage
 
-Table `docTypeRules` (final name is the builder's): `documentTypeKey` (unique), `schemaVersion`, `rules` (JSON text),
+Table `docTypeRules` (final name is the builder's): `documentTypeKey` (primary key, so a row has the same identity in every environment), `schemaVersion`, `rules` (JSON text),
 `updated`. EF Core `DbContext` in Infrastructure, migrations per provider, applied at startup through Umbraco's
 migration pipeline as the reference does. The JSON document has a document-level section and a section per property
 type key, plus a section per tab/group key if spec 6 needs it. Unknown sections are preserved on read and write so an

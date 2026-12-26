@@ -45,6 +45,20 @@ internal sealed class MigrationTests(RulesDatabase database) : RulesDatabaseFixt
     }
 
     /// <summary>
+    /// The key of the document type is the primary key, so a row has the same identity in every environment.
+    /// </summary>
+    [Test]
+    public void The_document_type_key_is_the_primary_key()
+    {
+        using DocTypeRulesDbContext dbContext = this.CreateContext();
+
+        var key = dbContext.Model.FindEntityType(typeof(DocTypeRulesRecord))!.FindPrimaryKey()!;
+
+        Assert.That(key.Properties.Select(p => p.Name), Is.EqualTo(new[] { nameof(DocTypeRulesRecord.DocumentTypeKey) }));
+        Assert.That(dbContext.Model.FindEntityType(typeof(DocTypeRulesRecord))!.GetProperties().Select(p => p.Name), Has.No.Member("Id"));
+    }
+
+    /// <summary>
     /// A large rules value round trips.
     /// </summary>
     /// <returns>A task.</returns>

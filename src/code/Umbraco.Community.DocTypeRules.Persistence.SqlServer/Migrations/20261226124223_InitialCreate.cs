@@ -17,8 +17,6 @@ namespace Umbraco.Community.DocTypeRules.Persistence.SqlServer.Migrations
                 name: "docTypeRules",
                 columns: table => new
                 {
-                    Id = table.Column<int>(type: "int", nullable: false)
-                        .Annotation("SqlServer:Identity", "1, 1"),
                     DocumentTypeKey = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     SchemaVersion = table.Column<int>(type: "int", nullable: false),
                     Rules = table.Column<string>(type: "nvarchar(max)", nullable: false),
@@ -26,14 +24,8 @@ namespace Umbraco.Community.DocTypeRules.Persistence.SqlServer.Migrations
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey("PK_docTypeRules", x => x.Id);
+                    table.PrimaryKey("PK_docTypeRules", x => x.DocumentTypeKey);
                 });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_docTypeRules_DocumentTypeKey",
-                table: "docTypeRules",
-                column: "DocumentTypeKey",
-                unique: true);
         }
 
         /// <inheritdoc />

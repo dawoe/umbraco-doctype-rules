@@ -17,8 +17,6 @@ namespace Umbraco.Community.DocTypeRules.Persistence.Sqlite.Migrations
                 name: "docTypeRules",
                 columns: table => new
                 {
-                    Id = table.Column<int>(type: "INTEGER", nullable: false)
-                        .Annotation("Sqlite:Autoincrement", true),
                     DocumentTypeKey = table.Column<Guid>(type: "TEXT", nullable: false),
                     SchemaVersion = table.Column<int>(type: "INTEGER", nullable: false),
                     Rules = table.Column<string>(type: "TEXT", nullable: false),
@@ -26,14 +24,8 @@ namespace Umbraco.Community.DocTypeRules.Persistence.Sqlite.Migrations
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey("PK_docTypeRules", x => x.Id);
+                    table.PrimaryKey("PK_docTypeRules", x => x.DocumentTypeKey);
                 });
-
-            migrationBuilder.CreateIndex(
-                name: "IX_docTypeRules_DocumentTypeKey",
-                table: "docTypeRules",
-                column: "DocumentTypeKey",
-                unique: true);
         }
 
         /// <inheritdoc />

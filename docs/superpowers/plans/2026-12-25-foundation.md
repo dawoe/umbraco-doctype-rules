@@ -59,7 +59,7 @@ Copy and adapt from the reference: `ref:src/code/PNFT.Infrastructure/Tracking/Pa
   - `public sealed class DocTypeRulesRecord { int Id; Guid DocumentTypeKey; int SchemaVersion; string Rules; DateTime Updated; }` (`Updated` is UTC).
   - `PersistenceConstants.TableName = "docTypeRules"`, `MigrationsHistoryTable = "__docTypeRulesMigrations"`.
   - `public interface IRulesDatabaseProvider { string ProviderName { get; } void ConfigureDbContext(DbContextOptionsBuilder options, string connectionString); }`
-  - `public class DocTypeRulesDbContext : DbContext` with `DbSet<DocTypeRulesRecord> Records`; unique index on `DocumentTypeKey`; `Rules` required with no maximum length.
+  - `public class DocTypeRulesDbContext : DbContext` with `DbSet<DocTypeRulesRecord> Records`; primary key `DocumentTypeKey`; `Rules` required with no maximum length.
   - `IDbContextFactory<DocTypeRulesDbContext>` in the container (through `AddUmbracoDbContext`, the non-obsolete overload that Umbraco 17.0.0 has).
   - Test base `RulesDatabaseFixture(RulesDatabase database)` with `CreateContext()`, `CreateEmptyDatabaseAsync()`, `GetTableNamesAsync(...)`, run once per database through `[TestFixtureSource]`.
   - Environment variables `DTR_SQLSERVER_CONNECTION` and `DTR_REQUIRE_SQLSERVER`.

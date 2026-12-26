@@ -26,12 +26,6 @@ namespace Umbraco.Community.DocTypeRules.Persistence.SqlServer.Migrations
 
             modelBuilder.Entity("Umbraco.Community.DocTypeRules.Core.Persistence.DocTypeRulesRecord", b =>
                 {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
                     b.Property<Guid>("DocumentTypeKey")
                         .HasColumnType("uniqueidentifier");
 
@@ -45,10 +39,7 @@ namespace Umbraco.Community.DocTypeRules.Persistence.SqlServer.Migrations
                     b.Property<DateTime>("Updated")
                         .HasColumnType("datetime2");
 
-                    b.HasKey("Id");
-
-                    b.HasIndex("DocumentTypeKey")
-                        .IsUnique();
+                    b.HasKey("DocumentTypeKey");
 
                     b.ToTable("docTypeRules", (string)null);
                 });

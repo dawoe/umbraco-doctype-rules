@@ -21,10 +21,6 @@ namespace Umbraco.Community.DocTypeRules.Persistence.Sqlite.Migrations
 
             modelBuilder.Entity("Umbraco.Community.DocTypeRules.Core.Persistence.DocTypeRulesRecord", b =>
                 {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER");
-
                     b.Property<Guid>("DocumentTypeKey")
                         .HasColumnType("TEXT");
 
@@ -38,10 +34,7 @@ namespace Umbraco.Community.DocTypeRules.Persistence.Sqlite.Migrations
                     b.Property<DateTime>("Updated")
                         .HasColumnType("TEXT");
 
-                    b.HasKey("Id");
-
-                    b.HasIndex("DocumentTypeKey")
-                        .IsUnique();
+                    b.HasKey("DocumentTypeKey");
 
                     b.ToTable("docTypeRules", (string)null);
                 });

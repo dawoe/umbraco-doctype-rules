@@ -8,12 +8,8 @@ namespace Umbraco.Community.DocTypeRules.Core.Persistence;
 public sealed class DocTypeRulesRecord
 {
     /// <summary>
-    /// Gets or sets the database id.
-    /// </summary>
-    public int Id { get; set; }
-
-    /// <summary>
-    /// Gets or sets the key of the document type. There is at most one record per document type.
+    /// Gets or sets the key of the document type. It is the primary key: there is at most one record per document type,
+    /// and a record has the same identity in every environment.
     /// </summary>
     public Guid DocumentTypeKey { get; set; }
 
