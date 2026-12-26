@@ -38,7 +38,7 @@ internal sealed class ProtectedTypesProvider(
             return kept.Types;
         }
 
-        IReadOnlyDictionary<Guid, DocTypeRuleSet> all;
+        IReadOnlyDictionary<Guid, DocTypeRuleSet?> all;
         try
         {
             all = await store.GetAllAsync(ct);
@@ -55,9 +55,17 @@ internal sealed class ProtectedTypesProvider(
             throw;
         }
 
+        foreach (Guid key in all.Where(pair => pair.Value is null).Select(pair => pair.Key))
+        {
+            logger.LogError(
+                "Doctype Rules: the stored rules of document type {DocumentTypeKey} cannot be read, so its pages cannot be unpublished or deleted. To repair this, switch a rule on on the Rules tab of the document type and save it. Then switch off the rules you do not want and save again.",
+                key);
+        }
+
+        // What a rule set that cannot be read protects is not known, so it counts as both rules.
         var types = new ProtectedTypes(
-            all.Where(pair => pair.Value.Document.PreventUnpublish).Select(pair => pair.Key).ToFrozenSet(),
-            all.Where(pair => pair.Value.Document.PreventDelete).Select(pair => pair.Key).ToFrozenSet());
+            all.Where(pair => pair.Value?.Document.PreventUnpublish ?? true).Select(pair => pair.Key).ToFrozenSet(),
+            all.Where(pair => pair.Value?.Document.PreventDelete ?? true).Select(pair => pair.Key).ToFrozenSet());
         this.snapshot = new Snapshot(generation, types);
         return types;
     }

@@ -19,7 +19,7 @@ internal sealed class ProtectedTypesProviderTests
 {
     private DocTypeRulesCache cache = null!;
     private Mock<IDocTypeRulesStore> store = null!;
-    private Dictionary<Guid, DocTypeRuleSet> stored = null!;
+    private Dictionary<Guid, DocTypeRuleSet?> stored = null!;
     private Mock<IRuntimeState> runtimeState = null!;
     private Mock<ILogger<ProtectedTypesProvider>> logger = null!;
     private ProtectedTypesProvider provider = null!;
@@ -36,7 +36,7 @@ internal sealed class ProtectedTypesProviderTests
         this.store = new Mock<IDocTypeRulesStore>(MockBehavior.Strict);
         this.store
             .Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => new Dictionary<Guid, DocTypeRuleSet>(this.stored));
+            .ReturnsAsync(() => new Dictionary<Guid, DocTypeRuleSet?>(this.stored));
         this.runtimeState = new Mock<IRuntimeState>();
         this.SetRuntime(RuntimeLevel.Run, RuntimeLevelReason.Run);
         this.logger = new Mock<ILogger<ProtectedTypesProvider>>();
@@ -66,6 +66,32 @@ internal sealed class ProtectedTypesProviderTests
             Assert.That(types.PreventDelete, Is.EquivalentTo(new[] { delete, both }));
             Assert.That(types.IsEmpty, Is.False);
         });
+    }
+
+    /// <summary>
+    /// What a document type whose stored rules cannot be read protects is not known, so it gets both rules. The log
+    /// names the type.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_type_whose_rules_cannot_be_read_is_protected_by_both_rules()
+    {
+        var readable = Guid.NewGuid();
+        var free = Guid.NewGuid();
+        var unreadable = Guid.NewGuid();
+        this.stored[readable] = Rules(preventDelete: true);
+        this.stored[free] = Rules();
+        this.stored[unreadable] = null;
+
+        ProtectedTypes types = await this.provider.GetAsync(CancellationToken.None);
+        await this.provider.GetAsync(CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(types.PreventUnpublish, Is.EquivalentTo(new[] { unreadable }));
+            Assert.That(types.PreventDelete, Is.EquivalentTo(new[] { readable, unreadable }));
+        });
+        this.VerifyLogged(LogLevel.Error, Times.Once(), unreadable.ToString());
     }
 
     /// <summary>
@@ -111,7 +137,7 @@ internal sealed class ProtectedTypesProviderTests
         this.store
             .Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>()))
             .Callback(() => this.cache.Clear(key))
-            .ReturnsAsync(() => new Dictionary<Guid, DocTypeRuleSet>());
+            .ReturnsAsync(() => new Dictionary<Guid, DocTypeRuleSet?>());
 
         await this.provider.GetAsync(CancellationToken.None);
         await this.provider.GetAsync(CancellationToken.None);
@@ -212,14 +238,14 @@ internal sealed class ProtectedTypesProviderTests
         this.store
             .SetupSequence(s => s.GetAllAsync(It.IsAny<CancellationToken>()))
             .ThrowsAsync(exception)
-            .ReturnsAsync(new Dictionary<Guid, DocTypeRuleSet>(this.stored));
+            .ReturnsAsync(new Dictionary<Guid, DocTypeRuleSet?>(this.stored));
 
-    private void VerifyLogged(LogLevel level, Times times) =>
+    private void VerifyLogged(LogLevel level, Times times, string text = "") =>
         this.logger.Verify(
             l => l.Log(
                 level,
                 It.IsAny<EventId>(),
-                It.IsAny<It.IsAnyType>(),
+                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains(text)),
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             times);

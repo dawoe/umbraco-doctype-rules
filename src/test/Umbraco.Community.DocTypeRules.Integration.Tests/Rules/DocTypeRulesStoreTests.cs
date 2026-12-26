@@ -285,7 +285,7 @@ internal sealed class DocTypeRulesStoreTests(RulesDatabase database) : RulesData
     }
 
     /// <summary>
-    /// Every stored set is returned, read from the database on every call. A row that cannot be read is an empty set.
+    /// Every stored set is returned, read from the database on every call. A row that cannot be read is null.
     /// </summary>
     /// <returns>A task.</returns>
     [Test]
@@ -303,7 +303,7 @@ internal sealed class DocTypeRulesStoreTests(RulesDatabase database) : RulesData
         await this.store.SaveAsync(second, Rules("two"), CancellationToken.None);
         await this.InsertAsync(unreadable, "not json");
 
-        IReadOnlyDictionary<Guid, DocTypeRuleSet> all = await this.store.GetAllAsync(CancellationToken.None);
+        IReadOnlyDictionary<Guid, DocTypeRuleSet?> all = await this.store.GetAllAsync(CancellationToken.None);
         int reads = this.factory.Created;
         await this.store.GetAllAsync(CancellationToken.None);
 
@@ -312,7 +312,7 @@ internal sealed class DocTypeRulesStoreTests(RulesDatabase database) : RulesData
             Assert.That(all.Keys, Is.EquivalentTo(new[] { first, second, unreadable }));
             Assert.That(Marker(all[first]), Is.EqualTo("one"));
             Assert.That(Marker(all[second]), Is.EqualTo("two"));
-            Assert.That(all[unreadable].IsEmpty, Is.True);
+            Assert.That(all[unreadable], Is.Null);
             Assert.That(this.factory.Created, Is.EqualTo(reads + 1), "The answer is not cached.");
         });
     }

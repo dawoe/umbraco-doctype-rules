@@ -127,6 +127,22 @@ internal sealed class RuleSetSerializerTests
     }
 
     /// <summary>
+    /// A caller can tell a value that cannot be read from an empty set.
+    /// </summary>
+    [Test]
+    public void TryDeserialize_tells_a_malformed_value_from_an_empty_set()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(this.serializer.TryDeserialize("{not json", out DocTypeRuleSet? malformed, out _), Is.False);
+            Assert.That(malformed, Is.Null);
+            Assert.That(this.serializer.TryDeserialize("null", out _, out _), Is.False);
+            Assert.That(this.serializer.TryDeserialize(EmptyJson, out DocTypeRuleSet? empty, out _), Is.True);
+            Assert.That(empty!.IsEmpty, Is.True);
+        });
+    }
+
+    /// <summary>
     /// The prevent rules survive a round trip as typed members.
     /// </summary>
     [Test]

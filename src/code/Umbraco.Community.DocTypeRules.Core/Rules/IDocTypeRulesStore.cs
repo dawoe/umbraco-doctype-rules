@@ -31,11 +31,12 @@ internal interface IDocTypeRulesStore
     /// Gets every stored set, read from the database: this is not cached.
     /// </summary>
     /// <remarks>
-    /// A stored row that cannot be read is logged and reads as an empty set, as with <see cref="GetAsync"/>.
+    /// A stored row that cannot be read is null here, unlike with <see cref="GetAsync"/>, and is not logged: the caller
+    /// decides what that means.
     /// </remarks>
     /// <param name="ct">The cancellation token.</param>
-    /// <returns>The rules by document type key.</returns>
-    Task<IReadOnlyDictionary<Guid, DocTypeRuleSet>> GetAllAsync(CancellationToken ct);
+    /// <returns>The rules by document type key; null for rules that cannot be read.</returns>
+    Task<IReadOnlyDictionary<Guid, DocTypeRuleSet?>> GetAllAsync(CancellationToken ct);
 
     /// <summary>
     /// Stores the rules of a document type, replacing the stored ones. An empty set removes them.

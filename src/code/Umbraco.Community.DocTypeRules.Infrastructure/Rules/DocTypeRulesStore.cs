@@ -99,11 +99,11 @@ internal sealed class DocTypeRulesStore(
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<Guid, DocTypeRuleSet>> GetAllAsync(CancellationToken ct)
+    public async Task<IReadOnlyDictionary<Guid, DocTypeRuleSet?>> GetAllAsync(CancellationToken ct)
     {
         await using DocTypeRulesDbContext dbContext = await this.CreateContextAsync(ct);
         List<DocTypeRulesRecord> records = await dbContext.Records.AsNoTracking().ToListAsync(ct);
-        return records.ToDictionary(r => r.DocumentTypeKey, r => serializer.Deserialize(r.Rules, r.DocumentTypeKey));
+        return records.ToDictionary(r => r.DocumentTypeKey, r => serializer.TryDeserialize(r.Rules, out DocTypeRuleSet? rules, out _) ? rules : null);
     }
 
     /// <inheritdoc />
