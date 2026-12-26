@@ -26,7 +26,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Versions come from git: version.json in the repository root sets major.minor, the patch is the git height. -->
+    <!-- version.json in the repository root holds the version that is released next; the prerelease number is the git
+         height. Directory.Build.targets drops the prerelease label for a release. -->
     <PackageReference Include="Nerdbank.GitVersioning">
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>

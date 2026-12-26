@@ -101,4 +101,4 @@ Typed rule members with their validation, controls and enforcement; rule warning
 
 ## Branching and releases
 
-Trunk-based: short-lived `feature/<issue>-<slug>` and `fix/<issue>-<slug>` branches into `main`; `release/v<major>` branches for older Umbraco versions. Versions come from Nerdbank.GitVersioning (`version.json`, major = Umbraco major, patch = git height). Only `release.yml` builds a stable version (`-p:PublicRelease=true`); every other build is a prerelease. Details in `CONTRIBUTING.md`.
+Trunk-based: short-lived `feature/<issue>-<slug>` and `fix/<issue>-<slug>` branches into `main`; `release/v<major>` branches for older Umbraco versions. Versions come from Nerdbank.GitVersioning (`version.json`, the version released next with a prerelease label, `17.0.0-beta.{height}`; major = Umbraco major; after a release `release.yml` opens the pull request that raises the patch). Only `release.yml` builds a stable version (`-p:PublicRelease=true`); every other build is a prerelease. Details in `CONTRIBUTING.md`.

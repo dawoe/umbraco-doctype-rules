@@ -6,7 +6,7 @@ on:
   workflow_call:
     inputs:
       public-release:
-        description: Pack a stable version (17.0.<height>) instead of a prerelease (17.0.<height>-g<commit>).
+        description: Pack the stable version (17.0.0) instead of a prerelease (17.0.0-beta.<height>.g<commit>).
         type: boolean
         default: false
 
@@ -41,7 +41,7 @@ jobs:
           --health-retries 12
 
     steps:
-      # Full history: the version is the git height since version.json last changed.
+      # Full history: the prerelease number is the git height since version.json last changed.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

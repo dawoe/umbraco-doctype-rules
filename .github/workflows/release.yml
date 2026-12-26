@@ -1,5 +1,6 @@
-# Started by hand on main or a release branch: publishes the stable package (17.0.<height>) to NuGet, tags the
-# commit v<version> and creates the GitHub release with generated notes. Safe to run again after a failure.
+# Started by hand on main or a release branch: publishes the version in version.json as a stable package (17.0.0, without
+# the prerelease label) to NuGet, tags the commit v<version>, creates the GitHub release with generated notes and opens
+# the pull request that raises version.json to the next patch. Safe to run again after a failure.
 name: Release
 
 on:
@@ -37,7 +38,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [ validate ]
     permissions:
-      contents: write  # create the tag and the GitHub release
+      contents: write  # create the tag, the GitHub release and the branch that raises the version
+      pull-requests: write  # open the pull request that raises the version
       id-token: write  # enable GitHub OIDC token issuance for this job
     steps:
       - uses: actions/download-artifact@v4
@@ -55,6 +57,20 @@ jobs:
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "'$version' is not a stable version; a release never publishes a prerelease." }
           "version=$version" >> $env:GITHUB_OUTPUT
           "tag=v$version" >> $env:GITHUB_OUTPUT
+
+      # The version only changes when version.json does. Without this, a second release of the same version would skip
+      # the package, the tag and the release, and look like it succeeded.
+      - name: Check that this version is not released from another commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if sha=$(gh api "repos/${{ github.repository }}/git/ref/tags/$TAG" --jq .object.sha 2> /dev/null); then
+            if [ "$sha" != "${{ github.sha }}" ]; then
+              echo "$TAG is already released from $sha. Merge the pull request that raises version.json, or raise it yourself, then release again."
+              exit 1
+            fi
+          fi
 
       # No checkout in this job, so there is no global.json to read; any .NET 10 SDK can push the package.
       - name: Setup .NET Core
@@ -100,3 +116,36 @@ jobs:
             gh release create "$TAG" --repo "${{ github.repository }}" --title "$TAG" --generate-notes --verify-tag \
               "${{ env.NuGetDirectory }}"/*.nupkg "${{ env.NuGetDirectory }}"/*.snupkg
           fi
+
+      # The next builds are prereleases of the next patch. Needs the repository setting "Allow GitHub Actions to create
+      # and approve pull requests"; without it this step fails after everything else is released, and version.json is
+      # raised by hand.
+      - name: Open the pull request that raises the version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: pwsh
+        run: |
+          $repo = '${{ github.repository }}'
+          $base = '${{ github.ref_name }}'
+          $parts = $env:VERSION.Split('.')
+          $next = "$($parts[0]).$($parts[1]).$([int]$parts[2] + 1)"
+          $branch = "chore/version-$next"
+
+          gh api "repos/$repo/git/ref/heads/$branch" *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host "Branch $branch already exists."; exit 0 }
+
+          $file = gh api "repos/$repo/contents/version.json?ref=${{ github.sha }}" | ConvertFrom-Json
+          $content = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($file.content))
+          $pattern = '"version"\s*:\s*"' + [regex]::Escape($env:VERSION) + '-'
+          if ($content -notmatch $pattern) { throw "version.json does not hold $($env:VERSION) with a prerelease label; raise it by hand." }
+          $raised = $content -replace $pattern, ('"version": "' + $next + '-')
+
+          gh api "repos/$repo/git/refs" -f "ref=refs/heads/$branch" -f "sha=${{ github.sha }}" > $null
+          if ($LASTEXITCODE -ne 0) { throw "Could not create the branch $branch." }
+          gh api --method PUT "repos/$repo/contents/version.json" -f "message=chore: raise the version to $next" `
+            -f "content=$([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($raised)))" -f "sha=$($file.sha)" -f "branch=$branch" > $null
+          if ($LASTEXITCODE -ne 0) { throw "Could not change version.json on $branch." }
+          gh pr create --repo $repo --base $base --head $branch --title "chore: raise the version to $next" `
+            --body "Version $($env:VERSION) is released. After this is merged, builds are prereleases of $next."
+          if ($LASTEXITCODE -ne 0) { throw "Could not open the pull request; open it from the branch $branch." }
