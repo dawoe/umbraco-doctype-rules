@@ -7,4 +7,10 @@ describe('display manifests', () => {
       expect.objectContaining({ type: 'docTypeRulesDocumentEditor', alias: 'DocTypeRules.DocumentEditor.Display' }),
     );
   });
+
+  it('registers the condition that hides the preview button and the links box', () => {
+    expect(manifests).toContainEqual(
+      expect.objectContaining({ type: 'condition', alias: 'DocTypeRules.Condition.NotHiddenByRules' }),
+    );
+  });
 });
