@@ -77,7 +77,7 @@ Versions come from git through [Nerdbank.GitVersioning](https://github.com/dotne
 | Workflow | Runs on | Result |
 |---|---|---|
 | `pr-validation.yml` | Pull requests into `main` or `release/v*` | Build, tests, package check and E2E tests. Publishes nothing. |
-| `ci.yml` | Pushes to `main` or `release/v*` | The same checks, then a prerelease package (`17.0.<n>-g<commit>`) on NuGet. |
+| `ci.yml` | Pushes to `main` or `release/v*` | The same checks, then a prerelease package (`17.0.<n>-g<commit>`) on the MyGet feed `dawoe-umbraco`. Needs the repository secret `MYGET_API_KEY`. |
 | `release.yml` | Started by hand on `main` or `release/v*` | The same checks, then the stable package (`17.0.<n>`) on NuGet, the git tag `v17.0.<n>` and a GitHub release with generated notes. |
 
 To release: open the Actions tab, choose **Release**, pick the branch and run it. When a run fails halfway, use **Re-run failed jobs** on that same run: steps that already succeeded are skipped. Do not start a new run after more commits were merged, because that builds a new version and the half-released one never gets its tag and release.
