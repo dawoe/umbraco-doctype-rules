@@ -4,8 +4,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Umbraco.Cms.Core.DependencyInjection;
 using Umbraco.Cms.Core.Notifications;
+using Umbraco.Community.DocTypeRules.Core.Protection;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
+using Umbraco.Community.DocTypeRules.Infrastructure.Protection;
 using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
 using Umbraco.Extensions;
 
@@ -26,6 +28,7 @@ internal static class UmbracoBuilderExtensions
         AddRulesPersistence(builder);
         AddRulesStore(builder);
         AddRulesService(builder);
+        AddProtection(builder);
         return builder;
     }
 
@@ -79,4 +82,11 @@ internal static class UmbracoBuilderExtensions
         builder.AddNotificationAsyncHandler<ContentTypeSavedNotification, ContentTypeSavedHandler>();
         builder.AddNotificationAsyncHandler<ContentTypeDeletedNotification, ContentTypeDeletedHandler>();
     }
+
+    /// <summary>
+    /// Registers what the protection rules need.
+    /// </summary>
+    /// <param name="builder">The Umbraco builder.</param>
+    private static void AddProtection(IUmbracoBuilder builder) =>
+        builder.Services.AddSingleton<IProtectedTypesProvider, ProtectedTypesProvider>();
 }
