@@ -10,4 +10,19 @@
     <ProjectReference Include="../Umbraco.Community.DocTypeRules.Infrastructure/Umbraco.Community.DocTypeRules.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Only for dotnet ef (migrations add, has-pending-model-changes); never flows to consumers. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The unit tests check the internal composer. -->
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Umbraco.Community.DocTypeRules.Infrastructure.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
 </Project>

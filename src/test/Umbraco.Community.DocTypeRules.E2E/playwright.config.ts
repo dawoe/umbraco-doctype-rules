@@ -33,6 +33,13 @@ export default defineConfig({
     {
       name: 'setup',
       testMatch: '**/*.setup.ts',
+      teardown: 'teardown',
+    },
+    {
+      // Runs after all tests, also when some failed.
+      name: 'teardown',
+      testMatch: '**/*.teardown.ts',
+      use: { storageState: STORAGE_STATE },
     },
     {
       name: 'e2e',

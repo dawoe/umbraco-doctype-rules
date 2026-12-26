@@ -1954,19 +1954,6 @@
           "ncrontab": "3.4.0"
         }
       },
-      "Umbraco.Cms.Persistence.EFCore": {
-        "type": "Transitive",
-        "resolved": "17.0.0",
-        "contentHash": "gKX6j7y7MV8S1PDguO7mEDeUIEXKSchLJCjVyWwEashKsHpEEbQjlk+u2Y3ddt0esqyPvZ7tiqDI0NR6nEY2Bw==",
-        "dependencies": {
-          "Microsoft.EntityFrameworkCore.SqlServer": "10.0.0",
-          "Microsoft.EntityFrameworkCore.Sqlite": "10.0.0",
-          "Microsoft.Extensions.Caching.Memory": "10.0.0",
-          "OpenIddict.EntityFrameworkCore": "7.1.0",
-          "Umbraco.Cms.Core": "[17.0.0, 18.0.0)",
-          "Umbraco.Cms.Infrastructure": "[17.0.0, 18.0.0)"
-        }
-      },
       "Umbraco.Cms.Persistence.EFCore.Sqlite": {
         "type": "Transitive",
         "resolved": "17.0.0",
@@ -2065,6 +2052,7 @@
         "dependencies": {
           "Umbraco.Cms.Api.Management": "[17.0.0, 18.0.0)",
           "Umbraco.Cms.Core": "[17.0.0, 18.0.0)",
+          "Umbraco.Cms.Persistence.EFCore": "[17.0.0, 18.0.0)",
           "Umbraco.Cms.Web.Website": "[17.0.0, 18.0.0)"
         }
       },
@@ -2081,6 +2069,7 @@
         "type": "Project",
         "dependencies": {
           "Umbraco.Cms.Core": "[17.0.0, 18.0.0)",
+          "Umbraco.Cms.Persistence.EFCore": "[17.0.0, 18.0.0)",
           "Umbraco.Cms.Web.Website": "[17.0.0, 18.0.0)"
         }
       },
@@ -2120,6 +2109,20 @@
           "Umbraco.Cms.Api.Common": "[17.0.0, 18.0.0)",
           "Umbraco.Cms.Infrastructure": "[17.0.0, 18.0.0)",
           "Umbraco.Cms.PublishedCache.HybridCache": "[17.0.0, 18.0.0)"
+        }
+      },
+      "Umbraco.Cms.Persistence.EFCore": {
+        "type": "CentralTransitive",
+        "requested": "[17.0.0, 18.0.0)",
+        "resolved": "17.0.0",
+        "contentHash": "gKX6j7y7MV8S1PDguO7mEDeUIEXKSchLJCjVyWwEashKsHpEEbQjlk+u2Y3ddt0esqyPvZ7tiqDI0NR6nEY2Bw==",
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore.SqlServer": "10.0.0",
+          "Microsoft.EntityFrameworkCore.Sqlite": "10.0.0",
+          "Microsoft.Extensions.Caching.Memory": "10.0.0",
+          "OpenIddict.EntityFrameworkCore": "7.1.0",
+          "Umbraco.Cms.Core": "[17.0.0, 18.0.0)",
+          "Umbraco.Cms.Infrastructure": "[17.0.0, 18.0.0)"
         }
       }
     }

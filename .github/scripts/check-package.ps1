@@ -29,13 +29,30 @@ $expected = @(
     'readme.md'
 )
 
+# Chunks the client bundle loads on demand; their names carry a content hash of eight characters. Matching its length
+# keeps a chunk such as rules-workspace.context-token from standing in for rules-workspace.context.
+$expectedPatterns = @(
+    'staticwebassets/App_Plugins/DocTypeRules/en-*.js',
+    'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/document-rules-view.element-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/property-rules-view.element-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/not-element-type.condition-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/in-document-type.condition-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/property-rules-edit.context-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/owner-element-type-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-token-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/icons-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/icon-doctype-rules-????????.js'
+)
+
 $clientPrefix = 'staticwebassets/App_Plugins/DocTypeRules/'
 
 $zip = [System.IO.Compression.ZipFile]::OpenRead($packages[0].FullName)
 try {
     $entries = @($zip.Entries | ForEach-Object { $_.FullName })
 
-    # The client is configured at runtime from Umbraco's auth context: no dev-machine server URL
+    # The client gets its server URL at runtime from Umbraco's HTTP client: no dev-machine server URL
     # may end up in the shipped bundle (entry-point.js and every other App_Plugins file).
     $withLocalhost = @($zip.Entries |
         Where-Object { $_.FullName.StartsWith($clientPrefix) -and $_.Length -gt 0 } |
@@ -54,7 +71,14 @@ if ($withLocalhost.Count -gt 0) {
     throw "Package '$($packages[0].Name)' has 'localhost' in the client bundle: $($withLocalhost -join ', ')"
 }
 
-$missing = @($expected | Where-Object { $entries -notcontains $_ })
+# The marker extension of the test site is for the E2E tests only.
+$testOnly = @($entries -like '*DocTypeRulesE2E*')
+if ($testOnly.Count -gt 0) {
+    throw "Package '$($packages[0].Name)' has test-only files: $($testOnly -join ', ')"
+}
+
+$missing = @($expected | Where-Object { $entries -notcontains $_ }) +
+    @($expectedPatterns | Where-Object { @($entries -like $_).Count -eq 0 })
 if ($missing.Count -gt 0) {
     Write-Host "Package entries:"
     $entries | ForEach-Object { Write-Host "  $_" }

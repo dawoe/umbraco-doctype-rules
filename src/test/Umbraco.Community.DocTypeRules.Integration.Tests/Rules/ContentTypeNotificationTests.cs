@@ -1,0 +1,228 @@
+// Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Umbraco.Cms.Core;
+using Umbraco.Cms.Core.Models;
+using Umbraco.Cms.Core.Services;
+using Umbraco.Cms.Core.Strings;
+using Umbraco.Community.DocTypeRules.Core.Persistence;
+using Umbraco.Community.DocTypeRules.Core.Rules;
+using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
+
+namespace Umbraco.Community.DocTypeRules.Integration.Tests.Rules;
+
+/// <summary>
+/// Tests that the rules follow changes of document types, on a booted Umbraco with the services of the container.
+/// </summary>
+[TestFixture]
+internal sealed class ContentTypeNotificationTests : DocTypeRulesTestBase
+{
+    private IContentTypeService ContentTypeService => this.GetRequiredService<IContentTypeService>();
+
+    private IDocTypeRulesService Service => this.GetRequiredService<IDocTypeRulesService>();
+
+    /// <summary>
+    /// Deleting a document type removes its rules.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Deleting_a_document_type_removes_its_rules()
+    {
+        IContentType type = await this.CreateTypeAsync("page");
+        IContentType other = await this.CreateTypeAsync("other");
+        await this.SaveRulesAsync(type);
+        await this.SaveRulesAsync(other);
+
+        await this.ContentTypeService.DeleteAsync(type.Key, Constants.Security.SuperUserKey);
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(await this.RecordAsync(type.Key), Is.Null);
+            Assert.That(await this.RecordAsync(other.Key), Is.Not.Null);
+        });
+    }
+
+    /// <summary>
+    /// Deleting a parent document type deletes its child types, and their rules.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Deleting_a_parent_document_type_removes_the_rules_of_its_child_types()
+    {
+        IContentType parent = await this.CreateTypeAsync("parent");
+        IContentType child = await this.CreateTypeAsync("child", parent);
+        await this.SaveRulesAsync(child);
+
+        await this.ContentTypeService.DeleteAsync(parent.Key, Constants.Security.SuperUserKey);
+
+        Assert.That(await this.RecordAsync(child.Key), Is.Null);
+    }
+
+    /// <summary>
+    /// Removing a property removes its rules and keeps the others.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Removing_a_property_removes_its_rules()
+    {
+        IContentType type = await this.CreateTypeAsync("page");
+        Guid kept = Key(type, "pageFirst");
+        Guid removed = Key(type, "pageSecond");
+        await this.SaveRulesAsync(type);
+
+        type.RemovePropertyType("pageSecond");
+        await this.UpdateAsync(type);
+
+        DocTypeRuleSet rules = await this.RulesAsync(type.Key);
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.Properties.Keys, Is.EquivalentTo(new[] { kept }));
+            Assert.That(rules.Properties.Keys, Does.Not.Contain(removed));
+            Assert.That(rules.Document.IsEmpty, Is.False);
+            Assert.That(rules.Containers, Has.Count.EqualTo(2));
+        });
+    }
+
+    /// <summary>
+    /// Removing a group removes its rules and keeps the others.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Removing_a_group_removes_its_rules()
+    {
+        IContentType type = await this.CreateTypeAsync("page");
+        Guid kept = type.PropertyGroups.Single(g => g.Alias == "main").Key;
+        await this.SaveRulesAsync(type);
+
+        type.RemovePropertyGroup("extra");
+        await this.UpdateAsync(type);
+
+        DocTypeRuleSet rules = await this.RulesAsync(type.Key);
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.Containers.Keys, Is.EquivalentTo(new[] { kept }));
+            Assert.That(rules.Properties, Has.Count.EqualTo(2), "The properties of a removed group stay on the type.");
+        });
+    }
+
+    /// <summary>
+    /// An element type keeps its property rules and loses its document rules.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Switching_to_an_element_type_empties_the_document_rules()
+    {
+        IContentType type = await this.CreateTypeAsync("page");
+        await this.SaveRulesAsync(type);
+
+        type.IsElement = true;
+        await this.UpdateAsync(type);
+
+        DocTypeRuleSet rules = await this.RulesAsync(type.Key);
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.Document.IsEmpty, Is.True);
+            Assert.That(rules.Properties, Has.Count.EqualTo(2));
+            Assert.That(rules.Containers, Has.Count.EqualTo(2));
+        });
+    }
+
+    /// <summary>
+    /// A save of a document type that leaves the rules as they are does not write them.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_save_that_changes_nothing_relevant_does_not_write()
+    {
+        IContentType type = await this.CreateTypeAsync("page");
+        await this.SaveRulesAsync(type);
+        DocTypeRulesRecord before = (await this.RecordAsync(type.Key))!;
+
+        type.Description = "Changed";
+        await this.UpdateAsync(type);
+
+        Assert.That((await this.RecordAsync(type.Key))!.Updated, Is.EqualTo(before.Updated));
+    }
+
+    /// <summary>
+    /// The effective rules hold the property rules of a composition of a composition.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Effective_rules_include_nested_compositions()
+    {
+        IContentType nested = await this.CreateTypeAsync("nested");
+        IContentType composition = await this.CreateTypeAsync("composition", nested);
+        IContentType type = await this.CreateTypeAsync("page", composition);
+        await this.SaveRulesAsync(nested);
+
+        IReadOnlyList<EffectiveRules> result = await this.Service.GetEffectiveAsync([type.Key], [], CancellationToken.None);
+
+        Assert.That(result.Single().Properties.Keys, Is.EquivalentTo(new[] { Key(nested, "nestedFirst"), Key(nested, "nestedSecond") }));
+    }
+
+    private static Guid Key(IContentType type, string alias) => type.PropertyTypes.Single(p => p.Alias == alias).Key;
+
+    private static Dictionary<string, JsonElement> Marker() => new() { ["marker"] = JsonSerializer.SerializeToElement(true) };
+
+    private async Task<IContentType> CreateTypeAsync(string alias, IContentType? parent = null)
+    {
+        var shortStringHelper = this.GetRequiredService<IShortStringHelper>();
+        var type = new ContentType(shortStringHelper, -1) { Alias = alias, Name = alias, Icon = "icon-document" };
+        if (parent is not null)
+        {
+            type.SetParent(parent);
+            Assert.That(type.AddContentType(parent), Is.True);
+        }
+
+        foreach ((string group, string property) in new[] { ("main", alias + "First"), ("extra", alias + "Second") })
+        {
+            // Groups are unique per composed type, so only the first type of a chain gets the plain names.
+            string groupAlias = parent is null ? group : alias + group;
+            Assert.That(type.AddPropertyGroup(groupAlias, groupAlias), Is.True);
+            var propertyType = new PropertyType(shortStringHelper, Constants.PropertyEditors.Aliases.TextBox, ValueStorageType.Nvarchar)
+            {
+                Alias = property,
+                Name = property,
+                DataTypeId = Constants.DataTypes.Textbox,
+            };
+            Assert.That(type.AddPropertyType(propertyType, groupAlias), Is.True);
+        }
+
+        var result = await this.ContentTypeService.CreateAsync(type, Constants.Security.SuperUserKey);
+        Assert.That(result.Success, Is.True, result.Result.ToString());
+        return this.ContentTypeService.Get(type.Key)!;
+    }
+
+    private async Task UpdateAsync(IContentType type)
+    {
+        var result = await this.ContentTypeService.UpdateAsync(type, Constants.Security.SuperUserKey);
+        Assert.That(result.Success, Is.True, result.Result.ToString());
+    }
+
+    private async Task SaveRulesAsync(IContentType type)
+    {
+        var rules = new DocTypeRuleSet
+        {
+            Document = new() { Extra = Marker() },
+            Properties = type.PropertyTypes.ToDictionary(p => p.Key, _ => new PropertyRules { Extra = Marker() }),
+            Containers = type.PropertyGroups.ToDictionary(g => g.Key, _ => new ContainerRules { Extra = Marker() }),
+        };
+
+        SaveRulesResult result = await this.Service.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved), string.Join(' ', result.Errors));
+        Assert.That(await this.RecordAsync(type.Key), Is.Not.Null);
+    }
+
+    private async Task<DocTypeRuleSet> RulesAsync(Guid key) =>
+        (await this.Service.GetAsync(key, CancellationToken.None))!.Value.Rules;
+
+    private async Task<DocTypeRulesRecord?> RecordAsync(Guid key)
+    {
+        await using DocTypeRulesDbContext dbContext =
+            await this.GetRequiredService<IDbContextFactory<DocTypeRulesDbContext>>().CreateDbContextAsync();
+        return await dbContext.Records.AsNoTracking().SingleOrDefaultAsync(r => r.DocumentTypeKey == key);
+    }
+}

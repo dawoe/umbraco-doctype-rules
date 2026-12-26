@@ -26,7 +26,7 @@ document (for example a `schemaVersion` only) and tests the round trip with it. 
 
 ## Storage
 
-Table `docTypeRules` (final name is the builder's): `documentTypeKey` (unique), `schemaVersion`, `rules` (JSON text),
+Table `docTypeRules` (final name is the builder's): `documentTypeKey` (primary key, so a row has the same identity in every environment), `schemaVersion`, `rules` (JSON text),
 `updated`. EF Core `DbContext` in Infrastructure, migrations per provider, applied at startup through Umbraco's
 migration pipeline as the reference does. The JSON document has a document-level section and a section per property
 type key, plus a section per tab/group key if spec 6 needs it. Unknown sections are preserved on read and write so an
@@ -101,3 +101,20 @@ register their controls (an internal extension type or a plain list of elements)
 
 None directly. The approach of adding rules to Umbraco's own guards and validation follows the examples in the Umbraco
 source (`examples/manipulate-document-property-value-permissions`, `examples/custom-validation-workspace-context`).
+
+## As built
+
+Added after implementation; the text above is the design as it was. Where the implementation deliberately differs:
+
+- `GET /effective` accepts at most 40 keys, so the URL stays within the limit of a default IIS. The client sends several requests for more.
+- The controllers and API models are internal; a feature provider makes MVC find the controllers.
+- `IDocTypeRulesService` has no delete by key. Saving an empty set deletes the record, and the deleted handler uses the store.
+- Migrations run from a notification handler at runtime level `Run`, not as an Umbraco migration plan.
+- The server caches only the stored record per document type (also that there is none). Effective rules are merged on each request, so a change to a type needs no invalidation of the types that compose it.
+- The content editor keeps effective rules per document type while its workspace is open.
+- An `UmbEntityUpdatedEvent` saves rules only when the workspace sent it itself; this uses the internal Umbraco field `_workspaceEventUnique`.
+- There is no supported way to mark the document type workspace dirty, so the package has its own unsaved-changes guard.
+- The "Rules" tab cannot be removed from an open workspace on Umbraco 17. Its condition latches: a type that becomes an element type keeps the tab, with a text, until it is opened again.
+- The API client is generated with `@hey-api/openapi-ts` 0.85, the version `@umbraco-cms/backoffice` 17.0 peer-requires.
+- The marker of the round trip is not a member of the rules model. It is a test-only extension in the test site.
+- No warnings are produced yet, and group lists are not resolved to booleans; both come with the rules that need them.

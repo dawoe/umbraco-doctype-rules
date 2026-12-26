@@ -2,18 +2,20 @@
 
 An Umbraco package (`Umbraco.Community.DocTypeRules`) that adds editor guardrails to document types: prevent unpublish/delete, hide preview/links, creation restrictions, hide and read-only per user group, conditional display and conditional mandatory. `main` targets Umbraco 17 on .NET 10.
 
-Status: the solution, pipeline and release process exist (spec 1). No rule is built yet; the foundation (spec 2) is next.
+Status: the solution, pipeline and release process (spec 1) and the foundation (spec 2) are built: rule storage with migrations for SQLite and SQL Server, a cached rules store, a validating service that cleans up when document types change, the Management API, saving rules with the document type, the two Rules tabs with their extension types, and the effective rules context in the content editor. No rule exists yet: the package registers no control and nothing applies a rule.
 
 ## Where things are
 
 - `src/Umbraco.Community.DocTypeRules.slnx`: the solution.
 - `src/code/Umbraco.Community.DocTypeRules`: entry project and the only packed one; bundles the assemblies of the other projects and the client bundle as static web assets.
-- `src/code/*.Core` (shared constants and contracts), `*.Infrastructure`, `*.Persistence.Sqlite`, `*.Persistence.SqlServer` (all three empty until spec 2), `*.BackOffice` (composer, OpenAPI document `doctype-rules`).
-- `src/code/*.BackOffice.Client`: Vite + Lit + Vitest. Entry `src/entry.ts` registers `src/manifests.ts`. Output goes to `*.BackOffice/wwwroot/App_Plugins/DocTypeRules` (git-ignored).
-- `src/test/*.BackOffice.Tests` (NUnit + Moq), `*.Integration.Tests` (Umbraco integration tests on SQLite), `*.E2E` (Playwright with `@umbraco/playwright-testhelpers`).
-- `test-sites/Website-V17`: Umbraco 17 site on `https://localhost:44401`, profile `single-site`, unattended install.
+- `src/code/*.Core` (shared constants and contracts), `*.Infrastructure` (`DocTypeRulesDbContext`, provider selection, migration at startup), `*.Persistence.Sqlite` and `*.Persistence.SqlServer` (provider and migrations per database), `*.BackOffice` (composer, Management API under `/umbraco/doctyperules/api/v1`, OpenAPI document `doctype-rules`).
+- `src/code/*.BackOffice.Client`: Vite + Lit + Vitest. Entry `src/entry.ts` registers `src/manifests.ts`. `src/api` is the generated API client, never edited by hand; `src/rules/rules.requests.ts` calls it through Umbraco's `umbHttpClient` and `rules.api.ts` maps the answers to result types. `src/rules/rules-workspace.context.ts` connects `RulesDraft`, `RulesSaveCoordinator` and `UnsavedRulesGuard` to the document type workspace; `src/rules/views` holds the two Rules tabs, `src/rules/extension-types.ts` the types a control is registered with (`docTypeRulesDocumentEditor`, `docTypeRulesPropertyEditor`), `src/rules/conditions` when the tabs are shown. `src/effective` holds the context on the document workspace that offers features the effective rules (`EffectiveRulesLoader`, `CurrentDocumentRules`). `src/localization` holds the English texts, `src/icons` the package icon `icon-doctype-rules` (the logo as a line icon) used by both Rules tabs. Output goes to `*.BackOffice/wwwroot/App_Plugins/DocTypeRules` (git-ignored).
+- `src/test/*.BackOffice.Tests` and `*.Infrastructure.Tests` (NUnit + Moq), `*.Integration.Tests` (Umbraco integration tests on SQLite; persistence tests on SQLite and SQL Server), `*.E2E` (Playwright with `@umbraco/playwright-testhelpers`; `tests/helpers.ts` has the shared `test` fixture and API requests).
+- `test-sites/Website-V17`: Umbraco 17 site on `https://localhost:44401`, profile `single-site`, unattended install, Clean starter kit for document types and content (its `Views` and `wwwroot` assets are committed). `App_Plugins/DocTypeRulesE2E` is the test-only marker control the E2E tests use; it never goes into the package (the package check enforces it).
 - `.github/workflows`: `build-and-test.yml` (reusable: jobs `build` and `e2e`), called by `pr-validation.yml`, `ci.yml` (prerelease to the MyGet feed `dawoe-umbraco`) and `release.yml` (stable to NuGet, tag, GitHub release).
-- `.github/scripts/check-package.ps1` and its tests: the list of files the package must contain. Add new assemblies there.
+- `scripts`: `add-migration.ps1` and `check-pending-model-changes.ps1`.
+- `.github/scripts/check-package.ps1` and its tests: the list of files the package must contain (and the test-only files it must not). Add new assemblies there.
+- `docs/extending.md`: how a feature or another package adds a rule; states what is public contract. Keep it in step with the extension types, the two contexts and the API.
 - `docs/superpowers/specs`: overall design plus one spec per piece (01 to 14). `docs/superpowers/plans`: implementation plans.
 
 ## Commands
@@ -21,6 +23,9 @@ Status: the solution, pipeline and release process exist (spec 1). No rule is bu
 ```
 # client, in src/code/Umbraco.Community.DocTypeRules.BackOffice.Client
 npm ci && npm test && npm run build
+# regenerate src/api (committed) after the Management API changes; test site running
+$env:NODE_TLS_REJECT_UNAUTHORIZED = '0'  # local self-signed certificate only
+npm run generate-client
 
 # server, in src
 dotnet build
@@ -29,8 +34,18 @@ dotnet pack -c Release --output ../artifacts/nuget
 pwsh ../.github/scripts/check-package.ps1 -PackageDirectory ../artifacts/nuget
 pwsh ../.github/scripts/tests/check-package.tests.ps1
 
+# migrations (repo root), after a model change
+pwsh scripts/add-migration.ps1 -Name <MigrationName>
+pwsh scripts/check-pending-model-changes.ps1
+
+# SQL Server persistence tests (skipped without the connection; CI requires them)
+$env:DTR_SQLSERVER_CONNECTION = 'Server=localhost;Integrated Security=true;TrustServerCertificate=True'
+$env:DTR_REQUIRE_SQLSERVER = 'true'
+
 # test site (repo root), then E2E in src/test/Umbraco.Community.DocTypeRules.E2E
 dotnet run --project test-sites/Website-V17 --launch-profile single-site
+npm ci && npx playwright install chromium
+cp .env.example .env
 npm run test:e2e
 ```
 
@@ -49,19 +64,41 @@ npm run test:e2e
 
 ## Things that bite
 
+- The API controllers are `internal`; `DocTypeRulesControllerFeatureProvider` makes MVC find them, so a new one must derive from `DocTypeRulesControllerBase`.
+- The API has its own models: a typed member added to a rules section class must also be added to its model and to `RuleModelMapper`, or a save through the API drops it.
+- The OpenAPI operation id is the action name in camel case; it becomes the function name in the generated client.
+- `GET /effective` accepts at most 40 keys, so the query string (about 41 characters per key) stays under the 2048 characters IIS allows by default. A caller with more keys sends several requests.
+- The 17.0.0 test package does not let `CustomMvcSetup` be overridden; API tests add the application part in `CustomTestSetup`.
+- A typed member added to a rules section class (`DocumentRules`, `PropertyRules`, `ContainerRules`) must be added to its `IsEmpty`, or a set holding only that member is deleted instead of saved.
+- Umbraco's runtime cache does not store null, and the integration test host disables caching and delivers no server messages; see `DocTypeRulesTestBase.CustomTestSetup`.
+- Content type saved and deleted notifications are published after the commit; the handlers that clean up rules log failures and do not throw.
+- `IContentTypeService.GetMany` with an empty list of keys returns every document type.
+- Migrations run from a notification handler at runtime level `Run`; a failure is logged and the site keeps running.
+- `AddUmbracoDbContext` uses the overload without `shareUmbracoConnection`: Umbraco 17.0.0 has no other.
 - The root `.gitignore` has `*.e2e` (Visual Studio); a negation keeps the E2E project folder tracked. Keep it.
-- `UmbracoIntegrationTest` discovers composers but does not run them; `PackageBootTests.CustomTestSetup` runs the package composers itself.
+- `UmbracoIntegrationTest` discovers composers but does not run them, and does not start the runtime unless `Boot = true` (so no migrations run). Derive from `DocTypeRulesTestBase`, which does both.
 - `NuGetAuditMode` is `direct`: the lock files pin Umbraco 17.0.0, whose transitive packages have advisories fixed in later 17.x releases.
 - `umbraco-package.json` carries a fixed version `17.0.0`; it is not stamped from the git version.
+- Most `@umbraco-cms/backoffice` modules do not load in Vitest (no browser). Keep logic in plain classes and mock Umbraco's modules in a test of a context; `observable-api` does load.
+- In a client context's `destroy`, call `super.destroy()` before destroying the states: it runs the `consumeContext` callbacks once more, and setting a destroyed state throws on Umbraco 17.4.
+- The same document type can be open in two workspaces (a type that allows itself, opened from its Structure view), and both get every `UmbEntityUpdatedEvent`. Only the workspace's own event may save rules. That event comes before the rules are stored, so `RulesSavedEvent` tells the others when they are.
+- After a create, Umbraco replaces the create URL with the edit URL; a navigation guard must let that through.
+- Umbraco 17 adds a workspace view whose conditions turn true, but cannot remove one whose conditions turn false (`UmbWorkspaceEditorContext` destroys it and keeps it in its list): the tab stays dead, also after the conditions turn true again, and clicking it logs `provideAt is not a function`. So a workspace view condition must never be revoked: `DocTypeRules.Condition.NotElementType` latches, and the view shows a text while the type is an element type.
+- The document type workspace is kept when another document type is opened from the tree, and until that one has loaded its `isElement` and `structure` still hold the previous type. Use `observeOwnerIsElement` (`src/rules/owner-element-type.ts`), which answers only for the workspace's `unique`.
+- Umbraco keeps the document workspace when another document is opened, so its `data` and `contentTypeUnique` can belong to the previous one: trust `data` only when its `unique` is the workspace's. Its `resetState` drops the guard rules a feature added; add them in `onApply` of the effective rules context.
+- `UMB_PROPERTY_TYPE_WORKSPACE_CONTEXT` and the property settings are shared with media and member types, hence the `DocTypeRules.Condition.InDocumentType` condition.
+- A property view is recreated on every tab switch. State that must live as long as the property settings belongs in a `workspaceContext`, like `property-rules-edit.context.ts`.
+- The client knows its own save by the internal `_workspaceEventUnique` (`src/rules/own-save-check.ts`); check it for each Umbraco version. Without the field no update saves rules: the console gets one error, and the editor a notification when there are unsaved rules.
+- A document type opened in a dialog (from a document's Info tab) closes on save, but its workspace context still exists when the answer of the rules save arrives. Use the workspace's `modalContext`, not whether it is destroyed, to know that saving again is not possible.
+- Effective rules are cached per document type while the content editor stays open: a rule changed in Settings shows after leaving the Content section or a browser refresh.
+- The package check matches chunk names with `-????????.js` (the content hash), so that `rules-workspace.context-token` cannot stand in for `rules-workspace.context`.
 - Pack fails on purpose when the client bundle has not been built.
+- E2E: the backoffice renews its tokens when it loads and the server revokes the session when an old refresh token is reused, so import `test` from `tests/helpers.ts`, which hands the new ones to the next test. `umbracoApi` of the testhelpers does not work with the cookie tokens of Umbraco 17.9.
+
+## Left to the feature specs
+
+Typed rule members with their validation, controls and enforcement; rule warnings; resolving user groups; an effective rules context for blocks. Start at `docs/extending.md`. Known limits of the foundation are listed in `CONTRIBUTING.md`.
 
 ## Branching and releases
 
 Trunk-based: short-lived `feature/<issue>-<slug>` and `fix/<issue>-<slug>` branches into `main`; `release/v<major>` branches for older Umbraco versions. Versions come from Nerdbank.GitVersioning (`version.json`, major = Umbraco major, patch = git height). Only `release.yml` builds a stable version (`-p:PublicRelease=true`); every other build is a prerelease. Details in `CONTRIBUTING.md`.
-
-## Deferred to spec 2 (foundation)
-
-- EF Core `DbContext`, migrations for both providers and the pending-model-changes check.
-- A SQL Server container in CI and an `Infrastructure.Tests` project.
-- The generated Management API client and the first API endpoints.
-- The "Rules" tab on document types and saving rules after the document type saves.

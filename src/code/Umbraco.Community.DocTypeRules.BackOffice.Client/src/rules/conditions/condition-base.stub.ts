@@ -1,0 +1,19 @@
+// Stands in for Umbraco's condition base class in tests: Umbraco's own needs a browser.
+export const stub = (contexts: Map<unknown, unknown>, passed: unknown[] = []) => ({
+  UmbConditionBase: class {
+    permitted = false;
+
+    consumeContext(token: unknown, callback: (context: unknown) => void) {
+      callback(contexts.get(token));
+      return { passContextAliasMatches: () => passed.push(token) };
+    }
+
+    observe(source: { subscribe(callback: (value: unknown) => void): unknown } | undefined, callback: (value: unknown) => void) {
+      if (source) {
+        source.subscribe(callback);
+      } else {
+        callback(undefined);
+      }
+    }
+  },
+});

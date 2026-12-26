@@ -1,0 +1,2 @@
+// The package logo (a document guarded by a shield) as a line icon in the style of the backoffice icons.
+export default `<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" viewBox="0 0 24 24"><path d="M9.5 22H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8l6 6v1.5"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 10h3M8 14h1.5"/><path d="M17 11.5l4.5 1.6v3.4c0 2.9-2 4.7-4.5 5.5c-2.5-.8-4.5-2.6-4.5-5.5v-3.4z"/><path d="m15.1 16.9 1.4 1.4 2.4-2.8"/></svg>`;

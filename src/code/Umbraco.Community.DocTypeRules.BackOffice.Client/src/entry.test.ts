@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { onInit } from './entry.js';
+import en from './localization/en.js';
 import { manifests } from './manifests.js';
 
 describe('entry point', () => {
@@ -13,5 +14,26 @@ describe('entry point', () => {
 
   it('gives every manifest an alias that starts with DocTypeRules.', () => {
     expect(manifests.every((m) => m.alias.startsWith('DocTypeRules.'))).toBe(true);
+  });
+
+  it('registers the English texts', () => {
+    expect(manifests).toContainEqual(expect.objectContaining({ type: 'localization', meta: { culture: 'en' } }));
+    expect(Object.keys(en.docTypeRules)).toEqual([
+      'rulesTab',
+      'propertyRulesTab',
+      'noRules',
+      'loading',
+      'elementType',
+      'loadFailed',
+      'namedDocumentType',
+      'unnamedDocumentType',
+      'saveFailed',
+      'saveFailedAfterLeaving',
+      'saveInvalid',
+      'saveNotFound',
+      'saveNotRecognised',
+      'changedElsewhere',
+      'reloadFailed',
+    ]);
   });
 });

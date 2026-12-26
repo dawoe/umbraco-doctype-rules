@@ -1,0 +1,69 @@
+// Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Umbraco.Community.DocTypeRules.Core.Rules;
+
+namespace Umbraco.Community.DocTypeRules.BackOffice.Models;
+
+/// <summary>
+/// Maps between the API models and the rules.
+/// </summary>
+internal static class RuleModelMapper
+{
+    /// <summary>
+    /// Maps a request model to rules. Properties and containers without a value are left out.
+    /// </summary>
+    /// <param name="model">The model.</param>
+    /// <returns>The rules.</returns>
+    public static DocTypeRuleSet ToRules(RuleSetModel model) => new()
+    {
+        SchemaVersion = model.SchemaVersion,
+        Document = new DocumentRules { Extra = model.Document.Extra },
+        Properties = model.Properties
+            .Where(pair => pair.Value is not null)
+            .ToDictionary(pair => pair.Key, pair => new PropertyRules { Extra = pair.Value.Extra }),
+        Containers = model.Containers
+            .Where(pair => pair.Value is not null)
+            .ToDictionary(pair => pair.Key, pair => new ContainerRules { Extra = pair.Value.Extra }),
+        Extra = model.Extra,
+    };
+
+    /// <summary>
+    /// Maps rules and their warnings to a response model.
+    /// </summary>
+    /// <param name="rules">The rules.</param>
+    /// <param name="warnings">The warnings.</param>
+    /// <returns>The model.</returns>
+    public static RulesResponseModel ToResponse(DocTypeRuleSet rules, IReadOnlyList<RuleWarning> warnings) => new()
+    {
+        Rules = new RuleSetModel
+        {
+            SchemaVersion = rules.SchemaVersion,
+            Document = ToModel(rules.Document),
+            Properties = ToModels(rules.Properties),
+            Containers = ToModels(rules.Containers),
+            Extra = rules.Extra,
+        },
+        Warnings = [.. warnings.Select(w => new RuleWarningModel { Code = w.Code, Message = w.Message, PropertyKey = w.PropertyKey })],
+    };
+
+    /// <summary>
+    /// Maps effective rules to their model.
+    /// </summary>
+    /// <param name="rules">The effective rules.</param>
+    /// <returns>The model.</returns>
+    public static EffectiveRulesModel ToModel(EffectiveRules rules) => new()
+    {
+        DocumentTypeKey = rules.DocumentTypeKey,
+        Document = ToModel(rules.Document),
+        Properties = ToModels(rules.Properties),
+        Containers = ToModels(rules.Containers),
+    };
+
+    private static DocumentRulesModel ToModel(DocumentRules rules) => new() { Extra = rules.Extra };
+
+    private static Dictionary<Guid, PropertyRulesModel> ToModels(IReadOnlyDictionary<Guid, PropertyRules> sections) =>
+        sections.ToDictionary(pair => pair.Key, pair => new PropertyRulesModel { Extra = pair.Value.Extra });
+
+    private static Dictionary<Guid, ContainerRulesModel> ToModels(IReadOnlyDictionary<Guid, ContainerRules> sections) =>
+        sections.ToDictionary(pair => pair.Key, pair => new ContainerRulesModel { Extra = pair.Value.Extra });
+}

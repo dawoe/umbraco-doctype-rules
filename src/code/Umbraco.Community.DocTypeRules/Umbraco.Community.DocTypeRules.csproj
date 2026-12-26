@@ -28,6 +28,8 @@
 
   <ItemGroup>
     <PackageReference Include="Umbraco.Cms.Api.Management" />
+    <!-- Mirrors the dependency of Core, which is not a package. -->
+    <PackageReference Include="Umbraco.Cms.Persistence.EFCore" />
   </ItemGroup>
 
   <ItemGroup>

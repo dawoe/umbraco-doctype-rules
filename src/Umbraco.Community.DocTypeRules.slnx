@@ -24,6 +24,7 @@
   </Folder>
   <Folder Name="/test/">
     <Project Path="test/Umbraco.Community.DocTypeRules.BackOffice.Tests/Umbraco.Community.DocTypeRules.BackOffice.Tests.csproj" />
+    <Project Path="test/Umbraco.Community.DocTypeRules.Infrastructure.Tests/Umbraco.Community.DocTypeRules.Infrastructure.Tests.csproj" />
     <Project Path="test/Umbraco.Community.DocTypeRules.Integration.Tests/Umbraco.Community.DocTypeRules.Integration.Tests.csproj" />
   </Folder>
 </Solution>

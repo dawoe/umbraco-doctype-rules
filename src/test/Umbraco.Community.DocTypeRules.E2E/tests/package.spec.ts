@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test';
+// `test` from the helpers keeps the login usable for the tests that follow.
+import { test, expect } from './helpers';
 
 // Smoke tests for the installed package (single-site profile, logged in through auth.setup.ts).
 

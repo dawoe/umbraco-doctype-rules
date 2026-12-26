@@ -277,7 +277,7 @@ Decisions:
   - in the E2E project: `npm ci`, `npx playwright install --with-deps chromium`, copy `.env.example` to `.env`, `npm run test:e2e`;
   - on failure upload `site.log` and Playwright's `test-results` folder as an artifact.
 - `pr-validation.yml`: `on: pull_request` for branches `main` and `release/v*`. Build and `e2e` jobs. `permissions: contents: read`.
-- `ci.yml`: `on: push` for branches `main` and `release/v*`. Build and `e2e` jobs, then a `deploy` job (`needs: [build, e2e]`) that pushes the prerelease package to NuGet with OIDC login (`NuGet/login@v1`, `secrets.NUGET_USER`) and `--skip-duplicate`, as the reference's `beta-release.yml` does.
+- `ci.yml`: `on: push` for branches `main` and `release/v*`. Build and `e2e` jobs, then a `deploy` job (`needs: [build, e2e]`) that pushes the prerelease package to the MyGet feed `dawoe-umbraco` with the API key (`secrets.MYGET_API_KEY`) and `--skip-duplicate`. Only `release.yml` pushes to NuGet.
 - `release.yml`: `on: workflow_dispatch`.
   - First step of the build job fails with `Releases run from main or release/v* only.` unless `github.ref` is `refs/heads/main` or starts with `refs/heads/release/v`.
   - Pack with `-p:PublicRelease=true`.
@@ -292,7 +292,7 @@ Decisions:
 
 - [ ] **Step 4: Commit** (`ci: add PR validation, prerelease and release workflows`).
 
-The workflows can only be proven on GitHub. `pr-validation.yml` runs on this branch's pull request (Task 7). `ci.yml` and `release.yml` need the NuGet trusted-publishing set-up listed under "Needs Dave" and are first exercised after the merge.
+The workflows can only be proven on GitHub. `pr-validation.yml` runs on this branch's pull request (Task 7). `ci.yml` needs the MyGet API key and `release.yml` the NuGet trusted-publishing set-up, both listed under "Needs Dave"; they are first exercised after the merge.
 
 ---
 
@@ -317,4 +317,5 @@ Content decisions:
 
 ## Needs Dave (cannot be done from the repository)
 
-- The NuGet user is set up. Check that the trusted-publishing policy on nuget.org names both workflow files, `ci.yml` and `release.yml`, and that the repository secret `NUGET_USER` exists; a policy for a different file name makes the `deploy` job fail at login.
+- The NuGet user is set up. Check that the trusted-publishing policy on nuget.org names the workflow file `release.yml`, and that the repository secret `NUGET_USER` exists; a policy for a different file name makes the `deploy` job fail at login.
+- The repository secret `MYGET_API_KEY` for the MyGet feed `dawoe-umbraco`, which `ci.yml` pushes prereleases to.

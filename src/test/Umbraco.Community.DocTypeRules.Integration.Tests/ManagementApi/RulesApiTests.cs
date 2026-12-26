@@ -1,0 +1,249 @@
+// Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Net;
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Umbraco.Cms.Core;
+using Umbraco.Cms.Core.Models;
+using Umbraco.Community.DocTypeRules.BackOffice.Controllers;
+using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
+
+namespace Umbraco.Community.DocTypeRules.Integration.Tests.ManagementApi;
+
+/// <summary>
+/// Tests the endpoints that read and write the rules of a document type.
+/// </summary>
+[TestFixture]
+internal sealed class RulesApiTests : RulesApiTestBase<GetRulesController>
+{
+    /// <summary>
+    /// An anonymous caller gets 401.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Anonymous_Returns401()
+    {
+        var key = Guid.NewGuid();
+
+        using HttpResponseMessage get = await this.GetAsync($"/document-type/{key}");
+        using HttpResponseMessage put = await this.PutRulesAsync(key, Body());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(get.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+            Assert.That(put.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+        });
+    }
+
+    /// <summary>
+    /// A user without the Settings section gets 403.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task ContentUser_Returns403()
+    {
+        await this.AuthenticateInNewGroupAsync(Constants.Applications.Content, "dtrRulesContent");
+        var key = Guid.NewGuid();
+
+        using HttpResponseMessage get = await this.GetAsync($"/document-type/{key}");
+        using HttpResponseMessage put = await this.PutRulesAsync(key, Body());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(get.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+            Assert.That(put.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        });
+    }
+
+    /// <summary>
+    /// Reading the rules of an unknown document type is a 404.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Get_UnknownKey_Returns404()
+    {
+        await this.SignInAsync("dtrGet404");
+
+        using HttpResponseMessage response = await this.GetAsync($"/document-type/{Guid.NewGuid()}");
+
+        JsonNode json = await ReadJsonAsync(response, HttpStatusCode.NotFound);
+        Assert.That(json["detail"]!.GetValue<string>(), Is.Not.Empty);
+    }
+
+    /// <summary>
+    /// A document type without rules has an empty set.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Get_TypeWithoutRules_ReturnsEmptySet()
+    {
+        await this.SignInAsync("dtrGetEmpty");
+        IContentType type = await this.CreateTypeAsync("dtrEmpty");
+
+        using HttpResponseMessage response = await this.GetAsync($"/document-type/{type.Key}");
+
+        JsonNode json = await ReadJsonAsync(response, HttpStatusCode.OK);
+        Assert.Multiple(() =>
+        {
+            Assert.That(json["rules"]!["schemaVersion"]!.GetValue<int>(), Is.EqualTo(1));
+            Assert.That(json["rules"]!["document"]!.AsObject(), Is.Empty);
+            Assert.That(json["rules"]!["properties"]!.AsObject(), Is.Empty);
+            Assert.That(json["rules"]!["containers"]!.AsObject(), Is.Empty);
+            Assert.That(json["warnings"]!.AsArray(), Is.Empty);
+        });
+    }
+
+    /// <summary>
+    /// Writing rules of an unknown document type is a 404 and stores nothing.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Put_UnknownKey_Returns404AndStoresNothing()
+    {
+        await this.SignInAsync("dtrPut404");
+        var key = Guid.NewGuid();
+
+        using HttpResponseMessage response = await this.PutRulesAsync(key, Body());
+
+        await ReadJsonAsync(response, HttpStatusCode.NotFound);
+        Assert.That(await this.IsStoredAsync(key), Is.False);
+    }
+
+    /// <summary>
+    /// Rules of a property of another type are a 400 that names the key, and nothing is stored.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Put_ForeignPropertyKey_Returns400NamingTheKey()
+    {
+        await this.SignInAsync("dtrPut400");
+        IContentType type = await this.CreateTypeAsync("dtrInvalid");
+        var foreign = Guid.NewGuid();
+        JsonNode body = Body();
+        body["rules"]!["properties"]![foreign.ToString()] = new JsonObject { ["x"] = true };
+
+        using HttpResponseMessage response = await this.PutRulesAsync(type.Key, body);
+
+        JsonNode json = await ReadJsonAsync(response, HttpStatusCode.BadRequest);
+        Assert.That(json["detail"]!.GetValue<string>(), Does.Contain(foreign.ToString()));
+        Assert.That(await this.IsStoredAsync(type.Key), Is.False);
+    }
+
+    /// <summary>
+    /// A body without rules is a 400.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Put_WithoutRules_Returns400()
+    {
+        await this.SignInAsync("dtrNoRules");
+        IContentType type = await this.CreateTypeAsync("dtrNoRules");
+
+        using HttpResponseMessage response = await this.PutRulesAsync(type.Key, new JsonObject());
+
+        await ReadJsonAsync(response, HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>
+    /// What is written is read back, including members this version does not know.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Put_ThenGet_ReturnsWhatWasSent_IncludingUnknownMembers()
+    {
+        await this.SignInAsync("dtrRoundTrip");
+        IContentType type = await this.CreateTypeAsync("dtrRoundTrip");
+        string property = type.PropertyTypes.Single().Key.ToString();
+        string container = type.PropertyGroups.Single().Key.ToString();
+        var rules = new JsonObject
+        {
+            ["schemaVersion"] = 1,
+            ["document"] = new JsonObject { ["FutureRule"] = new JsonObject { ["Mixed_Case"] = 1, ["empty"] = null } },
+            ["properties"] = new JsonObject { [property] = new JsonObject { ["futureProperty"] = new JsonArray("a", "b") } },
+            ["containers"] = new JsonObject { [container] = new JsonObject { ["futureContainer"] = true } },
+            ["futureSection"] = new JsonObject { ["enabled"] = true },
+        };
+
+        using HttpResponseMessage put = await this.PutRulesAsync(type.Key, new JsonObject { ["rules"] = rules.DeepClone() });
+        using HttpResponseMessage get = await this.GetAsync($"/document-type/{type.Key}");
+
+        JsonNode saved = await ReadJsonAsync(put, HttpStatusCode.OK);
+        JsonNode read = await ReadJsonAsync(get, HttpStatusCode.OK);
+        Assert.Multiple(() =>
+        {
+            Assert.That(JsonNode.DeepEquals(saved["rules"], rules), Is.True, saved.ToJsonString());
+            Assert.That(JsonNode.DeepEquals(read["rules"], rules), Is.True, read.ToJsonString());
+        });
+    }
+
+    /// <summary>
+    /// Null sections are read as absent, not stored as null.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Put_NullSections_AreLeftOut()
+    {
+        await this.SignInAsync("dtrNulls");
+        IContentType type = await this.CreateTypeAsync("dtrNulls");
+        string property = type.PropertyTypes.Single().Key.ToString();
+        var body = new JsonObject
+        {
+            ["rules"] = new JsonObject
+            {
+                ["document"] = null,
+                ["properties"] = new JsonObject { [property] = null },
+                ["containers"] = null,
+                ["futureSection"] = true,
+            },
+        };
+
+        using HttpResponseMessage response = await this.PutRulesAsync(type.Key, body);
+
+        JsonNode json = await ReadJsonAsync(response, HttpStatusCode.OK);
+        Assert.Multiple(() =>
+        {
+            Assert.That(json["rules"]!["document"]!.AsObject(), Is.Empty);
+            Assert.That(json["rules"]!["properties"]!.AsObject(), Is.Empty);
+            Assert.That(json["rules"]!["containers"]!.AsObject(), Is.Empty);
+        });
+    }
+
+    /// <summary>
+    /// The response of a write shows what is stored: a set with only empty sections is not.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Put_OnlyEmptySections_ReturnsTheStoredEmptySet()
+    {
+        await this.SignInAsync("dtrEmptySections");
+        IContentType type = await this.CreateTypeAsync("dtrEmptySections");
+        JsonNode body = Body();
+        body["rules"]!["document"] = new JsonObject();
+        body["rules"]!["properties"]![type.PropertyTypes.Single().Key.ToString()] = new JsonObject();
+
+        using HttpResponseMessage response = await this.PutRulesAsync(type.Key, body);
+
+        JsonNode json = await ReadJsonAsync(response, HttpStatusCode.OK);
+        Assert.That(json["rules"]!["properties"]!.AsObject(), Is.Empty);
+    }
+
+    private static JsonNode Body() => new JsonObject
+    {
+        ["rules"] = new JsonObject
+        {
+            ["schemaVersion"] = 1,
+            ["document"] = new JsonObject { ["marker"] = true },
+            ["properties"] = new JsonObject(),
+            ["containers"] = new JsonObject(),
+        },
+    };
+
+    private Task SignInAsync(string groupAlias) => this.AuthenticateInNewGroupAsync(Constants.Applications.Settings, groupAlias);
+
+    private async Task<bool> IsStoredAsync(Guid key)
+    {
+        await using DocTypeRulesDbContext dbContext =
+            await this.GetRequiredService<IDbContextFactory<DocTypeRulesDbContext>>().CreateDbContextAsync();
+        return await dbContext.Records.AnyAsync(r => r.DocumentTypeKey == key);
+    }
+}

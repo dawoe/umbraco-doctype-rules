@@ -1,0 +1,138 @@
+// Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.Extensions.Logging;
+using Moq;
+using Umbraco.Community.DocTypeRules.Core.Rules;
+using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
+
+namespace Umbraco.Community.DocTypeRules.Infrastructure.Tests.Rules;
+
+/// <summary>
+/// Tests for <see cref="RuleSetSerializer"/>.
+/// </summary>
+internal sealed class RuleSetSerializerTests
+{
+    private const string EmptyJson = """{"schemaVersion":1,"document":{},"properties":{},"containers":{}}""";
+    private const string PropertyKey = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+    private Mock<ILogger<RuleSetSerializer>> logger = null!;
+    private RuleSetSerializer serializer = null!;
+
+    /// <summary>
+    /// Creates the serializer.
+    /// </summary>
+    [SetUp]
+    public void SetUp()
+    {
+        this.logger = new Mock<ILogger<RuleSetSerializer>>();
+        this.serializer = new RuleSetSerializer(this.logger.Object);
+    }
+
+    /// <summary>
+    /// An empty set has the documented shape and round trips.
+    /// </summary>
+    [Test]
+    public void An_empty_set_round_trips()
+    {
+        var set = new DocTypeRuleSet();
+
+        string json = this.serializer.Serialize(set);
+        DocTypeRuleSet back = this.serializer.Deserialize(json, Guid.NewGuid());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(json, Is.EqualTo(EmptyJson));
+            Assert.That(back.SchemaVersion, Is.EqualTo(DocTypeRuleSet.CurrentSchemaVersion));
+            Assert.That(back.IsEmpty, Is.True);
+            Assert.That(this.serializer.Serialize(back), Is.EqualTo(EmptyJson));
+        });
+        this.VerifyWarnings(Times.Never());
+    }
+
+    /// <summary>
+    /// Members this version does not know survive a round trip unchanged.
+    /// </summary>
+    /// <param name="json">The stored JSON.</param>
+    [TestCase("""{"schemaVersion":1,"document":{},"properties":{},"containers":{},"future":{"a":[1,2.50,null,"x"]}}""")]
+    [TestCase("""{"schemaVersion":1,"document":{"preventDelete":true},"properties":{},"containers":{}}""")]
+    [TestCase("""{"schemaVersion":1,"document":{},"properties":{"0f8fad5b-d9cb-469f-a165-70867728950e":{"readOnly":["editor"]}},"containers":{}}""")]
+    [TestCase("""{"schemaVersion":1,"document":{},"properties":{},"containers":{"0f8fad5b-d9cb-469f-a165-70867728950e":{"hidden":true}}}""")]
+    public void Unknown_members_survive_a_round_trip(string json)
+    {
+        DocTypeRuleSet set = this.serializer.Deserialize(json, Guid.NewGuid());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(set.IsEmpty, Is.False);
+            Assert.That(this.serializer.Serialize(set), Is.EqualTo(json));
+        });
+    }
+
+    /// <summary>
+    /// Property and container keys are written as lowercase GUID strings.
+    /// </summary>
+    [Test]
+    public void Keys_are_written_as_lowercase_guids()
+    {
+        var set = new DocTypeRuleSet();
+        set.Properties[new Guid(PropertyKey.ToUpperInvariant())] = new PropertyRules();
+
+        Assert.That(this.serializer.Serialize(set), Does.Contain($"\"properties\":{{\"{PropertyKey}\":{{}}}}"));
+    }
+
+    /// <summary>
+    /// Sections without data do not make a set non-empty.
+    /// </summary>
+    [Test]
+    public void A_set_with_only_empty_sections_is_empty()
+    {
+        var set = new DocTypeRuleSet();
+        set.Properties[Guid.NewGuid()] = new PropertyRules();
+        set.Containers[Guid.NewGuid()] = new ContainerRules();
+
+        Assert.That(set.IsEmpty, Is.True);
+    }
+
+    /// <summary>
+    /// Null sections and entries read as empty.
+    /// </summary>
+    /// <param name="json">The stored JSON.</param>
+    [TestCase("""{"document":null,"properties":null,"containers":null}""")]
+    [TestCase("""{"properties":{"0f8fad5b-d9cb-469f-a165-70867728950e":null},"containers":{"0f8fad5b-d9cb-469f-a165-70867728950e":null}}""")]
+    public void Null_sections_and_entries_read_as_empty(string json)
+    {
+        DocTypeRuleSet set = this.serializer.Deserialize(json, Guid.NewGuid());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(set.IsEmpty, Is.True);
+            Assert.That(this.serializer.Serialize(set), Is.EqualTo(EmptyJson));
+        });
+    }
+
+    /// <summary>
+    /// A value that cannot be read gives an empty set and a warning, not an exception.
+    /// </summary>
+    /// <param name="json">The stored value.</param>
+    [TestCase("{not json")]
+    [TestCase("")]
+    [TestCase("null")]
+    [TestCase("""{"properties":{"not-a-guid":{}}}""")]
+    public void A_malformed_value_gives_an_empty_set_and_a_warning(string json)
+    {
+        DocTypeRuleSet set = this.serializer.Deserialize(json, Guid.NewGuid());
+
+        Assert.That(set.IsEmpty, Is.True);
+        this.VerifyWarnings(Times.Once());
+    }
+
+    private void VerifyWarnings(Times times) =>
+        this.logger.Verify(
+            l => l.Log(
+                LogLevel.Warning,
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.IsAny<Exception?>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            times);
+}

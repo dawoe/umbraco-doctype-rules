@@ -13,6 +13,18 @@ $complete = @(
     'lib/net10.0/Umbraco.Community.DocTypeRules.Persistence.SqlServer.dll',
     'staticwebassets/App_Plugins/DocTypeRules/entry-point.js',
     'staticwebassets/App_Plugins/DocTypeRules/umbraco-package.json',
+    'staticwebassets/App_Plugins/DocTypeRules/en-AbC123.js',
+    'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/document-rules-view.element-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/property-rules-view.element-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/not-element-type.condition-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/in-document-type.condition-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/property-rules-edit.context-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/owner-element-type-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-token-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/icons-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/icon-doctype-rules-AbC123_-.js',
     'logo.png',
     'readme.md'
 )
@@ -59,10 +71,35 @@ Invoke-Case 'missing assembly' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*.Core.dll' })
 } 1 'is missing'
+Invoke-Case 'missing localization chunk' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/en-*.js' })
+} 1 'en-*.js'
+Invoke-Case 'missing workspace context chunk' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/rules-workspace.context-*.js' })
+} 1 'rules-workspace.context-????????.js'
+Invoke-Case 'context token chunk instead of the workspace context chunk' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') (@($complete | Where-Object { $_ -notlike '*/rules-workspace.context-*.js' }) +
+        'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-token-AbC123_-.js')
+} 1 'rules-workspace.context-????????.js'
+Invoke-Case 'missing property rules view chunk' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/property-rules-view.element-*.js' })
+} 1 'property-rules-view.element-????????.js'
+Invoke-Case 'context token chunk instead of the effective rules context chunk' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/effective-rules.context-AbC123_-.js' })
+} 1 'effective-rules.context-????????.js'
 Invoke-Case 'localhost in the client bundle' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') $complete @{ 'staticwebassets/App_Plugins/DocTypeRules/entry-point.js' = 'fetch("https://localhost:44401")' }
 } 1 'localhost'
+Invoke-Case 'marker extension of the test site in the package' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') (@($complete) + 'staticwebassets/App_Plugins/DocTypeRulesE2E/marker.js')
+} 1 'DocTypeRulesE2E'
 Invoke-Case 'two packages' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') $complete

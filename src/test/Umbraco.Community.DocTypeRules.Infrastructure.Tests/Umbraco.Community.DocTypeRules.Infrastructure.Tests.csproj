@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="../../code/Umbraco.Community.DocTypeRules.Infrastructure/Umbraco.Community.DocTypeRules.Infrastructure.csproj" />
+    <ProjectReference Include="../../code/Umbraco.Community.DocTypeRules.Persistence.Sqlite/Umbraco.Community.DocTypeRules.Persistence.Sqlite.csproj" />
+    <ProjectReference Include="../../code/Umbraco.Community.DocTypeRules.Persistence.SqlServer/Umbraco.Community.DocTypeRules.Persistence.SqlServer.csproj" />
+  </ItemGroup>
+
+</Project>

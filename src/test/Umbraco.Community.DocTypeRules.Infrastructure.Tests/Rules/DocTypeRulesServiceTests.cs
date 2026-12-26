@@ -1,0 +1,400 @@
+// Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Text.Json;
+using Microsoft.Extensions.Options;
+using Moq;
+using Umbraco.Cms.Core.Configuration.Models;
+using Umbraco.Cms.Core.Models;
+using Umbraco.Cms.Core.Services;
+using Umbraco.Cms.Core.Strings;
+using Umbraco.Community.DocTypeRules.Core.Rules;
+using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
+
+namespace Umbraco.Community.DocTypeRules.Infrastructure.Tests.Rules;
+
+/// <summary>
+/// Tests <see cref="DocTypeRulesService"/> over real content type objects, a mocked content type service and a mocked
+/// store.
+/// </summary>
+internal sealed class DocTypeRulesServiceTests
+{
+    private readonly Dictionary<Guid, IContentType> contentTypes = [];
+    private readonly Dictionary<Guid, DocTypeRuleSet> stored = [];
+    private Mock<IContentTypeService> contentTypeService = null!;
+    private Mock<IDocTypeRulesStore> store = null!;
+    private DocTypeRulesService service = null!;
+
+    /// <summary>
+    /// Builds the service.
+    /// </summary>
+    [SetUp]
+    public void SetUp()
+    {
+        this.contentTypes.Clear();
+        this.stored.Clear();
+
+        this.contentTypeService = new Mock<IContentTypeService>();
+        this.contentTypeService
+            .Setup(s => s.Get(It.IsAny<Guid>()))
+            .Returns((Guid key) => this.contentTypes.GetValueOrDefault(key));
+        this.contentTypeService
+            .Setup(s => s.GetMany(It.IsAny<IEnumerable<Guid>?>()))
+            .Returns((IEnumerable<Guid>? keys) => keys!.Where(this.contentTypes.ContainsKey).Select(key => this.contentTypes[key]).ToList());
+
+        this.store = new Mock<IDocTypeRulesStore>();
+        this.store
+            .Setup(s => s.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid key, CancellationToken _) => this.stored.GetValueOrDefault(key));
+        this.store
+            .Setup(s => s.GetManyAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> keys, CancellationToken _) =>
+                keys.Where(this.stored.ContainsKey).ToDictionary(key => key, key => this.stored[key]));
+
+        this.service = new DocTypeRulesService(this.contentTypeService.Object, this.store.Object);
+    }
+
+    /// <summary>
+    /// A document type that does not exist has no rules to get.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Get_returns_null_for_an_unknown_document_type()
+    {
+        Assert.That(await this.service.GetAsync(Guid.NewGuid(), CancellationToken.None), Is.Null);
+    }
+
+    /// <summary>
+    /// A document type without stored rules has an empty set.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Get_returns_an_empty_set_without_stored_rules()
+    {
+        TestType type = this.Add("page");
+
+        var result = await this.service.GetAsync(type.Key, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result!.Value.Rules.IsEmpty, Is.True);
+            Assert.That(result.Value.Warnings, Is.Empty);
+        });
+    }
+
+    /// <summary>
+    /// The stored rules are returned.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Get_returns_the_stored_set()
+    {
+        TestType type = this.Add("page");
+        var rules = new DocTypeRuleSet();
+        this.stored[type.Key] = rules;
+
+        var result = await this.service.GetAsync(type.Key, CancellationToken.None);
+
+        Assert.That(result!.Value.Rules, Is.SameAs(rules));
+    }
+
+    /// <summary>
+    /// Rules of an unknown document type are not stored.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_rejects_an_unknown_document_type()
+    {
+        SaveRulesResult result = await this.service.SaveAsync(Guid.NewGuid(), new DocTypeRuleSet(), CancellationToken.None);
+
+        Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.DocumentTypeNotFound));
+        this.VerifyNothingStored();
+    }
+
+    /// <summary>
+    /// A property that is not on the document type is rejected.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_rejects_an_unknown_property()
+    {
+        TestType type = this.Add("page");
+        var unknown = Guid.NewGuid();
+        var rules = new DocTypeRuleSet { Properties = { [unknown] = Property() } };
+
+        await this.AssertInvalidAsync(type.Key, rules, unknown);
+    }
+
+    /// <summary>
+    /// A property of a composition belongs to the composition, not to the types that use it.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_rejects_a_property_of_a_composition()
+    {
+        TestType composition = this.Add("seo");
+        TestType type = this.Add("page", composition);
+        var rules = new DocTypeRuleSet { Properties = { [composition.Property] = Property() } };
+
+        await this.AssertInvalidAsync(type.Key, rules, composition.Property);
+    }
+
+    /// <summary>
+    /// A container that is not a group of the document type itself is rejected.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_rejects_a_container_that_is_not_the_types_own()
+    {
+        TestType composition = this.Add("seo");
+        TestType type = this.Add("page", composition);
+        var rules = new DocTypeRuleSet { Containers = { [composition.Container] = Container() } };
+
+        await this.AssertInvalidAsync(type.Key, rules, composition.Container);
+    }
+
+    /// <summary>
+    /// An element type has no document rules.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_rejects_document_rules_on_an_element_type()
+    {
+        TestType type = this.Add("block");
+        type.ContentType.IsElement = true;
+        var rules = new DocTypeRuleSet { Document = Document() };
+
+        SaveRulesResult result = await this.service.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Invalid));
+            Assert.That(result.Errors, Has.Count.EqualTo(1));
+        });
+        this.VerifyNothingStored();
+    }
+
+    /// <summary>
+    /// Rules that fit the document type are stored with the current schema version.
+    /// </summary>
+    /// <param name="isElement">Whether the document type is an element type, which may have property rules.</param>
+    /// <returns>A task.</returns>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Save_stores_a_valid_set(bool isElement)
+    {
+        TestType type = this.Add("page");
+        type.ContentType.IsElement = isElement;
+        var rules = new DocTypeRuleSet
+        {
+            SchemaVersion = 0,
+            Document = isElement ? new DocumentRules() : Document(),
+            Properties = { [type.Property] = Property() },
+            Containers = { [type.Container] = Container() },
+        };
+
+        SaveRulesResult result = await this.service.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved));
+            Assert.That(result.Errors, Is.Empty);
+            Assert.That(result.Warnings, Is.Empty);
+        });
+        this.store.Verify(
+            s => s.SaveAsync(type.Key, It.Is<DocTypeRuleSet>(r => r == rules && r.SchemaVersion == 1), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    /// <summary>
+    /// A document type without compositions has its own rules.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Effective_rules_without_compositions_are_the_own_sections()
+    {
+        TestType type = this.Add("page");
+        this.Store(type);
+
+        IReadOnlyList<EffectiveRules> result = await this.service.GetEffectiveAsync([type.Key], [], CancellationToken.None);
+
+        EffectiveRules effective = result.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(effective.DocumentTypeKey, Is.EqualTo(type.Key));
+            Assert.That(effective.Document, Is.SameAs(this.stored[type.Key].Document));
+            Assert.That(effective.Properties.Keys, Is.EquivalentTo(new[] { type.Property }));
+            Assert.That(effective.Containers.Keys, Is.EquivalentTo(new[] { type.Container }));
+        });
+    }
+
+    /// <summary>
+    /// Property rules come from the type and every composition, nested ones included; the other sections do not.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Effective_rules_merge_the_property_rules_of_all_compositions()
+    {
+        TestType nested = this.Add("nested");
+        TestType composition = this.Add("seo", nested);
+        TestType other = this.Add("social");
+        TestType type = this.Add("page", composition, other);
+        foreach (TestType each in new[] { nested, composition, other, type })
+        {
+            this.Store(each);
+        }
+
+        EffectiveRules effective = (await this.service.GetEffectiveAsync([type.Key], [], CancellationToken.None)).Single();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(effective.Document, Is.SameAs(this.stored[type.Key].Document));
+            Assert.That(
+                effective.Properties.Keys,
+                Is.EquivalentTo(new[] { type.Property, composition.Property, other.Property, nested.Property }));
+            Assert.That(effective.Containers.Keys, Is.EquivalentTo(new[] { type.Container }));
+        });
+    }
+
+    /// <summary>
+    /// A type without stored rules of its own still gets those of its compositions.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Effective_rules_of_a_type_without_rules_include_those_of_its_compositions()
+    {
+        TestType composition = this.Add("seo");
+        TestType type = this.Add("page", composition);
+        this.Store(composition);
+
+        EffectiveRules effective = (await this.service.GetEffectiveAsync([type.Key], [], CancellationToken.None)).Single();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(effective.Document.IsEmpty, Is.True);
+            Assert.That(effective.Properties.Keys, Is.EquivalentTo(new[] { composition.Property }));
+            Assert.That(effective.Containers, Is.Empty);
+        });
+    }
+
+    /// <summary>
+    /// Unknown document types are left out.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Effective_rules_skip_unknown_document_types()
+    {
+        TestType type = this.Add("page");
+
+        IReadOnlyList<EffectiveRules> result =
+            await this.service.GetEffectiveAsync([Guid.NewGuid(), type.Key], [], CancellationToken.None);
+
+        Assert.That(result.Select(r => r.DocumentTypeKey), Is.EqualTo(new[] { type.Key }));
+    }
+
+    /// <summary>
+    /// A key asked for twice gives one result.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Effective_rules_of_a_repeated_key_are_returned_once()
+    {
+        TestType type = this.Add("page");
+
+        IReadOnlyList<EffectiveRules> result = await this.service.GetEffectiveAsync([type.Key, type.Key], [], CancellationToken.None);
+
+        Assert.That(result.Select(r => r.DocumentTypeKey), Is.EqualTo(new[] { type.Key }));
+    }
+
+    /// <summary>
+    /// No keys give no rules. Umbraco reads every document type when asked for an empty list of keys.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Effective_rules_of_no_keys_are_empty_without_reading()
+    {
+        Assert.That(await this.service.GetEffectiveAsync([], [], CancellationToken.None), Is.Empty);
+
+        this.contentTypeService.VerifyNoOtherCalls();
+        this.store.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
+    /// Any number of document types costs one read of the store.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Effective_rules_of_many_types_read_the_store_once()
+    {
+        TestType composition = this.Add("seo");
+        Guid[] keys = [.. Enumerable.Range(0, 12).Select(i => this.Add($"page{i}", composition).Key)];
+
+        IReadOnlyList<EffectiveRules> result = await this.service.GetEffectiveAsync(keys, [], CancellationToken.None);
+
+        Assert.That(result.Select(r => r.DocumentTypeKey), Is.EqualTo(keys));
+        this.store.Verify(s => s.GetManyAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Once);
+        this.store.VerifyNoOtherCalls();
+    }
+
+    private static Dictionary<string, JsonElement> Marker() => new() { ["marker"] = JsonSerializer.SerializeToElement(true) };
+
+    private static DocumentRules Document() => new() { Extra = Marker() };
+
+    private static PropertyRules Property() => new() { Extra = Marker() };
+
+    private static ContainerRules Container() => new() { Extra = Marker() };
+
+    private TestType Add(string alias, params TestType[] compositions)
+    {
+        var shortStringHelper = new DefaultShortStringHelper(Options.Create(new RequestHandlerSettings()));
+
+        var contentType = new ContentType(shortStringHelper, -1) { Alias = alias, Name = alias, Key = Guid.NewGuid() };
+        var group = new PropertyGroup(false) { Alias = alias + "Group", Name = alias, Key = Guid.NewGuid() };
+        contentType.PropertyGroups.Add(group);
+        var property = new PropertyType(shortStringHelper, "Umbraco.TextBox", ValueStorageType.Nvarchar)
+        {
+            Alias = alias + "Title",
+            Name = alias,
+            Key = Guid.NewGuid(),
+        };
+        Assert.That(contentType.AddPropertyType(property, group.Alias), Is.True);
+
+        foreach (TestType composition in compositions)
+        {
+            Assert.That(contentType.AddContentType(composition.ContentType), Is.True);
+        }
+
+        this.contentTypes[contentType.Key] = contentType;
+        return new TestType(contentType, property.Key, group.Key);
+    }
+
+    private void Store(TestType type) =>
+        this.stored[type.Key] = new DocTypeRuleSet
+        {
+            Document = Document(),
+            Properties = { [type.Property] = Property() },
+            Containers = { [type.Container] = Container() },
+        };
+
+    private async Task AssertInvalidAsync(Guid documentTypeKey, DocTypeRuleSet rules, Guid offendingKey)
+    {
+        SaveRulesResult result = await this.service.SaveAsync(documentTypeKey, rules, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Invalid));
+            Assert.That(result.Errors, Has.Count.EqualTo(1));
+            Assert.That(result.Errors.FirstOrDefault(), Does.Contain(offendingKey.ToString()));
+        });
+        this.VerifyNothingStored();
+    }
+
+    private void VerifyNothingStored() =>
+        this.store.Verify(
+            s => s.SaveAsync(It.IsAny<Guid>(), It.IsAny<DocTypeRuleSet>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+
+    private sealed record TestType(ContentType ContentType, Guid Property, Guid Container)
+    {
+        public Guid Key => this.ContentType.Key;
+    }
+}
