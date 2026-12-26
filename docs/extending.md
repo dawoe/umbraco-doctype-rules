@@ -2,7 +2,7 @@
 
 This page describes how to add a rule: a control on a Rules tab, the data it stores, and the code that applies it in the content editor. It is for features inside this package and for other packages.
 
-The package ships two rules: Prevent unpublish and Prevent delete, and Hide preview button and Hide links (see the [README](../README.md#prevent-unpublish-and-prevent-delete)). Their switches are on the Rules tab of a document type; the tab of a property is empty until something registers a control. A complete working example is in [`test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`](../test-sites/Website-V17/App_Plugins/DocTypeRulesE2E): plain JavaScript, a control on each tab and a consumer of the effective rules. It exists for the E2E tests and is not part of the package.
+The package ships two rules: Prevent unpublish and Prevent delete, and Hide preview button and Hide links (see the README: [protection](../README.md#prevent-unpublish-and-prevent-delete), [hiding](../README.md#hide-preview-button-and-hide-links)). Their switches are on the Rules tab of a document type; the tab of a property is empty until something registers a control. A complete working example is in [`test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`](../test-sites/Website-V17/App_Plugins/DocTypeRulesE2E): plain JavaScript, a control on each tab and a consumer of the effective rules. It exists for the E2E tests and is not part of the package.
 
 ## What you can rely on
 
@@ -21,7 +21,7 @@ Internal, and changed without notice:
 
 - All C# types, including `IDocTypeRulesService`, the rules classes and the controllers. There is no supported C# API.
 - The database table and its EF Core model.
-- Every other member of the two contexts, the other manifest aliases, the client classes and the generated client. This includes what the protection rules use to hide menu actions: the condition `DocTypeRules.Condition.NotHiddenByRules` of the hide rules, the condition `DocTypeRules.Condition.DocumentNotProtected` and the global context `DocTypeRules.GlobalContext.ProtectionRules` with its context alias `DocTypeRules.ProtectionRulesContext`.
+- Every other member of the two contexts, the other manifest aliases, the client classes and the generated client. This includes what the protection rules use to hide menu actions: the condition `DocTypeRules.Condition.DocumentNotProtected` and the global context `DocTypeRules.GlobalContext.ProtectionRules` with its context alias `DocTypeRules.ProtectionRulesContext`. It also includes the condition `DocTypeRules.Condition.NotHiddenByRules` of the hide rules.
 
 The package ships no TypeScript declaration files. A TypeScript consumer declares the types it needs itself and creates a context token from the alias, for example `new UmbContextToken('DocTypeRules.WorkspaceContext')`. In plain JavaScript you pass the alias string to `consumeContext`.
 

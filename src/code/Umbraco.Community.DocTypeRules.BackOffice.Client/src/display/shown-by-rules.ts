@@ -10,4 +10,4 @@ const MEMBERS = { preview: 'hidePreview', links: 'hideLinks' } as const;
  * moment on a page whose type hides it. When the rules could not be loaded it is shown: the rule only tidies the screen.
  */
 export const shownByRules = (rule: DisplayRule, rules: EffectiveRules | undefined, loadFailed: boolean): boolean =>
-  loadFailed || (rules !== undefined && rules.document?.[MEMBERS[rule]] !== true);
+  rules !== undefined ? rules.document?.[MEMBERS[rule]] !== true : loadFailed;

@@ -106,7 +106,6 @@ npm run test:e2e
 - The protection handler does not catch exceptions on purpose: a failed operation is better than an unprotected page.
 - A notification handler can run before the rules table exists: package migrations run, and publish content, before `UmbracoApplicationStartingNotification`. `IRuntimeState.Level` is `Run` during them on Umbraco 17.0.0 and lower on 17.4.2, so `ProtectedTypesProvider` checks `Reason` too, but only until that notification (`RulesStartupState`): on 17.0.0 a failed package migration leaves the reason at `UpgradePackageMigrations` on a running site. Test a change here with a boot on an empty database.
 - Umbraco creates entity actions with their conditions for every tree item and collection row in view: what a condition requests, it requests per visible page.
-
 - After a rebuild of the client, restart the test site before E2E: the chunk names change and the running site keeps serving the old list of static files, so every lazy-loaded part of the package 404s.
 - A document type without properties gives its pages an editor without tabs: an E2E test that clicks the Info tab needs a type with a property.
 - In E2E, "not there" is also true before anything loaded. Check absence only after something visible proves that the rules arrived, or after the rules response.

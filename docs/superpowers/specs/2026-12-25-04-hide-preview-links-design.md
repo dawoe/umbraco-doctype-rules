@@ -229,3 +229,7 @@ Where the text above differs, this section and the code are right.
    when loading failed" (five tests).
 4. **Not checked in a browser:** Umbraco versions other than 17.9, and the case where the package's context does not
    start.
+5. **The decision goes by the rules whenever they are known**, and by the failure only while they are not:
+   `rules !== undefined ? member !== true : loadFailed`. The formula under Design let an earlier failed load show the
+   button for an instant on the next page, because the context sets its two values one after the other. The Behaviour
+   table is unchanged.

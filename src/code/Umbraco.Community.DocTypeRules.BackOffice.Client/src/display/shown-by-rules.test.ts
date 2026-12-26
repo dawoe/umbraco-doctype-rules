@@ -31,4 +31,10 @@ describe('shownByRules', () => {
   it.each(['preview', 'links'] as const)('shows %s when the rules could not be loaded', (rule) => {
     expect(shownByRules(rule, undefined, true)).toBe(true);
   });
+
+  // The context sets the rules and the failure in two steps: known rules count, whatever an earlier load did.
+  it('goes by the rules when they are known, also while an earlier failure is still set', () => {
+    expect(shownByRules('preview', rules({ hidePreview: true }), true)).toBe(false);
+    expect(shownByRules('links', rules({ hidePreview: true }), true)).toBe(true);
+  });
 });
