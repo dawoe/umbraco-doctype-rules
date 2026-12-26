@@ -339,12 +339,27 @@ internal sealed class ProtectionDecisionTests
     }
 
     /// <summary>
-    /// The pages below a page in the recycle bin are in the bin already and are not lost.
+    /// Umbraco deletes the pages in the recycle bin too, and refuses that when a page with Prevent delete is below one.
     /// </summary>
     [Test]
-    public void Document_type_skips_the_pages_in_the_recycle_bin()
+    public void Document_type_with_a_page_with_prevent_delete_below_a_trashed_page_is_refused()
     {
         this.Pages([this.freeType], this.Page(this.freeType, trashed: true));
+        this.Below(this.deleteType, publishedOnly: false, count: 1);
+
+        Assert.That(
+            this.decision.DeleteDocumentType("Folder", [(this.freeType, "Folder")], this.types),
+            Is.EqualTo(ProtectionMessages.DocumentTypePagesBelow("Folder", "Prevent delete")));
+    }
+
+    /// <summary>
+    /// The pages below a page in the recycle bin are offline already.
+    /// </summary>
+    [Test]
+    public void Document_type_ignores_prevent_unpublish_below_a_trashed_page()
+    {
+        this.Pages([this.freeType], this.Page(this.freeType, trashed: true));
+        this.Below(this.deleteType, publishedOnly: false, count: 0);
 
         Assert.That(
             this.decision.DeleteDocumentType("Folder", [(this.freeType, "Folder")], this.types),

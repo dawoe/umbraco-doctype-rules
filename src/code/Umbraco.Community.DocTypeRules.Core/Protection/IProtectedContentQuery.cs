@@ -31,7 +31,7 @@ internal interface IProtectedContentQuery
     int CountOfTypes(IReadOnlySet<Guid> documentTypeKeys);
 
     /// <summary>
-    /// Gets the pages of the given types that are not in the recycle bin, read in pages of 500.
+    /// Gets the pages of the given types, those in the recycle bin included, read in pages of 500.
     /// </summary>
     /// <param name="documentTypeKeys">The document types.</param>
     /// <returns>The pages.</returns>

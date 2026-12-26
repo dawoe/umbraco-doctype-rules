@@ -84,12 +84,19 @@ internal static class UmbracoBuilderExtensions
     }
 
     /// <summary>
-    /// Registers what the protection rules need.
+    /// Registers what the protection rules need and the handler that enforces them.
     /// </summary>
     /// <param name="builder">The Umbraco builder.</param>
     private static void AddProtection(IUmbracoBuilder builder)
     {
         builder.Services.AddSingleton<IProtectedTypesProvider, ProtectedTypesProvider>();
         builder.Services.AddSingleton<IProtectedContentQuery, ProtectedContentQuery>();
+        builder.Services.AddSingleton<ProtectionDecision>();
+        builder.AddNotificationAsyncHandler<ContentUnpublishingNotification, ProtectionNotificationHandler>();
+        builder.AddNotificationAsyncHandler<ContentPublishingNotification, ProtectionNotificationHandler>();
+        builder.AddNotificationAsyncHandler<ContentMovingToRecycleBinNotification, ProtectionNotificationHandler>();
+        builder.AddNotificationAsyncHandler<ContentDeletingNotification, ProtectionNotificationHandler>();
+        builder.AddNotificationAsyncHandler<ContentEmptyingRecycleBinNotification, ProtectionNotificationHandler>();
+        builder.AddNotificationAsyncHandler<ContentTypeDeletingNotification, ProtectionNotificationHandler>();
     }
 }

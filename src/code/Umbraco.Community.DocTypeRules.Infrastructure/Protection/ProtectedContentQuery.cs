@@ -64,8 +64,7 @@ internal sealed class ProtectedContentQuery(ICoreScopeProvider scopeProvider, ID
     {
         using ICoreScope scope = this.CreateReadScope();
         IQuery<IContent> query = scopeProvider.CreateQuery<IContent>()
-            .Where(x => ids.Contains(x.ContentTypeId))
-            .Where(x => x.Trashed == false);
+            .Where(x => ids.Contains(x.ContentTypeId));
 
         return documents.GetPage(query, pageIndex, PageSize, out total, filter: null, Ordering.By("id"))
             .Select(content => new PageInfo(

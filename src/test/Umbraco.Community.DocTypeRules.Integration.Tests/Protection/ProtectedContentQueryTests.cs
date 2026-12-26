@@ -100,13 +100,15 @@ internal sealed class ProtectedContentQueryTests : DocTypeRulesTestBase
     }
 
     /// <summary>
-    /// The pages of the types are returned with what the decision needs, without those in the recycle bin.
+    /// The pages of the types are returned with what the decision needs, those in the recycle bin included.
     /// </summary>
     [Test]
-    public void Pages_of_types_leaves_out_trashed_pages()
+    public void Pages_of_types_includes_trashed_pages()
     {
         IContent kept = this.CreatePage("Kept", this.typeB, Constants.System.Root);
         this.Trash(this.child);
+        IContent trashed = this.ContentService.GetById(this.child.Id)!;
+        IContent below = this.ContentService.GetById(this.grandchild.Id)!;
 
         Assert.That(
             this.Query.PagesOfTypes(new HashSet<Guid> { this.typeA.Key, this.typeB.Key }),
@@ -114,6 +116,8 @@ internal sealed class ProtectedContentQueryTests : DocTypeRulesTestBase
             {
                 new PageInfo("Parent", this.typeA.Key, "typeA", this.parent.Path, true, false),
                 new PageInfo("Kept", this.typeB.Key, "typeB", kept.Path, false, false),
+                new PageInfo("Child", this.typeB.Key, "typeB", trashed.Path, true, true),
+                new PageInfo("Grandchild", this.typeB.Key, "typeB", below.Path, false, true),
             }));
     }
 

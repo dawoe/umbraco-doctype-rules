@@ -95,13 +95,9 @@ internal sealed class ProtectionDecision(IProtectedContentQuery query)
 
         foreach (PageInfo page in query.PagesOfTypes(deleted.Select(type => type.Key).ToHashSet()))
         {
-            // The pages below a page in the recycle bin are in the bin already and are not lost.
-            if (page.Trashed)
-            {
-                continue;
-            }
-
-            if (this.ProtectedBelow(page.Path, types, checkUnpublish: true) is { } below)
+            // As in Delete. Pages in the recycle bin count too: Umbraco asks to delete them with the others, and
+            // cannot finish deleting the type when that is refused.
+            if (this.ProtectedBelow(page.Path, types, checkUnpublish: !page.Trashed) is { } below)
             {
                 return ProtectionMessages.DocumentTypePagesBelow(typeName, below.Rule);
             }
