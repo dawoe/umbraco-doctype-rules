@@ -1,0 +1,14 @@
+<Project>
+
+  <!-- version.json holds the version that is released next, with a prerelease label (17.0.0-beta.{height}). A release
+       (PublicRelease=true) publishes that version without the label; Nerdbank.GitVersioning cannot drop it itself. -->
+  <Target Name="UseStableVersionForPublicRelease" AfterTargets="GetBuildVersion" Condition="'$(PublicRelease)' == 'true'">
+    <PropertyGroup>
+      <Version>$(BuildVersionSimple)</Version>
+      <PackageVersion>$(BuildVersionSimple)</PackageVersion>
+      <NuGetPackageVersion>$(BuildVersionSimple)</NuGetPackageVersion>
+      <AssemblyInformationalVersion>$(BuildVersionSimple)+$(GitCommitIdShort)</AssemblyInformationalVersion>
+    </PropertyGroup>
+  </Target>
+
+</Project>

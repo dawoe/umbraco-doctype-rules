@@ -180,17 +180,19 @@ Pull request titles follow `Area: Description (closes #issue)`, with `Fixes #iss
 
 ## Versions and releases
 
-Versions come from git through [Nerdbank.GitVersioning](https://github.com/dotnet/Nerdbank.GitVersioning). `version.json` sets major and minor; the major is the Umbraco major. The patch number is the number of commits since `version.json` last changed, so you never edit a version by hand.
+Versions come from git through [Nerdbank.GitVersioning](https://github.com/dotnet/Nerdbank.GitVersioning). `version.json` holds the version that is released next, with a prerelease label: `17.0.0-beta.{height}`. The major is the Umbraco major. Every build before the release is a prerelease of that version, numbered by the commits since `version.json` last changed: `17.0.0-beta.<n>.g<commit>`. A release publishes the version without the label (`src/Directory.Build.targets` drops it when `PublicRelease` is true).
 
 | Workflow | Runs on | Result |
 |---|---|---|
 | `pr-validation.yml` | Pull requests into `main` or `release/v*` | Build, tests, package check and E2E tests. Publishes nothing. |
-| `ci.yml` | Pushes to `main` or `release/v*` | The same checks, then a prerelease package (`17.0.<n>-g<commit>`) on the MyGet feed `dawoe-umbraco`. Needs the repository secret `MYGET_API_KEY`. |
-| `release.yml` | Started by hand on `main` or `release/v*` | The same checks, then the stable package (`17.0.<n>`) on NuGet, the git tag `v17.0.<n>` and a GitHub release with generated notes. |
+| `ci.yml` | Pushes to `main` or `release/v*` | The same checks, then a prerelease package (`17.0.0-beta.<n>.g<commit>`) on the MyGet feed `dawoe-umbraco`. Needs the repository secret `MYGET_API_KEY`. |
+| `release.yml` | Started by hand on `main` or `release/v*` | The same checks, then the stable package (`17.0.0`) on NuGet, the git tag `v17.0.0`, a GitHub release with generated notes, and a pull request that raises `version.json` to the next patch (`17.0.1-beta.{height}`). |
 
-To release: open the Actions tab, choose **Release**, pick the branch and run it. When a run fails halfway, use **Re-run failed jobs** on that same run: steps that already succeeded are skipped. Do not start a new run after more commits were merged, because that builds a new version and the half-released one never gets its tag and release.
+To release: open the Actions tab, choose **Release**, pick the branch and run it. When a run fails halfway, use **Re-run failed jobs** on that same run: steps that already succeeded are skipped. A new run from a later commit is refused while the version's tag is on another commit.
 
-To raise the minor version, change `version.json` in a pull request.
+After a release, merge the pull request **chore: raise the version to …** that the workflow opened; until then every build still carries the released version number and a second release is refused. GitHub does not run the pull request checks on a pull request opened by a workflow: close and reopen it to start them. The workflow can only open it when the repository setting **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests** is on; otherwise that last step fails and you raise `version.json` by hand.
+
+To raise the minor version instead, change `version.json` in a pull request (for example to `17.1.0-beta.{height}`).
 
 ## Coding rules
 
