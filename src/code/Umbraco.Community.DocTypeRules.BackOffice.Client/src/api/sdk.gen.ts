@@ -2,7 +2,7 @@
 
 import type { Client, Options as Options2, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetEffectiveRulesData, GetEffectiveRulesErrors, GetEffectiveRulesResponses, GetRulesData, GetRulesErrors, GetRulesResponses, UpdateRulesData, UpdateRulesErrors, UpdateRulesResponses } from './types.gen';
+import type { GetEffectiveRulesData, GetEffectiveRulesErrors, GetEffectiveRulesResponses, GetProtectedTypesData, GetProtectedTypesErrors, GetProtectedTypesResponses, GetRulesData, GetRulesErrors, GetRulesResponses, UpdateRulesData, UpdateRulesErrors, UpdateRulesResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean> = Options2<TData, ThrowOnError> & {
     /**
@@ -57,6 +57,19 @@ export const getEffectiveRules = <ThrowOnError extends boolean = true>(options?:
             }
         ],
         url: '/umbraco/doctyperules/api/v1/effective',
+        ...options
+    });
+};
+
+export const getProtectedTypes = <ThrowOnError extends boolean = true>(options?: Options<GetProtectedTypesData, ThrowOnError>) => {
+    return (options?.client ?? client).get<GetProtectedTypesResponses, GetProtectedTypesErrors, ThrowOnError>({
+        security: [
+            {
+                scheme: 'bearer',
+                type: 'http'
+            }
+        ],
+        url: '/umbraco/doctyperules/api/v1/protected-types',
         ...options
     });
 };

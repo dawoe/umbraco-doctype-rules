@@ -1,8 +1,8 @@
 import type { UmbControllerHost } from '@umbraco-cms/backoffice/controller-api';
 import { umbHttpClient } from '@umbraco-cms/backoffice/http-client';
 import { tryExecute } from '@umbraco-cms/backoffice/resources';
-import { getEffectiveRules, getRules, updateRules } from '../api/index.js';
-import type { LoadEffectiveRulesSend, LoadRulesSend, SaveRulesSend } from './rules.api.js';
+import { getEffectiveRules, getProtectedTypes, getRules, updateRules } from '../api/index.js';
+import type { LoadEffectiveRulesSend, LoadProtectedTypesSend, LoadRulesSend, SaveRulesSend } from './rules.api.js';
 
 // The real requests. They go through Umbraco's own HTTP client, which carries the server URL, the authentication and
 // the handling of an expired session. The callers show their own messages, so tryExecute shows none.
@@ -23,3 +23,8 @@ export const createLoadEffectiveRules =
   (host: UmbControllerHost): LoadEffectiveRulesSend =>
   (uniques) =>
     tryExecute(host, getEffectiveRules({ client, throwOnError: true, query: { key: uniques } }), { disableNotifications: true });
+
+export const createLoadProtectedTypes =
+  (host: UmbControllerHost): LoadProtectedTypesSend =>
+  () =>
+    tryExecute(host, getProtectedTypes({ client, throwOnError: true }), { disableNotifications: true });

@@ -4,9 +4,8 @@ import {
   UmbRequestReloadStructureForEntityEvent,
 } from '@umbraco-cms/backoffice/entity-action';
 import { UmbStringState } from '@umbraco-cms/backoffice/observable-api';
-import { EffectiveRulesLoader } from '../effective/effective-rules-loader.js';
 import { RulesSavedEvent } from '../rules/rules-saved.event.js';
-import type { EffectiveRules } from '../rules/types.js';
+import type { ProtectedTypes } from '../rules/types.js';
 import type { ProtectedAction } from './action-permitted.js';
 import { DocumentNotProtectedCondition } from './document-not-protected.condition.js';
 import { UMB_DOCTYPE_PROTECTION_RULES_CONTEXT } from './protection-rules.context-token.js';
@@ -65,8 +64,18 @@ const serverState = (state: string) => mocks.getItemDocument.mockResolvedValue({
 
 const settled = () => new Promise((resolve) => setTimeout(resolve));
 
-/** Which rules each document type has; a type that is not here cannot be loaded. */
-let types: Record<string, Record<string, boolean>>;
+type Rules = { preventUnpublish?: boolean; preventDelete?: boolean };
+
+/** Which rules each document type has. */
+let types: Record<string, Rules>;
+
+const protectedTypes = (rules: Record<string, Rules>): ProtectedTypes => {
+  const having = (rule: keyof Rules) => new Set(Object.keys(rules).filter((type) => rules[type]![rule]));
+  return { preventUnpublish: having('preventUnpublish'), preventDelete: having('preventDelete') };
+};
+
+const useRules = (getProtectedTypes: () => Promise<ProtectedTypes | undefined>) =>
+  mocks.contexts.set(UMB_DOCTYPE_PROTECTION_RULES_CONTEXT, { getProtectedTypes });
 
 const open = (unique: string | null = 'page', entityType = 'document') => {
   const current = new UmbStringState<string | null>(unique);
@@ -90,9 +99,7 @@ describe('DocumentNotProtectedCondition', () => {
     mocks.getItemDocument.mockReset();
     mocks.requestItems.mockReset();
     types = { free: {}, keep: { preventUnpublish: true }, stay: { preventDelete: true } };
-    mocks.contexts.set(UMB_DOCTYPE_PROTECTION_RULES_CONTEXT, {
-      forContentType: async (unique: string) => types[unique] && { document: types[unique] },
-    });
+    useRules(async () => protectedTypes(types));
   });
 
   const permittedFor = async (rule: ProtectedAction, type: string, state = 'Draft') => {
@@ -104,23 +111,42 @@ describe('DocumentNotProtectedCondition', () => {
     return subject.permitted;
   };
 
-  it('is_permitted_before_anything_is_known', () => {
+  it('is_permitted_before_anything_is_known', async () => {
     open();
     mocks.requestItems.mockReturnValue(new Promise(() => {}));
 
-    expect(condition('unpublish').permitted).toBe(true);
+    const subject = condition('unpublish');
+    expect(subject.permitted).toBe(true);
+    await settled();
+    expect(subject.permitted).toBe(true);
     expect(mocks.requestItems).toHaveBeenCalledWith(['page']);
   });
 
-  it('is permitted without an entity', () => {
+  it.each<[ProtectedAction, Record<string, Rules>]>([
+    ['unpublish', {}],
+    ['trash', {}],
+    ['delete', {}],
+    ['unpublish', { stay: { preventDelete: true } }],
+    ['delete', { keep: { preventUnpublish: true } }],
+  ])('does not ask for the page when no type has a rule against %s', async (rule, stored) => {
+    types = stored;
+
+    expect(await permittedFor(rule, 'keep', 'Published')).toBe(true);
+    expect(mocks.requestItems).not.toHaveBeenCalled();
+    expect(mocks.getItemDocument).not.toHaveBeenCalled();
+  });
+
+  it('is permitted without an entity', async () => {
     expect(condition('unpublish').permitted).toBe(true);
+    await settled();
     expect(mocks.requestItems).not.toHaveBeenCalled();
   });
 
-  it('is permitted for an entity that is not a document, without asking', () => {
+  it('is permitted for an entity that is not a document, without asking', async () => {
     open('page', 'media');
 
     expect(condition('trash').permitted).toBe(true);
+    await settled();
     expect(mocks.requestItems).not.toHaveBeenCalled();
   });
 
@@ -187,7 +213,9 @@ describe('DocumentNotProtectedCondition', () => {
   });
 
   it('stays_permitted_when_the_rules_cannot_be_loaded', async () => {
-    expect(await permittedFor('unpublish', 'unknown')).toBe(true);
+    useRules(async () => undefined);
+
+    expect(await permittedFor('unpublish', 'keep')).toBe(true);
   });
 
   it('stays_permitted_when_the_page_cannot_be_loaded', async () => {
@@ -208,6 +236,7 @@ describe('DocumentNotProtectedCondition', () => {
         : Promise.resolve(answer('second', 'free')),
     );
     const subject = condition('unpublish');
+    await settled();
 
     current.setValue('second');
     await settled();
@@ -290,6 +319,7 @@ describe('DocumentNotProtectedCondition', () => {
     mocks.requestItems.mockReturnValue(new Promise(() => {}));
 
     reload('page');
+    await settled();
 
     expect(mocks.requestItems).toHaveBeenCalledTimes(2);
     expect(subject.permitted).toBe(false);
@@ -305,31 +335,35 @@ describe('DocumentNotProtectedCondition', () => {
     expect(subject.permitted).toBe(true);
   });
 
-  /** A rules context that keeps what it loaded until a save is announced, listening after the condition does. */
-  const cachingRules = (request: (uniques: string[]) => Promise<EffectiveRules[] | undefined>) => {
-    const loader = new EffectiveRulesLoader(request, () => {});
-    mocks.contexts.set(UMB_DOCTYPE_PROTECTION_RULES_CONTEXT, {
-      forContentType: async (unique: string) => {
-        await loader.load([unique]);
-        return loader.get(unique);
-      },
-    });
-    return () =>
-      events.addEventListener(RulesSavedEvent.TYPE, (event) => loader.forget((event as RulesSavedEvent).unique));
+  /** A rules context that keeps its answer until a save is announced, listening after the condition does. */
+  const cachingRules = (request: () => Promise<ProtectedTypes>) => {
+    let kept: Promise<ProtectedTypes> | undefined;
+    useRules(() => (kept ??= request()));
+    return () => events.addEventListener(RulesSavedEvent.TYPE, () => (kept = undefined));
   };
 
-  const effective = (document: Record<string, boolean>): EffectiveRules[] => [
-    { documentTypeKey: 'keep', document, properties: {}, containers: {} },
-  ];
-
   it('takes the saved rules, also when it hears of the save before the rules context does', async () => {
-    let document: Record<string, boolean> = {};
-    const listen = cachingRules(async () => effective(document));
+    types = { stay: { preventUnpublish: true } };
+    const listen = cachingRules(async () => protectedTypes(types));
     const subject = await opened('unpublish', 'Draft');
     listen();
     expect(subject.permitted).toBe(true);
 
-    document = { preventUnpublish: true };
+    types.keep = { preventUnpublish: true };
+    events.dispatchEvent(new RulesSavedEvent('keep', {}));
+    await settled();
+
+    expect(subject.permitted).toBe(false);
+  });
+
+  it('takes the first rule of the site, when the type of the page was never needed before', async () => {
+    types = {};
+    const listen = cachingRules(async () => protectedTypes(types));
+    const subject = await opened('unpublish', 'Draft');
+    listen();
+    expect(subject.permitted).toBe(true);
+
+    types.keep = { preventUnpublish: true };
     events.dispatchEvent(new RulesSavedEvent('keep', {}));
     await settled();
 
@@ -337,15 +371,15 @@ describe('DocumentNotProtectedCondition', () => {
   });
 
   it('takes the saved rules when they were saved while loading', async () => {
-    const answers: Array<(items: EffectiveRules[]) => void> = [];
+    const answers: Array<(types: ProtectedTypes) => void> = [];
     const listen = cachingRules(() => new Promise((resolve) => answers.push(resolve)));
     const subject = await opened('unpublish', 'Draft');
     listen();
 
     events.dispatchEvent(new RulesSavedEvent('keep', {}));
     await settled();
-    answers[1](effective({ preventUnpublish: true }));
-    answers[0](effective({}));
+    answers[1]!(protectedTypes({ keep: { preventUnpublish: true } }));
+    answers[0]!(protectedTypes({}));
     await settled();
 
     expect(subject.permitted).toBe(false);
@@ -353,11 +387,13 @@ describe('DocumentNotProtectedCondition', () => {
 
   it('ignores rules that arrive late for a previous page', async () => {
     const current = open('first');
-    let late!: (rules: unknown) => void;
-    mocks.contexts.set(UMB_DOCTYPE_PROTECTION_RULES_CONTEXT, {
-      forContentType: (type: string) =>
-        type === 'keep' ? new Promise((resolve) => (late = resolve)) : Promise.resolve({ document: {} }),
-    });
+    let late!: (types: ProtectedTypes) => void;
+    useRules(
+      vi
+        .fn()
+        .mockReturnValueOnce(new Promise((resolve) => (late = resolve)))
+        .mockImplementation(async () => protectedTypes({ keep: { preventUnpublish: true } })),
+    );
     mocks.requestItems.mockImplementation(async ([unique]: string[]) =>
       answer(unique!, unique === 'first' ? 'keep' : 'free'),
     );
@@ -366,7 +402,7 @@ describe('DocumentNotProtectedCondition', () => {
 
     current.setValue('second');
     await settled();
-    late({ document: { preventUnpublish: true } });
+    late(protectedTypes({ keep: { preventUnpublish: true }, free: { preventUnpublish: true } }));
     await settled();
 
     expect(subject.permitted).toBe(true);

@@ -16,7 +16,6 @@ import { DocumentService } from '@umbraco-cms/backoffice/external/backend-api';
 import { mergeObservables } from '@umbraco-cms/backoffice/observable-api';
 import { tryExecute } from '@umbraco-cms/backoffice/resources';
 import { RulesSavedEvent } from '../rules/rules-saved.event.js';
-import { readProtection } from './protection-members.js';
 import { isActionPermitted, isPublished, type ProtectedAction } from './action-permitted.js';
 import { UMB_DOCTYPE_PROTECTION_RULES_CONTEXT } from './protection-rules.context-token.js';
 
@@ -113,7 +112,8 @@ export class DocumentNotProtectedCondition extends UmbConditionBase<DocumentNotP
   };
 
   #onRulesSaved = (event: Event): void => {
-    if ((event as RulesSavedEvent).unique === this.#documentType) {
+    // The type of the page is not known as long as no type has the rule.
+    if (!this.#documentType || (event as RulesSavedEvent).unique === this.#documentType) {
       void this.#check();
     }
   };
@@ -124,6 +124,28 @@ export class DocumentNotProtectedCondition extends UmbConditionBase<DocumentNotP
     const rules = this.#rules;
 
     if (!unique || !rules) {
+      this.permitted = true;
+      return;
+    }
+
+    // Every listener of a save has to run first, the one that makes the rules context ask again included.
+    await Promise.resolve();
+    const types = request === this.#request ? await rules.getProtectedTypes() : undefined;
+
+    if (request !== this.#request) {
+      return;
+    }
+
+    // Umbraco runs this for every page in view, so the page is only looked up when a type has a rule that matters.
+    if (
+      !types ||
+      isActionPermitted(this.config.rule, {
+        preventUnpublish: types.preventUnpublish.size > 0,
+        preventDelete: types.preventDelete.size > 0,
+        published: true,
+      })
+    ) {
+      this.#dependsOnPublished = false;
       this.permitted = true;
       return;
     }
@@ -143,19 +165,10 @@ export class DocumentNotProtectedCondition extends UmbConditionBase<DocumentNotP
 
     this.#documentType = documentType;
 
-    // Asked after the item, so every listener of a save, the one that forgets the type included, has run.
-    const effective = await rules.forContentType(documentType);
-
-    if (request !== this.#request) {
-      return;
-    }
-
-    if (!effective) {
-      this.permitted = true;
-      return;
-    }
-
-    const protection = readProtection(effective.document);
+    const protection = {
+      preventUnpublish: types.preventUnpublish.has(documentType),
+      preventDelete: types.preventDelete.has(documentType),
+    };
     // Only then is the published state needed, and asked for.
     this.#dependsOnPublished =
       this.config.rule === 'trash' && protection.preventUnpublish && !protection.preventDelete;

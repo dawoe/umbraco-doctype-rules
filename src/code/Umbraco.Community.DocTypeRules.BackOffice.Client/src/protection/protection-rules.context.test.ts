@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RulesSavedEvent } from '../rules/rules-saved.event.js';
-import type { EffectiveRules } from '../rules/types.js';
 import { UMB_DOCTYPE_PROTECTION_RULES_CONTEXT } from './protection-rules.context-token.js';
 import { DocTypeRulesProtectionRulesContext } from './protection-rules.context.js';
 
@@ -29,9 +28,7 @@ vi.mock('@umbraco-cms/backoffice/context-api', () => ({
   },
 }));
 vi.mock('@umbraco-cms/backoffice/action', () => ({ UMB_ACTION_EVENT_CONTEXT: 'action' }));
-vi.mock('../rules/rules.requests.js', () => ({ createLoadEffectiveRules: () => mocks.send }));
-
-const rulesOf = (key: string): EffectiveRules => ({ documentTypeKey: key, document: { of: key }, properties: {}, containers: {} });
+vi.mock('../rules/rules.requests.js', () => ({ createLoadProtectedTypes: () => mocks.send }));
 
 const setup = () => {
   const events = new EventTarget();
@@ -46,58 +43,68 @@ describe('protection rules context', () => {
   beforeEach(() => {
     mocks.contexts.clear();
     mocks.send.mockReset();
-    mocks.send.mockImplementation(async (keys: string[]) => ({ data: { items: keys.map(rulesOf) } }));
+    mocks.send.mockResolvedValue({ data: { preventUnpublish: ['a'], preventDelete: ['a', 'b'] } });
   });
 
-  it('asks_once_per_type', async () => {
+  it('asks once for all types', async () => {
     const { context } = setup();
 
-    const answers = await Promise.all([context.forContentType('a'), context.forContentType('a')]);
+    const answers = await Promise.all([context.getProtectedTypes(), context.getProtectedTypes()]);
+    answers.push(await context.getProtectedTypes());
 
-    expect(answers).toEqual([rulesOf('a'), rulesOf('a')]);
-    expect(await context.forContentType('a')).toEqual(rulesOf('a'));
-    expect(mocks.send.mock.calls).toEqual([[['a']]]);
+    for (const answer of answers) {
+      expect(answer).toEqual({ preventUnpublish: new Set(['a']), preventDelete: new Set(['a', 'b']) });
+    }
+    expect(mocks.send).toHaveBeenCalledTimes(1);
   });
 
-  it('asks_again_after_the_rules_of_that_type_were_saved', async () => {
+  it('asks again after rules were saved', async () => {
     const { context, saved } = setup();
-    await context.forContentType('a');
+    await context.getProtectedTypes();
+    mocks.send.mockResolvedValue({ data: { preventUnpublish: [], preventDelete: [] } });
 
     saved('a');
-    await context.forContentType('a');
 
-    expect(mocks.send.mock.calls).toEqual([[['a']], [['a']]]);
+    expect(await context.getProtectedTypes()).toEqual({ preventUnpublish: new Set(), preventDelete: new Set() });
+    expect(mocks.send).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps_other_types_after_a_save', async () => {
+  it('does not keep an answer from before a save that arrives after it', async () => {
     const { context, saved } = setup();
-    await context.forContentType('a');
-    await context.forContentType('b');
+    let late!: (answer: unknown) => void;
+    mocks.send.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    const before = context.getProtectedTypes();
 
     saved('a');
-    await context.forContentType('b');
+    const after = context.getProtectedTypes();
+    late({ error: { status: 500 } });
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => {});
+    await before;
+    await after;
+    await context.getProtectedTypes();
 
-    expect(mocks.send.mock.calls).toEqual([[['a']], [['b']]]);
+    expect(mocks.send).toHaveBeenCalledTimes(2);
   });
 
   it('stops listening for saved rules when destroyed', async () => {
     const { context, saved } = setup();
-    await context.forContentType('a');
+    await context.getProtectedTypes();
 
     context.destroy();
     saved('a');
-    await context.forContentType('a');
+    await context.getProtectedTypes();
 
     expect(mocks.send).toHaveBeenCalledTimes(1);
   });
 
-  it('gives undefined when loading failed', async () => {
+  it('gives undefined when loading failed, and asks again the next time', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mocks.send.mockResolvedValueOnce({ error: { status: 500 } });
     const { context } = setup();
 
-    expect(await context.forContentType('a')).toBeUndefined();
+    expect(await context.getProtectedTypes()).toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(1);
+    expect(await context.getProtectedTypes()).toBeDefined();
     warn.mockRestore();
   });
 

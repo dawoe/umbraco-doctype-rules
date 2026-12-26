@@ -29,8 +29,6 @@ $complete = @(
     'staticwebassets/App_Plugins/DocTypeRules/protection-rules.context-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/protection-rules.context-token-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/document-not-protected.condition-AbC123_-.js',
-    'staticwebassets/App_Plugins/DocTypeRules/effective-rules-loader-AbC123_-.js',
-    'staticwebassets/App_Plugins/DocTypeRules/protection-members-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/rules-saved.event-AbC123_-.js',
     'logo.png',
     'readme.md'

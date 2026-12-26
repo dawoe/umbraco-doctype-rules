@@ -20,6 +20,9 @@ export type RuleWarning = RuleWarningModel;
 /** The rules that apply to content of one document type, including those of its compositions. */
 export type EffectiveRules = EffectiveRulesModel;
 
+/** The document types that have a protection rule, per rule. */
+export type ProtectedTypes = { preventUnpublish: ReadonlySet<string>; preventDelete: ReadonlySet<string> };
+
 export type LoadResult =
   | { kind: 'loaded'; rules: RuleSet; warnings: RuleWarning[] }
   | { kind: 'notFound' }
