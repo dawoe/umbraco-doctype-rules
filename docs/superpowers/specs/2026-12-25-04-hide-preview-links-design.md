@@ -1,7 +1,7 @@
 # Spec 4: Hide preview / links
 
 Parent: [overall design](2026-12-25-doctype-rules-overall-design.md). Depends on: spec 2 (foundation, built).
-GitHub issue: #5. Status: full spec, not built.
+GitHub issue: #5. Status: built; see [As built](#as-built).
 
 Lines marked **(my call)** were decided by the author of this spec, not by the product owner. Everything about
 Umbraco's behaviour comes from reading the Umbraco 17.4.2 client source, not from running it; the plan must prove
@@ -216,3 +216,16 @@ docs.
 ## Inspiration
 
 None of the listed packages.
+
+## As built
+
+Where the text above differs, this section and the code are right.
+
+1. **The OpenAPI filter needed no change.** It already makes every member of `DocumentRulesModel` that is left out
+   when off optional.
+2. **Browser tests and the wait.** On a page that hides both, nothing visible proves that its rules arrived. Those
+   checks wait for the rules response and one second. The other checks first look at what must be visible.
+3. **The browser tests were seen failing** with the decision forced to "always shown" (five tests) and to "shown only
+   when loading failed" (five tests).
+4. **Not checked in a browser:** Umbraco versions other than 17.9, and the case where the package's context does not
+   start.

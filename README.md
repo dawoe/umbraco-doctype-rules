@@ -4,9 +4,9 @@
 
 Editor guardrails you configure on the document type itself, for the Umbraco backoffice. NuGet id: `Umbraco.Community.DocTypeRules`.
 
-> **Status: in development. One rule works: [Prevent unpublish and Prevent delete](#prevent-unpublish-and-prevent-delete).** The other rules below are planned. There is no stable release.
+> **Status: in development. Two rules work: [Prevent unpublish and Prevent delete](#prevent-unpublish-and-prevent-delete), and [Hide preview button and Hide links](#hide-preview-button-and-hide-links).** The other rules below are planned. There is no stable release.
 >
-> Installing the package gives you a **Rules** tab on document types and in the settings of their properties, and the package's own database table and API. The tab on a document type has the two protection switches; the tab of a property is still empty. Nothing changes for editors until you switch a rule on. Other packages can add controls to these tabs, see [Extending Doctype Rules](docs/extending.md).
+> Installing the package gives you a **Rules** tab on document types and in the settings of their properties, and the package's own database table and API. The tab on a document type has the switches of those rules; the tab of a property is still empty. Nothing changes for editors until you switch a rule on. Other packages can add controls to these tabs, see [Extending Doctype Rules](docs/extending.md).
 
 ## Prevent unpublish and Prevent delete
 
@@ -67,13 +67,33 @@ Limits:
 - On sites where a document type has one of these rules, the backoffice sends one small request for each page it shows in the tree or in a collection, once per page. For the published state of a page with Prevent unpublish it sends one more. Sites without these rules send no such requests.
 - On Umbraco 17.0.0, the content type service reports success when it refuses to delete a document type. The document type and its pages stay. What the backoffice shows there has not been checked.
 
+## Hide preview button and Hide links
+
+Not every page is a page. A settings node or a data folder has nothing to preview and no address worth showing. Mark its document type and the content editor no longer offers either.
+
+Open the document type in the Settings section, go to the **Rules** tab, and find the box **Content editor**. It has two switches, both off by default:
+
+- **Hide preview button**: the **Save and preview** button, with its menu of preview options, is not shown on pages of this type.
+- **Hide links**: the **Links** box on the Info tab is not shown on pages of this type.
+
+Save the document type. The rule counts for all pages of that type and for every user, administrators included. Element types have no such switches. A rule set on a composition does not apply to the document types that use it.
+
+**This tidies the screen. It is not access control.** Nothing is enforced on the server:
+
+- A preview address that someone already has keeps working.
+- The address of a page is still shown elsewhere, for example in a link picker and on the redirect dashboard.
+- A preview button that another package adds under its own name is not hidden.
+
+To never show the button or the box for a moment on a page that hides it, the content editor shows both only once it knows the rules of the page's document type. So on every page they appear a moment after the rest of the editor. When the rules cannot be loaded, both are shown.
+
+A rule you change in the Settings section shows when you open the page in the Content section afterwards. A content editor that stays open does not follow: one in another browser tab or of another user, and the one behind the document type dialog that opens from a page's Info tab. They show the change after leaving the Content section or a refresh.
+
 ## Planned rules
 
 All rules are set on the document type (or on one of its properties) and saved with the document type's own Save button.
 
 | Rule | What it does |
 |---|---|
-| Hide preview / links | Hides the preview button and the links box for the type. |
 | Creation restrictions | Allow a type once in the CMS, once under its parent, or once under an ancestor of a chosen type. |
 | Hide and read-only per user group | Hides a property, tab or group, or makes a property read-only, for chosen user groups. Keeps the editing screen tidy; it is not access control. |
 | Conditional display | Shows a property only when another property has a certain value, also inside blocks. |
