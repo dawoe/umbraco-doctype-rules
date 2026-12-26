@@ -34,6 +34,16 @@ describe('entry point', () => {
     expect(manifests).toContainEqual(expect.objectContaining({ alias: 'DocTypeRules.DocumentEditor.Protection' }));
   });
 
+  it('registers the display control', () => {
+    expect(manifests).toContainEqual(expect.objectContaining({ alias: 'DocTypeRules.DocumentEditor.Display' }));
+  });
+
+  it('shows the protection control before the display control', () => {
+    const weight = (alias: string) => (manifests.find((m) => m.alias === alias) as { weight?: number }).weight ?? 0;
+
+    expect(weight('DocTypeRules.DocumentEditor.Protection')).toBeGreaterThan(weight('DocTypeRules.DocumentEditor.Display'));
+  });
+
   it('registers the English texts', () => {
     expect(manifests).toContainEqual(expect.objectContaining({ type: 'localization', meta: { culture: 'en' } }));
     expect(Object.keys(en.docTypeRules)).toEqual([
@@ -57,6 +67,11 @@ describe('entry point', () => {
       'preventUnpublishDescription',
       'preventDelete',
       'preventDeleteDescription',
+      'displayHeadline',
+      'hidePreview',
+      'hidePreviewDescription',
+      'hideLinks',
+      'hideLinksDescription',
     ]);
   });
 });
