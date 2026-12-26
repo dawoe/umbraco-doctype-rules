@@ -18,11 +18,13 @@ namespace Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
 /// <param name="providerSelector">The database provider selector.</param>
 /// <param name="connectionStrings">Umbraco's connection string options.</param>
 /// <param name="serviceProvider">The service provider; the context factory is resolved from it after a provider matched.</param>
+/// <param name="startup">Is told that the site runs, whether or not the migration succeeds.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class RulesMigrationHandler(
     RulesDatabaseProviderSelector providerSelector,
     IOptionsMonitor<ConnectionStrings> connectionStrings,
     IServiceProvider serviceProvider,
+    RulesStartupState startup,
     ILogger<RulesMigrationHandler> logger)
     : INotificationAsyncHandler<UmbracoApplicationStartingNotification>
 {
@@ -39,6 +41,8 @@ internal sealed class RulesMigrationHandler(
         {
             return;
         }
+
+        startup.MarkStarted();
 
         try
         {

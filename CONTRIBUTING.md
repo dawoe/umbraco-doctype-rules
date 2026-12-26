@@ -171,7 +171,7 @@ Prevent unpublish and Prevent delete, server:
 - Code that suppresses notifications, and direct database changes, are not stopped.
 - A refused scheduled unpublish is not retried. Umbraco clears the date and only the log shows the refusal.
 - A document type whose stored rules cannot be read counts as having both rules (logged as an error). Its Rules tab shows both rules off, and the refusal says to switch the rule off. To repair it, switch a rule on, save, switch off what is not wanted and save again. Saving without a change does not repair it. Any other rules in the record are lost.
-- When the rules table cannot be read on a running site, unpublishing and deleting fail for every page; a publish still works. While Umbraco is starting or running migrations, nothing is protected in that case.
+- When the rules table cannot be read on a running site, unpublishing and deleting fail for every page; a publish still works. Until Umbraco has finished starting, its migrations included, nothing is protected in that case.
 - Moving a protected published page under an unpublished page, and deleting a language of a protected page, are not refused.
 - Emptying a large recycle bin costs one count query per top-level page in the bin when a document type has Prevent delete.
 - Deleting a document type with pages loads all those pages, with their properties, and can run two count queries for each. This only happens while some document type has a rule.

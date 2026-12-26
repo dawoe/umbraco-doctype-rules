@@ -18,6 +18,7 @@ namespace Umbraco.Community.DocTypeRules.Infrastructure.Tests;
 internal sealed class RulesMigrationHandlerTests
 {
     private Mock<ILogger<RulesMigrationHandler>> logger = null!;
+    private RulesStartupState startup = null!;
     private int migrations;
 
     /// <summary>
@@ -27,6 +28,7 @@ internal sealed class RulesMigrationHandlerTests
     public void SetUp()
     {
         this.logger = new Mock<ILogger<RulesMigrationHandler>>();
+        this.startup = new RulesStartupState();
         this.migrations = 0;
     }
 
@@ -42,6 +44,7 @@ internal sealed class RulesMigrationHandlerTests
         await HandleAsync(handler, RuntimeLevel.Run);
 
         Assert.That(this.migrations, Is.EqualTo(1));
+        Assert.That(this.startup.IsStarted, Is.True);
         this.VerifyErrorsLogged(Times.Never());
     }
 
@@ -62,6 +65,7 @@ internal sealed class RulesMigrationHandlerTests
         await HandleAsync(handler, level);
 
         Assert.That(this.migrations, Is.Zero);
+        Assert.That(this.startup.IsStarted, Is.False);
         this.VerifyErrorsLogged(Times.Never());
     }
 
@@ -77,6 +81,7 @@ internal sealed class RulesMigrationHandlerTests
         await HandleAsync(handler, RuntimeLevel.Run);
 
         Assert.That(this.migrations, Is.Zero);
+        Assert.That(this.startup.IsStarted, Is.True);
         this.VerifyErrorsLogged(Times.Once());
     }
 
@@ -92,6 +97,7 @@ internal sealed class RulesMigrationHandlerTests
 
         await HandleAsync(handler, RuntimeLevel.Run);
 
+        Assert.That(this.startup.IsStarted, Is.True);
         this.VerifyErrorsLogged(Times.Once());
     }
 
@@ -114,6 +120,7 @@ internal sealed class RulesMigrationHandlerTests
             new RulesDatabaseProviderSelector([new SqliteRulesDatabaseProvider()]),
             connectionStrings.Object,
             serviceProvider.Object,
+            this.startup,
             this.logger.Object)
         {
             MigrateAsync = (_, _) =>

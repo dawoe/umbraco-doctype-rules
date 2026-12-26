@@ -6,6 +6,7 @@ using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Community.DocTypeRules.Core.Protection;
 using Umbraco.Community.DocTypeRules.Core.Rules;
+using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
 using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
 
 namespace Umbraco.Community.DocTypeRules.Infrastructure.Protection;
@@ -16,12 +17,14 @@ namespace Umbraco.Community.DocTypeRules.Infrastructure.Protection;
 /// </summary>
 /// <param name="store">The rules store.</param>
 /// <param name="cache">The rules cache; its generation tells whether the kept answer is still current.</param>
-/// <param name="runtimeState">Tells whether Umbraco is still starting.</param>
+/// <param name="runtimeState">Umbraco's runtime level and the reason for it.</param>
+/// <param name="startup">Tells whether Umbraco's start-up is done.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class ProtectedTypesProvider(
     IDocTypeRulesStore store,
     DocTypeRulesCache cache,
     IRuntimeState runtimeState,
+    RulesStartupState startup,
     ILogger<ProtectedTypesProvider> logger) : IProtectedTypesProvider
 {
     // One reference, so concurrent calls never see the generation of one read with the types of another.
@@ -71,10 +74,12 @@ internal sealed class ProtectedTypesProvider(
     }
 
     // Package migrations can change content before the rules table is created. Umbraco 17.0 runs them at level Run, so
-    // the level alone does not tell; the reason is an upgrade until they are done.
+    // the level alone does not tell. The reason counts during start-up only: after a failed package migration it stays
+    // an upgrade on a site that runs.
     private bool IsStarting() =>
         runtimeState.Level < RuntimeLevel.Run
-        || runtimeState.Reason is RuntimeLevelReason.UpgradeMigrations or RuntimeLevelReason.UpgradePackageMigrations;
+        || (!startup.IsStarted
+            && runtimeState.Reason is RuntimeLevelReason.UpgradeMigrations or RuntimeLevelReason.UpgradePackageMigrations);
 
     private sealed record Snapshot(long Generation, ProtectedTypes Types);
 }

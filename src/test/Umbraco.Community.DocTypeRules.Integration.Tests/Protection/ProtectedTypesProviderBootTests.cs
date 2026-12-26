@@ -15,6 +15,13 @@ namespace Umbraco.Community.DocTypeRules.Integration.Tests.Protection;
 internal sealed class ProtectedTypesProviderBootTests : DocTypeRulesTestBase
 {
     /// <summary>
+    /// After the boot the site counts as started, so rules that cannot be read no longer mean that nothing is protected.
+    /// </summary>
+    [Test]
+    public void The_site_counts_as_started_after_the_boot() =>
+        Assert.That(this.GetRequiredService<RulesStartupState>().IsStarted, Is.True);
+
+    /// <summary>
     /// A rule saved through the store shows in the next answer.
     /// </summary>
     /// <returns>A task.</returns>

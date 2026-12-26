@@ -310,9 +310,11 @@ differs, this section and the code are right.
    takes no language offline does not read the rules at all. For the other operations: when the rules cannot be read
    while Umbraco is starting or upgrading, nothing is protected, a warning is logged and the answer is not kept. On a
    running site the operation fails and an error is logged. Umbraco 17.0.0 runs package migrations at runtime level
-   `Run`, so the reason of the level is checked too.
+   `Run`, so the reason of the level is checked too, but only until start-up is done: after a failed package migration
+   the reason stays an upgrade on a site that runs.
 10. **A stored row that cannot be read** protects its document type with both rules, and an error is logged that names
-    the type and the repair: save its rules again. Before, such a type was not protected.
+    the type and the repair: switch a rule on on its Rules tab and save, then switch off what is not wanted and save
+    again. A save without a change sends no rules and repairs nothing. Before, such a type was not protected.
 11. **An endpoint for the protected types**, `GET /protected-types`, which "no new endpoint" under Approaches did not
     foresee. The condition runs for every visible page, and without the endpoint it had to look up each page, also on
     sites without any protection rule. Measured with 40 children in view and no rule: 40 item requests before, none

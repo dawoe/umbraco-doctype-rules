@@ -104,7 +104,7 @@ npm run test:e2e
 - Deleting a document type raises `ContentDeletingNotification` for its pages, trashed ones too, and Umbraco ignores a cancellation; pages below them are moved to the bin without a cancelable notification. Refuse in `ContentTypeDeletingNotification`.
 - Umbraco 17.0.0 returns Success for a cancelled document type deletion (17.4.2 returns `CancelledByNotification`), so tests assert state and message.
 - The protection handler does not catch exceptions on purpose: a failed operation is better than an unprotected page.
-- A notification handler can run before the rules table exists: package migrations run, and publish content, before `UmbracoApplicationStartingNotification`. `IRuntimeState.Level` is `Run` during them on Umbraco 17.0.0 and lower on 17.4.2, so check `Reason` too (`ProtectedTypesProvider`). Test a change here with a boot on an empty database.
+- A notification handler can run before the rules table exists: package migrations run, and publish content, before `UmbracoApplicationStartingNotification`. `IRuntimeState.Level` is `Run` during them on Umbraco 17.0.0 and lower on 17.4.2, so `ProtectedTypesProvider` checks `Reason` too, but only until that notification (`RulesStartupState`): on 17.0.0 a failed package migration leaves the reason at `UpgradePackageMigrations` on a running site. Test a change here with a boot on an empty database.
 - Umbraco creates entity actions with their conditions for every tree item and collection row in view: what a condition requests, it requests per visible page.
 
 ## Left to the feature specs

@@ -7,6 +7,7 @@ using Umbraco.Cms.Core.Cache;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Community.DocTypeRules.Core.Protection;
 using Umbraco.Community.DocTypeRules.Core.Rules;
+using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
 using Umbraco.Community.DocTypeRules.Infrastructure.Protection;
 using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
 
@@ -21,6 +22,7 @@ internal sealed class ProtectedTypesProviderTests
     private Mock<IDocTypeRulesStore> store = null!;
     private Dictionary<Guid, DocTypeRuleSet?> stored = null!;
     private Mock<IRuntimeState> runtimeState = null!;
+    private RulesStartupState startup = null!;
     private Mock<ILogger<ProtectedTypesProvider>> logger = null!;
     private ProtectedTypesProvider provider = null!;
 
@@ -39,8 +41,9 @@ internal sealed class ProtectedTypesProviderTests
             .ReturnsAsync(() => new Dictionary<Guid, DocTypeRuleSet?>(this.stored));
         this.runtimeState = new Mock<IRuntimeState>();
         this.SetRuntime(RuntimeLevel.Run, RuntimeLevelReason.Run);
+        this.startup = new RulesStartupState();
         this.logger = new Mock<ILogger<ProtectedTypesProvider>>();
-        this.provider = new ProtectedTypesProvider(this.store.Object, this.cache, this.runtimeState.Object, this.logger.Object);
+        this.provider = new ProtectedTypesProvider(this.store.Object, this.cache, this.runtimeState.Object, this.startup, this.logger.Object);
     }
 
     /// <summary>
@@ -208,6 +211,24 @@ internal sealed class ProtectedTypesProviderTests
 
         this.VerifyLogged(LogLevel.Error, Times.Once());
         Assert.That((await this.provider.GetAsync(CancellationToken.None)).PreventDelete, Is.EquivalentTo(new[] { key }));
+    }
+
+    /// <summary>
+    /// On Umbraco 17.0 a failed package migration leaves a running site with an upgrade as the reason of its level. A
+    /// failed read must fail the operation there too.
+    /// </summary>
+    /// <param name="reason">The reason of the runtime level.</param>
+    [TestCase(RuntimeLevelReason.UpgradePackageMigrations)]
+    [TestCase(RuntimeLevelReason.UpgradeMigrations)]
+    public void Rules_that_cannot_be_read_after_start_up_fail_the_operation_whatever_the_reason_of_the_level(RuntimeLevelReason reason)
+    {
+        this.SetRuntime(RuntimeLevel.Run, reason);
+        this.startup.MarkStarted();
+        this.FailNextRead(new InvalidOperationException("no such table"));
+
+        Assert.ThrowsAsync<InvalidOperationException>(() => this.provider.GetAsync(CancellationToken.None));
+
+        this.VerifyLogged(LogLevel.Error, Times.Once());
     }
 
     /// <summary>
