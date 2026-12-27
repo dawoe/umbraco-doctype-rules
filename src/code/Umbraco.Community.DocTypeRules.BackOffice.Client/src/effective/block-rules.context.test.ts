@@ -101,6 +101,7 @@ class FakeManager {
   propertyViewGuard = new FakeGuard();
   propertyWriteGuard = new FakeGuard();
   validation = {};
+  variantId = new UmbObjectState<object | undefined>(undefined).asObservable();
   structure = {
     contentTypes: this.#types.asObservable(),
     getContentTypes: () => this.#types.getValue(),

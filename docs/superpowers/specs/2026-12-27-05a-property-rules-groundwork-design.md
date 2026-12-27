@@ -221,13 +221,17 @@ property follows every time. The same code is in 17.0.2, 17.4.2, 18.3.0 and 19.0
 - **Hold.** As soon as the context has the block workspace, it puts one "not permitted" rule without a property
   (`DocTypeRules.BlockStructure`) on the view guard of the content part and of the settings part, and removes it one
   task after `structure.whenLoaded()` of that part has settled, also when it rejects. A pass under a deny adds no
-  copy, so afterwards every property has exactly one. This hold has no time limit of its own and is separate from
-  the loading rule: released before the structure has loaded, the defect is back.
+  copy, so afterwards every property has exactly one. The hold is separate from the loading rule and has its own
+  limit of 10 seconds (`BLOCK_STRUCTURE_WAIT_LIMIT_MS`): when a composition fails to load, `whenLoaded()` never
+  settles, and without a limit the block would show no properties for as long as it is open. After the limit the block
+  shows what it has, and a structure that still arrives is repaired. The hold is there on every page, also without
+  rules.
 - **Not lazy.** The manifest of the block rules context gives the class itself, loaded with the entry bundle. With a
   lazy import the context of the first block arrives after Umbraco's list has already run.
-- **Repair.** When the part's content types change after loading (spec 6 removes a tab or group), the context holds
-  again, makes Umbraco's list run once per property while held (it changes and restores each property's description
-  with `structure.updateProperty`, in memory only), and releases.
+- **Repair.** When the part's content types change after loading (spec 6 removes a tab or group), or the variant of
+  the block changes (Umbraco's list then runs again too), the context holds again, for at most the same 10 seconds,
+  makes Umbraco's list run once per property while held (it changes and restores each property's description with
+  `structure.updateProperty`, in memory only), and releases.
 
 **It relies on** the context existing before the list's first pass, which Umbraco does not promise, so the browser
 tests of this piece are the check for every Umbraco version: the three situations above, the two that work without
@@ -236,12 +240,12 @@ rule present from the start. If Umbraco fixes the list, the hold does no harm.
 
 **Known limits** (also in "Known limits" of specs 6 and 7):
 
-- A block shows no properties until its structure has loaded.
+- A block shows no properties until its structure has loaded, or for 10 seconds when a part of it fails to load.
 - When open inline blocks are reordered from code, Umbraco destroys the contexts of the moved block and its rules
   freeze until it is opened again. Umbraco's own property permissions have the same limit.
 - The repair recreates the fields of the block; a field that has the focus loses it.
 - Not covered by a test yet, and added to this piece's browser tests: dragging blocks, single block, rich text
-  blocks, a page that varies by language, a failing structure request. If one of them fails, the builder reports it;
+  blocks, a page that varies by language. If one of them fails, the builder reports it;
   it becomes a known limit or goes to the product owner.
 
 ## Done when

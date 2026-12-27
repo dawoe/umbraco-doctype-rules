@@ -1,5 +1,8 @@
 import type { Observable } from '@umbraco-cms/backoffice/observable-api';
 
+/** How long the properties of a block stay away at most while its structure loads, or while the hold repairs. */
+export const BLOCK_STRUCTURE_WAIT_LIMIT_MS = 10_000;
+
 /** What the hold needs of Umbraco's view guard. */
 export interface GuardLike {
   addRule(rule: { unique: string; permitted: boolean }): unknown;
@@ -23,102 +26,160 @@ export interface StructureLike {
   ): Promise<void>;
 }
 
+/** What the hold needs of the content or the settings part of a block. */
+export interface BlockPartLike {
+  readonly propertyViewGuard: GuardLike;
+  readonly structure: StructureLike;
+  readonly variantId: Observable<unknown>;
+}
+
 /**
  * Keeps Umbraco's block property list at one copy per property.
  *
  * The list (`block-workspace-view-edit-properties.element.ts`) adds a property again every time it goes over the
  * structure, and a denying rule takes away one copy. An element type with a composition makes it do so twice, and then
  * a rule no longer hides the property. While everything is denied the list adds nothing, so everything is denied until
- * the structure is complete. It has no time limit: let go before that, the list goes wrong again.
+ * the structure is complete.
+ *
+ * Umbraco does not tell when a composition fails to load: its `whenLoaded()` then never settles. Hence the limit, after
+ * which the block shows what it has. A structure that still arrives is repaired.
  */
 export class BlockPropertyListHold {
   static readonly unique = 'DocTypeRules.BlockStructure';
 
-  #guard: GuardLike;
-  #structure: StructureLike;
+  #part: BlockPartLike;
   #defer: (run: () => void) => void;
-  #subscription: { unsubscribe(): void } | undefined;
+  #limit: (run: () => void) => () => void;
+  #cancelLimit: () => void = () => {};
+  #subscriptions: Array<{ unsubscribe(): void }> = [];
   #repairing = false;
   #destroyed = false;
 
+  /** `defer` runs something one task later; `limit` runs it after the wait limit and returns what cancels that. */
   constructor(
-    part: { propertyViewGuard: GuardLike; structure: StructureLike },
+    part: BlockPartLike,
     defer: (run: () => void) => void = (run) => void setTimeout(run),
+    limit: (run: () => void) => () => void = (run) => {
+      const timer = setTimeout(run, BLOCK_STRUCTURE_WAIT_LIMIT_MS);
+      return () => clearTimeout(timer);
+    },
   ) {
-    this.#guard = part.propertyViewGuard;
-    this.#structure = part.structure;
+    this.#part = part;
     this.#defer = defer;
+    this.#limit = limit;
   }
 
   /** Call it before Umbraco's list runs for the first time, so in the callback that gives the block workspace. */
   start(): void {
-    this.#hold();
-
-    const settled = () => this.#releaseLater(() => this.#watch());
-    this.#structure.whenLoaded().then(settled, settled);
+    this.#holdDuring(
+      () => this.#part.structure.whenLoaded(),
+      () => this.#watch(),
+    );
   }
 
   /** Call it before the guard is destroyed: Umbraco's throws when it is used after that. */
   destroy(): void {
     this.#destroyed = true;
-    this.#subscription?.unsubscribe();
-    this.#guard.removeRule(BlockPropertyListHold.unique);
+    this.#cancelLimit();
+    this.#subscriptions.forEach((subscription) => subscription.unsubscribe());
+    this.#part.propertyViewGuard.removeRule(BlockPropertyListHold.unique);
   }
 
-  #hold(): void {
-    this.#guard.addRule({ unique: BlockPropertyListHold.unique, permitted: false });
-  }
-
-  /** One task later: the list runs in the same task as the change of the structure, or in the microtasks after it. */
-  #releaseLater(then: () => void): void {
-    if (this.#destroyed) {
-      return;
-    }
-
-    this.#defer(() => {
-      if (!this.#destroyed) {
-        this.#guard.removeRule(BlockPropertyListHold.unique);
-        then();
+  /** Denies everything until the work has settled, or until the limit; from then on `isHeld` tells the work to stop. */
+  #holdDuring(work: (isHeld: () => boolean) => Promise<unknown>, released: () => void): void {
+    let isHeld = true;
+    const release = () => {
+      if (!isHeld || this.#destroyed) {
+        return;
       }
-    });
+
+      isHeld = false;
+      this.#cancelLimit();
+      // One task later: the list runs in the same task as a change of the structure, or in the microtasks after it.
+      this.#defer(() => {
+        if (!this.#destroyed) {
+          this.#part.propertyViewGuard.removeRule(BlockPropertyListHold.unique);
+          released();
+        }
+      });
+    };
+
+    this.#part.propertyViewGuard.addRule({ unique: BlockPropertyListHold.unique, permitted: false });
+    this.#cancelLimit = this.#limit(release);
+    work(() => isHeld && !this.#destroyed).then(release, release);
   }
 
+  /** The list goes over the structure again when the structure or the variant changes. */
   #watch(): void {
-    let isCurrent = true;
-    this.#subscription = this.#structure.contentTypes.subscribe(() => {
-      // The first call is the structure as it is; the changes of a repair are its own.
-      if (!isCurrent && !this.#repairing) {
-        void this.#repair();
-      }
-    });
-    isCurrent = false;
+    for (const source of [this.#part.structure.contentTypes, this.#part.variantId]) {
+      let isCurrent = true;
+      this.#subscriptions.push(
+        source.subscribe(() => {
+          // The first call is what is there already; what changes during a repair is covered by it.
+          if (!isCurrent && !this.#repairing) {
+            this.#repair();
+          }
+        }),
+      );
+      isCurrent = false;
+    }
   }
 
   /**
-   * The structure changed, so the list has added copies, or is about to. Every change under a denying rule makes it
-   * take one away. The change is in the memory of this block only and is undone at once.
+   * The list has added copies, or is about to. Every change of the structure under a denying rule makes it take one
+   * away. The changes are in the memory of this block only and are undone at once.
    */
-  async #repair(): Promise<void> {
+  #repair(): void {
     this.#repairing = true;
-    this.#hold();
+    this.#holdDuring(
+      (isHeld) => this.#touchProperties(isHeld),
+      () => (this.#repairing = false),
+    );
+  }
+
+  async #touchProperties(isHeld: () => boolean): Promise<void> {
+    const { structure } = this.#part;
 
     try {
-      for (const { unique, properties } of this.#structure.getContentTypes()) {
-        for (const property of properties) {
-          for (const description of [`${property.description ?? ''} `, property.description]) {
-            if (this.#destroyed) {
-              return;
-            }
+      // Umbraco makes every change wait for this. Waiting here keeps a change from coming through after the limit.
+      await structure.whenLoaded();
 
-            await this.#structure.updateProperty(unique, property.unique, { description });
+      for (const { unique, properties } of structure.getContentTypes()) {
+        for (const property of properties) {
+          if (!isHeld()) {
+            return;
           }
+
+          await this.#touch(unique, property.unique);
         }
       }
     } catch (error) {
       // Umbraco refuses every change of a structure that did not load.
-      console.warn('Doctype Rules: the properties of a block could not be refreshed.', error);
-    } finally {
-      this.#releaseLater(() => (this.#repairing = false));
+      if (!this.#destroyed) {
+        console.warn('Doctype Rules: the properties of a block could not be refreshed.', error);
+      }
+    }
+  }
+
+  /** Changes the description of a property and changes it back, unless something else has changed it in between. */
+  async #touch(contentType: string, unique: string): Promise<void> {
+    const { structure } = this.#part;
+    const find = () =>
+      structure
+        .getContentTypes()
+        .find((candidate) => candidate.unique === contentType)
+        ?.properties.find((candidate) => candidate.unique === unique);
+    const property = find();
+
+    if (!property) {
+      return;
+    }
+
+    const marked = `${property.description ?? ''} `;
+    await structure.updateProperty(contentType, unique, { description: marked });
+
+    if (!this.#destroyed && find()?.description === marked) {
+      await structure.updateProperty(contentType, unique, { description: property.description });
     }
   }
 }

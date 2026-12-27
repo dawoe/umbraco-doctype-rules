@@ -9,6 +9,8 @@ import type { Locator, Page } from '@playwright/test';
 const ROUNDS = 5;
 /** Longer than Umbraco takes for everything else, so that the composition is the last to arrive. */
 const LATE_MS = 3000;
+/** The limit of the package, `BLOCK_STRUCTURE_WAIT_LIMIT_MS`, and time for the rest. */
+const FAILED_STRUCTURE_MS = 10_000 + 5_000;
 const PROPERTY = 'umb-block-workspace-view-edit-property';
 
 type Part = 'content' | 'settings';
@@ -20,6 +22,8 @@ interface Situation {
   added?: 'first' | 'second';
   /** The composition of the element type arrives late. */
   late?: boolean;
+  /** The composition of the element type fails to load. */
+  failing?: boolean;
   grid?: boolean;
   /** The part that has the properties; the other one gets an element type without the property names of the tests. */
   part?: Part;
@@ -41,7 +45,7 @@ async function createElementType(backend: Backend): Promise<{ block: DocumentTyp
 
 /** Opens a page with one block, and the block. Returns the element that has the properties of the block. */
 async function openBlock(page: Page, backend: Backend, situation: Situation): Promise<Locator> {
-  const { inline = false, added, late = false, grid = false, part = 'content', denied = false } = situation;
+  const { inline = false, added, late = false, failing = false, grid = false, part = 'content', denied = false } = situation;
   const { block, composition } = await createElementType(backend);
   const withTitle = { contentType: block.id, values: [{ alias: 'title', value: 'One' }] };
   let dataType: string;
@@ -65,9 +69,13 @@ async function openBlock(page: Page, backend: Backend, situation: Situation): Pr
   if (denied) {
     await page.addInitScript((key) => Object.assign(window, { dtrE2eDeniedProperty: key }), block.properties[0]);
   }
+  const isComposition = (url: URL) => url.pathname.includes('/document-type/') && url.href.includes(composition.id);
+  if (failing) {
+    await page.route(isComposition, (route) => route.fulfill({ status: 500 }));
+  }
   if (late) {
     await page.route(
-      (url) => url.pathname.includes('/document-type/') && url.href.includes(composition.id),
+      isComposition,
       async (route) => {
         await new Promise((resolve) => setTimeout(resolve, LATE_MS));
         await route.continue();
@@ -188,14 +196,21 @@ test('a property in an inline block follows a guard rule every time', async ({ p
   await expectTitleFollowsTheGuard(page, await openBlock(page, backend, { inline: true }));
 });
 
-const wrongInUmbraco: Array<[string, Situation]> = [
+// Which tests tell what, when you check another Umbraco version (seen on 17.9.0, with `hold.start()` left out):
+// - "follows", late composition (both) and added below another block: fail without the hold.
+// - "follows", just added to a page without blocks: fails only when the loading rule (`DocTypeRules.Loading`) is off too,
+//   because it covers for the hold while the rules of the new block are on their way.
+// - "after the structure changed", below: fails without the repair.
+// - "a block whose composition fails to load", below: fails when the hold has no time limit.
+// - All others pass either way, also every "stays away": they show that the hold does no harm.
+const besidesOnePass: Array<[string, Situation]> = [
   ['an inline block that was just added', { inline: true, added: 'first' }],
   ['an inline block that was just added below another one', { inline: true, added: 'second' }],
   ['an inline block with a late composition', { inline: true, late: true }],
   ['a block dialog with a late composition', { late: true }],
 ];
 
-for (const [where, situation] of wrongInUmbraco) {
+for (const [where, situation] of besidesOnePass) {
   test(`a property in ${where} follows a guard rule every time`, async ({ page, backend }) => {
     await expectTitleFollowsTheGuard(page, await openBlock(page, backend, situation));
   });
@@ -213,6 +228,13 @@ test('a property follows a guard rule every time after the structure of the open
   await expect(property(block, 'Changed by the test')).toHaveCount(1);
 
   await expectTitleFollowsTheGuard(page, block);
+});
+
+test('a block whose composition fails to load shows its own properties', async ({ page, backend }) => {
+  const block = await openBlock(page, backend, { failing: true });
+
+  await expect(property(block, 'title')).toBeVisible({ timeout: FAILED_STRUCTURE_MS });
+  await expect(property(block, 'teaser')).toBeVisible();
 });
 
 test('a property of the settings part follows a guard rule every time', async ({ page, backend }) => {
