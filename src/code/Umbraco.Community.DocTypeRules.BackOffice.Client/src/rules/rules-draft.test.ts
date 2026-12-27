@@ -473,4 +473,31 @@ describe('RulesDraft key references', () => {
 
     expect(draft.isDirty()).toBe(false);
   });
+
+  it('a reference to a deleted property is not pointed at a property that later takes its alias', () => {
+    const draft = pointing();
+    const one = { unique: 'p1', alias: 'one' };
+    draft.noteAliases([one, { unique: 'deleted', alias: 'title' }]);
+    draft.setProperty('p1', 'one', { trigger: 'deleted' });
+
+    draft.rekey([one], []);
+    draft.noteAliases([one, { unique: 'later', alias: 'title' }]);
+    draft.rekey([one, { unique: 'later', alias: 'title' }], []);
+
+    expect(draft.getProperty('p1')).toEqual({ trigger: 'deleted' });
+  });
+
+  it('follows a property that was removed and added again in one save, and keeps following it afterwards', () => {
+    const draft = pointing();
+    const one = { unique: 'p1', alias: 'one' };
+    draft.noteAliases([one, { unique: 'old', alias: 'title' }]);
+    draft.noteAliases([one, { unique: 'new', alias: 'title' }]);
+    draft.setProperty('p1', 'one', { trigger: 'new' });
+
+    draft.rekey([one, { unique: 'old', alias: 'title' }], []);
+    expect(draft.getProperty('p1')).toEqual({ trigger: 'old' });
+
+    draft.rekey([one, { unique: 'newest', alias: 'title' }], []);
+    expect(draft.getProperty('p1')).toEqual({ trigger: 'newest' });
+  });
 });

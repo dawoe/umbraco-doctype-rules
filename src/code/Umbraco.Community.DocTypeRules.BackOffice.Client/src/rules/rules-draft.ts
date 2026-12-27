@@ -25,7 +25,7 @@ export class RulesDraft {
 
   /**
    * The last alias of every property seen, with or without rules, so that a key stored in a rule can follow its
-   * property. Kept on load: a property that is not saved yet stays unsaved.
+   * property. Kept on load: a property that is not saved yet stays unsaved. `rekey` forgets those that are gone.
    */
   #aliases = new Map<string, string>();
 
@@ -209,6 +209,13 @@ export class RulesDraft {
         Object.entries(this.#current.containers).filter(([unique]) => containerUniques.includes(unique)),
       ),
     });
+
+    // The references to what is gone have moved by now. A property that takes the alias later is another property.
+    for (const unique of this.#aliases.keys()) {
+      if (!present.has(unique)) {
+        this.#aliases.delete(unique);
+      }
+    }
   }
 
   /** Old key → new key, for the properties seen whose key is gone and whose alias is not. */
