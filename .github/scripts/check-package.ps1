@@ -29,8 +29,9 @@ $expected = @(
     'readme.md'
 )
 
-# Chunks the client bundle loads on demand; their names carry a content hash of eight characters. Matching its length
-# keeps a chunk such as rules-workspace.context-token from standing in for rules-workspace.context.
+# Chunks the client bundle loads on demand, and those that several of them share; their names carry a content hash of
+# eight characters. Matching its length keeps a chunk such as rules-workspace.context-token from standing in for
+# rules-workspace.context. The block rules context is not here: it is part of entry-point.js on purpose.
 $expectedPatterns = @(
     'staticwebassets/App_Plugins/DocTypeRules/en-*.js',
     'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-????????.js',
@@ -52,7 +53,13 @@ $expectedPatterns = @(
     'staticwebassets/App_Plugins/DocTypeRules/rules-saved.event-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/display-editor.element-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/creation-editor.element-????????.js',
-    'staticwebassets/App_Plugins/DocTypeRules/not-hidden-by-rules.condition-????????.js'
+    'staticwebassets/App_Plugins/DocTypeRules/not-hidden-by-rules.condition-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-token-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/rules-view-state-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/element-type-controls-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/rules.requests-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/icon-names-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/decorate-????????.js'
 )
 
 $clientPrefix = 'staticwebassets/App_Plugins/DocTypeRules/'
