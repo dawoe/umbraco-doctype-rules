@@ -22,6 +22,13 @@
             "name": "Doctype Rules E2E Effective Rules Probe",
             "api": "/App_Plugins/DocTypeRulesE2E/marker.js",
             "conditions": [{ "alias": "Umb.Condition.WorkspaceAlias", "match": "Umb.Workspace.Document" }]
+        },
+        {
+            "type": "workspaceContext",
+            "alias": "DocTypeRules.E2E.BlockGuardProbe",
+            "name": "Doctype Rules E2E Block Guard Probe",
+            "api": "/App_Plugins/DocTypeRulesE2E/block-guard-probe.js",
+            "conditions": [{ "alias": "Umb.Condition.WorkspaceAlias", "match": "Umb.Workspace.Block" }]
         }
     ]
 }

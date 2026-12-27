@@ -49,8 +49,16 @@ export interface DocumentType {
   properties: string[];
 }
 
+/** The alias of a Textstring property, or a property with settings of its own. */
+export type PropertyDefinition = string | { alias: string; dataType?: string; mandatory?: boolean };
+
+export type PropertyValue = { alias: string; value: unknown };
+
+export type BlockDefinition = { contentType: string; values: PropertyValue[] };
+
 export interface DocumentTypeOptions {
-  properties?: string[];
+  properties?: PropertyDefinition[];
+  isElement?: boolean;
   compositions?: string[];
   /** Keys of the document types that pages of this type may have below them. */
   allowedChildren?: string[];
@@ -63,7 +71,7 @@ export interface Document {
   name: string;
 }
 
-/** Every document type and document the tests make has a name that starts with this. */
+/** Every document type, data type and document the tests make has a name that starts with this. */
 const NAME_PREFIX = 'DTR E2E ';
 
 export function uniqueName(purpose: string): { name: string; alias: string } {
@@ -74,6 +82,8 @@ export function uniqueName(purpose: string): { name: string; alias: string } {
 /** Creates and reads test data over the APIs, and removes what was created, also through the backoffice. */
 export class Backend {
   #documentTypes: string[] = [];
+  #elementTypes: string[] = [];
+  #dataTypes: string[] = [];
   #documents: string[] = [];
 
   constructor(private readonly page: Page) {
@@ -84,18 +94,21 @@ export class Backend {
     const { name, alias } = uniqueName(purpose);
     const id = randomUUID();
     const group = options.properties?.length ? randomUUID() : undefined;
-    const properties = (options.properties ?? []).map((property, sortOrder) => ({
-      id: randomUUID(),
-      container: { id: group },
-      sortOrder,
-      alias: property,
-      name: property,
-      dataType: { id: TEXTSTRING },
-      variesByCulture: false,
-      variesBySegment: false,
-      validation: { mandatory: false },
-      appearance: { labelOnTop: false },
-    }));
+    const properties = (options.properties ?? [])
+      .map((property) => (typeof property === 'string' ? { alias: property } : property))
+      .map((property: Exclude<PropertyDefinition, string>, sortOrder) => ({
+        id: randomUUID(),
+        container: { id: group },
+        sortOrder,
+        alias: property.alias,
+        name: property.alias,
+        dataType: { id: property.dataType ?? TEXTSTRING },
+        variesByCulture: false,
+        variesBySegment: false,
+        validation: { mandatory: property.mandatory ?? false },
+        appearance: { labelOnTop: false },
+      }));
+    const isElement = options.isElement ?? false;
 
     const response = await this.page.request.post(`${MANAGEMENT_API}/document-type`, {
       headers: HEADERS,
@@ -104,10 +117,10 @@ export class Backend {
         alias,
         name,
         icon: 'icon-document',
-        allowedAsRoot: true,
+        allowedAsRoot: !isElement,
         variesByCulture: false,
         variesBySegment: false,
-        isElement: false,
+        isElement,
         properties,
         containers: group ? [{ id: group, name: 'Content', type: 'Group', sortOrder: 0 }] : [],
         allowedDocumentTypes: (options.allowedChildren ?? []).map((child, sortOrder) => ({
@@ -124,9 +137,36 @@ export class Backend {
       },
     });
     expect(response.status(), await response.text()).toBe(201);
-    this.#documentTypes.push(id);
+    this.#rememberDocumentType(id, isElement);
 
     return { id, name, alias, properties: properties.map((property) => property.id) };
+  }
+
+  /** A block list with one kind of block. Returns the key of the data type. */
+  async createBlockListDataType(
+    purpose: string,
+    elementType: string,
+    { inline = false }: { inline?: boolean } = {},
+  ): Promise<string> {
+    const id = randomUUID();
+    const response = await this.page.request.post(`${MANAGEMENT_API}/data-type`, {
+      headers: HEADERS,
+      data: {
+        id,
+        name: uniqueName(purpose).name,
+        editorAlias: 'Umbraco.BlockList',
+        editorUiAlias: 'Umb.PropertyEditorUi.BlockList',
+        parent: null,
+        values: [
+          { alias: 'blocks', value: [{ contentElementTypeKey: elementType }] },
+          { alias: 'useInlineEditingAsDefault', value: inline },
+        ],
+      },
+    });
+    expect(response.status(), await response.text()).toBe(201);
+    this.#dataTypes.push(id);
+
+    return id;
   }
 
   async createDocument(purpose: string, documentType: DocumentType): Promise<string> {
@@ -134,7 +174,12 @@ export class Backend {
   }
 
   /** As `createDocument`, also below another page, and returns the name too. The page is not published. */
-  async createPage(purpose: string, documentType: DocumentType, parent?: Document): Promise<Document> {
+  async createPage(
+    purpose: string,
+    documentType: DocumentType,
+    parent?: Document,
+    values: PropertyValue[] = [],
+  ): Promise<Document> {
     const id = randomUUID();
     const { name } = uniqueName(purpose);
     const response = await this.page.request.post(`${MANAGEMENT_API}/document`, {
@@ -144,7 +189,7 @@ export class Backend {
         parent: parent ? { id: parent.id } : null,
         documentType: { id: documentType.id },
         template: null,
-        values: [],
+        values: values.map((value) => ({ ...value, culture: null, segment: null })),
         variants: [{ culture: null, segment: null, name }],
       },
     });
@@ -238,19 +283,36 @@ export class Backend {
     return items.map((item) => item.name).filter((name) => name.startsWith(NAME_PREFIX));
   }
 
+  /** Names of the data types of the tests that are still on the site. The tests create them at the root. */
+  async getLeftoverDataTypes(): Promise<string[]> {
+    const response = await this.page.request.get(`${MANAGEMENT_API}/tree/data-type/root?skip=0&take=10000`, {
+      headers: HEADERS,
+    });
+    expect(response.status()).toBe(200);
+    const items: Array<{ name: string }> = (await response.json()).items;
+    return items.map((item) => item.name).filter((name) => name.startsWith(NAME_PREFIX));
+  }
+
   async cleanUp(): Promise<void> {
     const failures: string[] = [];
 
     // Rules first: a protection rule refuses the deletes below.
-    for (const id of this.#documentTypes) {
+    for (const id of [...this.#documentTypes, ...this.#elementTypes]) {
       await this.#removeRules(id, failures);
     }
 
     for (const id of this.#documents.reverse()) {
       await this.#delete(`document/${id}`, failures);
     }
-    // Newest first: a type that composes another goes before it.
+    // Newest first: a type that composes another goes before it. Data types go after the document types that use them
+    // and before the element types that they use.
     for (const id of this.#documentTypes.reverse()) {
+      await this.#delete(`document-type/${id}`, failures);
+    }
+    for (const id of this.#dataTypes.reverse()) {
+      await this.#delete(`data-type/${id}`, failures);
+    }
+    for (const id of this.#elementTypes.reverse()) {
       await this.#delete(`document-type/${id}`, failures);
     }
     expect(failures, 'test data that could not be deleted').toEqual([]);
@@ -283,9 +345,29 @@ export class Backend {
   #track(response: Response): void {
     const request = response.request();
     if (request.method() === 'POST' && response.status() === 201 && response.url().endsWith(`${MANAGEMENT_API}/document-type`)) {
-      this.#documentTypes.push(request.postDataJSON().id);
+      const { id, isElement } = request.postDataJSON();
+      this.#rememberDocumentType(id, isElement);
     }
   }
+
+  #rememberDocumentType(id: string, isElement: boolean): void {
+    (isElement ? this.#elementTypes : this.#documentTypes).push(id);
+  }
+}
+
+/** The value of a block list property, for `createPage`. */
+export function blockListValue(blocks: BlockDefinition[]): unknown {
+  const keyed = blocks.map((block) => ({ ...block, key: randomUUID() }));
+  return {
+    layout: { 'Umbraco.BlockList': keyed.map(({ key }) => ({ contentKey: key })) },
+    contentData: keyed.map(({ key, contentType, values }) => ({
+      key,
+      contentTypeKey: contentType,
+      values: values.map((value) => ({ ...value, culture: null, segment: null })),
+    })),
+    settingsData: [],
+    expose: keyed.map(({ key }) => ({ contentKey: key, culture: null, segment: null })),
+  };
 }
 
 /** The rules saves the page sends, from the moment of creation on. */
