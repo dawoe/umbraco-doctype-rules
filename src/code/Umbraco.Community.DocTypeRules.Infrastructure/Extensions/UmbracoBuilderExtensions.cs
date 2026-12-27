@@ -106,7 +106,7 @@ internal static class UmbracoBuilderExtensions
     }
 
     /// <summary>
-    /// Registers what the creation restrictions need and the filter that enforces them.
+    /// Registers what the creation restrictions need, and the filter and the handler that enforce them.
     /// </summary>
     /// <param name="builder">The Umbraco builder.</param>
     private static void AddCreation(IUmbracoBuilder builder)
@@ -118,5 +118,8 @@ internal static class UmbracoBuilderExtensions
         // Only a default: the back office composer replaces it, whichever of the two composers runs first.
         builder.Services.TryAddSingleton<IMovingPageAccessor, NoMovingPageAccessor>();
         builder.ContentTypeFilters().Append<CreationRestrictionFilter>();
+        builder.AddNotificationAsyncHandler<ContentSavingNotification, CreationNotificationHandler>();
+        builder.AddNotificationAsyncHandler<ContentCopyingNotification, CreationNotificationHandler>();
+        builder.AddNotificationAsyncHandler<ContentMovingNotification, CreationNotificationHandler>();
     }
 }

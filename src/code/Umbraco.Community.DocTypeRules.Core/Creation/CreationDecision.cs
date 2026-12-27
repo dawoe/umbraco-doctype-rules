@@ -1,5 +1,6 @@
 // Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Umbraco.Cms.Core;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 
 namespace Umbraco.Community.DocTypeRules.Core.Creation;
@@ -35,12 +36,45 @@ internal sealed class CreationDecision(ICreationCountQuery query)
             _ => CreationRefusal.None,
         };
 
+    /// <summary>
+    /// The refusal that belongs to a mode.
+    /// </summary>
+    /// <param name="mode">The mode.</param>
+    /// <returns>The refusal.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The mode is not known.</exception>
+    public static CreationRefusal RefusalOf(CreationMode mode) => mode switch
+    {
+        CreationMode.OnceInCms => CreationRefusal.OnceInCms,
+        CreationMode.OnceUnderParent => CreationRefusal.OnceUnderParent,
+        CreationMode.OnceUnderAncestor => CreationRefusal.OnceUnderAncestor,
+        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "The mode is not known."),
+    };
+
+    /// <summary>
+    /// Finds the page that marks the part of the tree in which only one page is allowed. Two new pages of a type share
+    /// one limit when they have the same one.
+    /// </summary>
+    /// <param name="restriction">The restriction of the document type.</param>
+    /// <param name="parentId">The id of the parent of the new page, -1 for the root.</param>
+    /// <returns>The id of the page, -1 for the root; null when the new page has no limit there.</returns>
+    public int? ScopeOf(CreationRestriction restriction, int parentId) => restriction.Mode switch
+    {
+        CreationMode.OnceInCms => Constants.System.Root,
+        CreationMode.OnceUnderParent => parentId,
+        CreationMode.OnceUnderAncestor => this.BoundaryOf(restriction, parentId),
+        _ => null,
+    };
+
+    private int? BoundaryOf(CreationRestriction restriction, int parentId) =>
+        restriction.BoundaryTypes is { Count: > 0 } boundaryTypes
+            ? query.NearestOfTypes(parentId, boundaryTypes)
+            : null;
+
     private bool ExistsBelowBoundary(
         CreationRestriction restriction,
         Guid documentTypeKey,
         int parentId,
         int? exceptPageId) =>
-        restriction.BoundaryTypes is { Count: > 0 } boundaryTypes
-        && query.NearestOfTypes(parentId, boundaryTypes) is { } boundaryId
+        this.BoundaryOf(restriction, parentId) is { } boundaryId
         && query.CountBelow(boundaryId, documentTypeKey, exceptPageId) > 0;
 }
