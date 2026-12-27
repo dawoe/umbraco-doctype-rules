@@ -283,7 +283,7 @@ test.describe('in the document type editor', () => {
     const rules = page.waitForResponse((response) => response.url().includes(`/doctyperules/api/v1/document-type/${type.id}`));
     await openDocumentType(page, type.id);
     await rules;
-    await expect(page.getByRole('tab', { name: 'Settings', exact: true }).last()).toBeVisible();
+    await expect(page.getByTestId('workspace:view-link:Umb.WorkspaceView.DocumentType.Settings')).toBeVisible();
   }
 
   test('an element type has no Rules tab', async ({ page, backend }) => {
@@ -437,9 +437,10 @@ test.describe('in a block', () => {
     await expectProperties(moved, ['title', 'teaser', 'extra'], ['secret']);
   });
 
-  // Umbraco destroys the contexts of an inline block when it is dragged and does not create them again: what is hidden
-  // stays hidden, but the block follows no change of a guard rule any more, not even one that is put on the guard
-  // directly, until the page's editor is built again (another tab and back). Seen on Umbraco 17.9.0.
+  // Umbraco destroys the contexts of a block that is dragged (`umbDestroyOnDisconnect` on the block list entry, in
+  // `property-editor-ui-block-list.element.ts`) and nothing creates them again: what is hidden stays hidden, but the
+  // block follows no change of a rule any more, until the page's editor is built again (another tab and back). Seen on
+  // Umbraco 17.9.0.
   test.fixme('a property in a block that was dragged follows a rule that changes afterwards', async ({ page, backend }) => {
     const { moved } = await dragOpenBlock(page, backend);
 
@@ -555,8 +556,12 @@ test.describe('in a block', () => {
             new RegExp(`/${isoCode}/modal/`),
           );
           await page.locator('umb-block-list-entry umb-ref-list-block').click();
-        } else if ((await opened.locator('umb-block-workspace-view-edit-content-no-router').count()) === 0) {
-          await opened.locator('button#open-part').click();
+        } else {
+          // It stays open when the language changes.
+          if (!language) {
+            await opened.locator('button#open-part').click();
+          }
+          await expect(opened.locator('umb-block-workspace-view-edit-content-no-router')).toBeVisible();
         }
         await expect(contentProperty(opened, 'title').locator('input')).toHaveValue(`Title ${isoCode}`);
         await expectHiddenAndFollowing(page, opened);

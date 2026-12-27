@@ -259,14 +259,15 @@ export class Backend {
     expect(response.status()).toBe(200);
     const languages: Array<Language & { isDefault: boolean }> = (await response.json()).items;
     // Never one that the site has already: it would be removed with the test.
-    const isoCode = ['fo-FO', 'kl-GL', 'se-NO'].find((code) => !languages.some((language) => language.isoCode === code))!;
-    const second = { isoCode, name: uniqueName('language').name };
+    const isoCode = ['fo-FO', 'kl-GL', 'se-NO'].find((code) => !languages.some((language) => language.isoCode === code));
+    expect(isoCode, 'a free language code').toBeDefined();
+    const second = { isoCode: isoCode!, name: uniqueName('language').name };
     const created = await this.page.request.post(`${MANAGEMENT_API}/language`, {
       headers: HEADERS,
       data: { ...second, isDefault: false, isMandatory: false, fallbackIsoCode: null },
     });
     expect(created.status(), await created.text()).toBe(201);
-    this.#languages.push(isoCode);
+    this.#languages.push(second.isoCode);
     await this.page.waitForTimeout(LANGUAGE_SETTLE_MS);
 
     return { first: languages.find((language) => language.isDefault)!, second };
@@ -398,7 +399,8 @@ export class Backend {
     }
     for (const isoCode of this.#languages) {
       await this.#delete(`language/${isoCode}`, failures);
-      await this.page.waitForTimeout(LANGUAGE_SETTLE_MS);
+      // Not `page.waitForTimeout`: it throws when the page is closed already, and then nothing reports the failures.
+      await new Promise((resolve) => setTimeout(resolve, LANGUAGE_SETTLE_MS));
     }
     expect(failures, 'test data that could not be deleted').toEqual([]);
   }
