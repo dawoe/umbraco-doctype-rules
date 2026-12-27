@@ -63,7 +63,10 @@ export class PropertyRuleApplier {
     this.#removeClientMessages(newlyHidden);
   }
 
-  /** The rules that say which properties cannot be hidden. For the contexts only, before the features call `set`. */
+  /**
+   * The rules that say which properties cannot be hidden. For the contexts only, before the features call `set`.
+   * With `undefined` nothing is checked, so a feature that gets no rules must answer with `set(feature, [])`.
+   */
   useRules(rules: EffectiveRules | undefined): void {
     this.#rules = rules;
   }
@@ -93,7 +96,10 @@ export class PropertyRuleApplier {
     }
   }
 
-  /** Ends the wait for good. The decisions stay: they go with the guards. For the contexts only. */
+  /**
+   * Ends the wait for good. The decisions stay: they go with the guards. For the contexts only.
+   * Call it before the guards are destroyed: Umbraco's throw when they are used after that.
+   */
   destroy(): void {
     this.#stopWaiting('destroyed');
   }

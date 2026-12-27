@@ -2,11 +2,13 @@ import { UmbContextBase } from '@umbraco-cms/backoffice/class-api';
 import type { UmbControllerHost } from '@umbraco-cms/backoffice/controller-api';
 import { UMB_DOCUMENT_WORKSPACE_CONTEXT } from '@umbraco-cms/backoffice/document';
 import { mergeObservables, UmbBooleanState, UmbObjectState } from '@umbraco-cms/backoffice/observable-api';
+import { UMB_VALIDATION_CONTEXT, type UmbValidationContext } from '@umbraco-cms/backoffice/validation';
 import { loadEffectiveRules } from '../rules/rules.api.js';
 import { createLoadEffectiveRules } from '../rules/rules.requests.js';
 import type { EffectiveRules } from '../rules/types.js';
 import { CurrentDocumentRules, type ApplyEffectiveRules } from './current-document-rules.js';
 import { EffectiveRulesLoader } from './effective-rules-loader.js';
+import { EffectiveRulesTarget } from './effective-rules-target.js';
 import { UMB_DOCTYPE_EFFECTIVE_RULES_CONTEXT } from './effective-rules.context-token.js';
 
 /**
@@ -23,6 +25,7 @@ export class DocTypeRulesEffectiveRulesContext extends UmbContextBase {
   readonly loadFailed = this.#loadFailed.asObservable();
 
   #current: CurrentDocumentRules;
+  #validation: UmbValidationContext | undefined;
 
   constructor(host: UmbControllerHost) {
     super(host, UMB_DOCTYPE_EFFECTIVE_RULES_CONTEXT);
@@ -38,15 +41,34 @@ export class DocTypeRulesEffectiveRulesContext extends UmbContextBase {
       warn,
     );
 
+    // The workspace's own field with it is protected.
+    this.consumeContext(UMB_VALIDATION_CONTEXT, (validation) => {
+      this.#validation = validation;
+    });
+
     this.consumeContext(UMB_DOCUMENT_WORKSPACE_CONTEXT, (workspace) => {
+      // The callbacks clean up the workspace that goes, while its guards still work.
+      void this.#current.show(undefined);
+      this.#current.useTarget(workspace && new EffectiveRulesTarget('document', workspace, () => this.#validation));
+
       this.observe(
         // Umbraco keeps the workspace when another document is opened. The type is only taken from data that belongs
         // to the document the workspace is on; a change of either starts over, also after the workspace reset itself.
+        // The structure knows the type before the data is there. Umbraco clears both in a reset, so without data the
+        // structure's type is that of the document being opened; if a late load of the previous one set it, the data
+        // corrects it.
         workspace &&
-          mergeObservables([workspace.unique, workspace.data], ([unique, data]) => ({
-            unique,
-            documentType: data && data.unique === unique ? data.documentType.unique : undefined,
-          })),
+          mergeObservables(
+            [workspace.unique, workspace.data, workspace.structure.ownerContentType],
+            ([unique, data, ownerContentType]) => ({
+              unique,
+              documentType: data
+                ? data.unique === unique
+                  ? data.documentType.unique
+                  : undefined
+                : ownerContentType?.unique,
+            }),
+          ),
         (open) => void this.#current.show(open?.documentType),
         'observeDocumentType',
       );
@@ -68,9 +90,9 @@ export class DocTypeRulesEffectiveRulesContext extends UmbContextBase {
   }
 
   override destroy(): void {
-    // First: no callback runs for a workspace that closes.
+    // First: no callback runs for a workspace that closes, and its guards are left alone from here on.
     this.#current.destroy();
-    // Before the states: it runs the context callback above once more, without a context, and that sets the states.
+    // Before the states: it runs the context callbacks above once more, without a context.
     super.destroy();
     this.#rules.destroy();
     this.#loadFailed.destroy();
