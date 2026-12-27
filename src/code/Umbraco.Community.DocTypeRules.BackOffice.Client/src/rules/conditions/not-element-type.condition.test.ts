@@ -1,18 +1,30 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { UmbObjectState, UmbStringState } from '@umbraco-cms/backoffice/observable-api';
+import { UmbArrayState, UmbObjectState, UmbStringState } from '@umbraco-cms/backoffice/observable-api';
 import { NotElementTypeCondition } from './not-element-type.condition.js';
 
-const mocks = vi.hoisted(() => ({ contexts: new Map<unknown, unknown>() }));
+const mocks = vi.hoisted(() => ({ contexts: new Map<unknown, unknown>(), registry: { byType: vi.fn() } }));
 
-vi.mock('@umbraco-cms/backoffice/extension-registry', async () => (await import('./condition-base.stub.js')).stub(mocks.contexts));
+vi.mock('@umbraco-cms/backoffice/extension-registry', async () =>
+  (await import('./condition-base.stub.js')).stub(mocks.contexts, [], mocks.registry),
+);
 vi.mock('@umbraco-cms/backoffice/document-type', () => ({ UMB_DOCUMENT_TYPE_WORKSPACE_CONTEXT: 'document-type-workspace' }));
 
 type Owner = { unique: string; isElement: boolean };
 
 const condition = () => new NotElementTypeCondition({} as never, {} as never);
 
+type Control = { alias: string; meta?: { forElementTypes?: boolean } };
+
+const forElementTypes: Control = { alias: 'tabs', meta: { forElementTypes: true } };
+
 describe('NotElementTypeCondition', () => {
-  beforeEach(() => mocks.contexts.clear());
+  let controls: UmbArrayState<Control>;
+
+  beforeEach(() => {
+    mocks.contexts.clear();
+    controls = new UmbArrayState<Control>([], (x) => x.alias);
+    mocks.registry.byType.mockReturnValue(controls.asObservable());
+  });
 
   const open = (initial: boolean | undefined, unique = 'a') => {
     const current = new UmbStringState<string | undefined>(unique);
@@ -79,6 +91,45 @@ describe('NotElementTypeCondition', () => {
     expect(subject.permitted).toBe(false);
     current.setValue('new');
     expect(subject.permitted).toBe(true);
+  });
+
+  it('permits an element type when a control is for element types', () => {
+    controls.appendOne(forElementTypes);
+
+    expect(open(true).subject.permitted).toBe(true);
+  });
+
+  it('permits when such a control is registered later', () => {
+    const { subject } = open(true);
+
+    controls.appendOne(forElementTypes);
+
+    expect(subject.permitted).toBe(true);
+  });
+
+  it('does not permit an element type without one', () => {
+    controls.appendOne({ alias: 'other' });
+
+    expect(open(true).subject.permitted).toBe(false);
+  });
+
+  // A workspace view cannot be taken away, so this is never revoked.
+  it('stays permitted when the control goes away or the type changes', () => {
+    controls.appendOne(forElementTypes);
+    const { isElement, subject } = open(true);
+
+    controls.removeOne(forElementTypes.alias);
+    expect(subject.permitted).toBe(true);
+    for (const value of [false, true]) {
+      isElement(value);
+      expect(subject.permitted).toBe(true);
+    }
+  });
+
+  it('does not permit while the type is unknown', () => {
+    controls.appendOne(forElementTypes);
+
+    expect(open(undefined).subject.permitted).toBe(false);
   });
 
   it('is not permitted without a document type workspace', () => {

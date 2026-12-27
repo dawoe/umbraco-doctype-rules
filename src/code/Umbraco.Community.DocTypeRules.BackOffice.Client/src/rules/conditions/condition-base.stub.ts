@@ -1,5 +1,6 @@
 // Stands in for Umbraco's condition base class in tests: Umbraco's own needs a browser.
-export const stub = (contexts: Map<unknown, unknown>, passed: unknown[] = []) => ({
+export const stub = (contexts: Map<unknown, unknown>, passed: unknown[] = [], registry: unknown = undefined) => ({
+  umbExtensionsRegistry: registry,
   UmbConditionBase: class {
     permitted = false;
     config: unknown;

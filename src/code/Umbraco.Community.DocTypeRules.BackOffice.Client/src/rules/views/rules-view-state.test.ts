@@ -17,6 +17,19 @@ describe('rulesViewState', () => {
   ])('shows no controls for an element type, with ready %s and failed %s', (ready, failed) => {
     expect(rulesViewState(ready, failed, true)).toBe('element');
   });
+
+  it.each([
+    [false, false, 'loading'],
+    [true, false, 'ready'],
+    [false, true, 'failed'],
+  ] as const)('treats an element type with controls like another type: ready %s, failed %s', (ready, failed, expected) => {
+    expect(rulesViewState(ready, failed, true, true)).toBe(expected);
+  });
+
+  it('ignores the controls for element types on a type that is not one', () => {
+    expect(rulesViewState(true, false, false, true)).toBe('ready');
+    expect(rulesViewState(false, false, false, true)).toBe('loading');
+  });
 });
 
 describe('propertyIdentity', () => {
