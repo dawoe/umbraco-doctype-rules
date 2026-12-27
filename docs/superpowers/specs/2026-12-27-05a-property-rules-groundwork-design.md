@@ -204,18 +204,45 @@ pull request to merge rebases and regenerates the client.
 - A block in the rich text editor has no inline editor; rules apply in its dialog.
 - Document blueprints have no effective rules context: rules do not apply in the blueprint editor.
 
-## A risk this piece must settle first
+## Hiding inside blocks: an Umbraco defect and its workaround
 
-Read in the 17.4.2 source, not seen in a browser: Umbraco's property list of a block
-(`block-workspace-view-edit-properties.element.ts`) adds a property again each time the structure or the variant is
-processed, and a deny removes one entry. After two such passes, a deny rule that arrives later (a trigger switched
-off in spec 7, a container removal in spec 6) could leave the property visible in a block.
+Settled by the first task of this piece, in a browser on Umbraco 17.9.0, and decided by the product owner: hiding
+inside blocks is built with the workaround below.
 
-The first task of this piece is a browser test that proves or refutes it: in a block dialog and in an inline block
-list item, a deny rule on one property is switched on and off five times, after the block has been open long enough
-for its structure to settle, and the property must follow every time. If it does not, the builder stops and reports:
-whether blocks ship with that limit, wait for a workaround, or are held back is the product owner's decision, and
-specs 6 and 7 do not start their block work before it.
+**The defect.** Umbraco's property list of a block (`block-workspace-view-edit-properties.element.ts`) adds a property
+again on every pass over the structure, and a "not permitted" answer of the view guard removes one copy. An element
+type with a composition gets two passes, and then a property never hides: seen for a block that was just added
+inline, and for existing blocks, inline and in a dialog, when the composition arrives late. With one pass the
+property follows every time. The same code is in 17.0.2, 17.4.2, 18.3.0 and 19.0.0 (read, not run). The write guard
+(read-only) is not affected.
+
+**The workaround**, part of the block rules context, with supported methods only:
+
+- **Hold.** As soon as the context has the block workspace, it puts one "not permitted" rule without a property
+  (`DocTypeRules.BlockStructure`) on the view guard of the content part and of the settings part, and removes it one
+  task after `structure.whenLoaded()` of that part has settled, also when it rejects. A pass under a deny adds no
+  copy, so afterwards every property has exactly one. This hold has no time limit of its own and is separate from
+  the loading rule: released before the structure has loaded, the defect is back.
+- **Not lazy.** The manifest of the block rules context gives the class itself, loaded with the entry bundle. With a
+  lazy import the context of the first block arrives after Umbraco's list has already run.
+- **Repair.** When the part's content types change after loading (spec 6 removes a tab or group), the context holds
+  again, makes Umbraco's list run once per property while held (it changes and restores each property's description
+  with `structure.updateProperty`, in memory only), and releases.
+
+**It relies on** the context existing before the list's first pass, which Umbraco does not promise, so the browser
+tests of this piece are the check for every Umbraco version: the three situations above, the two that work without
+it, the settings part and a block grid block in a dialog, each with a rule switched on and off five times and with a
+rule present from the start. If Umbraco fixes the list, the hold does no harm.
+
+**Known limits** (also in "Known limits" of specs 6 and 7):
+
+- A block shows no properties until its structure has loaded.
+- When open inline blocks are reordered from code, Umbraco destroys the contexts of the moved block and its rules
+  freeze until it is opened again. Umbraco's own property permissions have the same limit.
+- The repair recreates the fields of the block; a field that has the focus loses it.
+- Not covered by a test yet, and added to this piece's browser tests: dragging blocks, single block, rich text
+  blocks, a page that varies by language, a failing structure request. If one of them fails, the builder reports it;
+  it becomes a known limit or goes to the product owner.
 
 ## Done when
 

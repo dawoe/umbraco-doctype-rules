@@ -40,7 +40,7 @@ Path shorthands: `Core/`, `Infrastructure/`, `BackOffice/` are `src/code/Umbraco
 
 ### Task 1: Does a property in a block follow a guard? (gate)
 
-This answers the spec's "A risk this piece must settle first". **Tasks 2 to 11 do not start until this task has passed.** Reading Umbraco's `src/packages/block/block/workspace/views/edit/block-workspace-view-edit-properties.element.ts` (`#processPropertyStructure`) suggests the test can fail: each pass adds the property's key to the visible list again, a deny removes one entry. That is a finding for the product owner, not something to work around.
+**Outcome (2026-12-27): the defect is real; the product owner chose the workaround of the spec's section "Hiding inside blocks: an Umbraco defect and its workaround". The two tests of this task pass and are committed as they are; Task 6 builds the workaround and adds the situations that fail without it. The text below is kept as the record of the gate.** This answered the spec's risk section. Tasks 2 to 11 did not start until it was answered. Reading Umbraco's `src/packages/block/block/workspace/views/edit/block-workspace-view-edit-properties.element.ts` (`#processPropertyStructure`) suggests the test can fail: each pass adds the property's key to the visible list again, a deny removes one entry. That is a finding for the product owner, not something to work around.
 
 **Files:**
 - Create: `Marker/block-guard-probe.js`, `E2E/tests/block-guard.spec.ts`
@@ -213,7 +213,8 @@ export interface EffectiveRulesSource {
 ### Task 6: The block rules context
 
 **Files:**
-- Create in `Client/effective/`: `content-type-rules-source.ts`, `block-rules.context.ts`, `block-rules.context-token.ts`
+- Create in `Client/effective/`: `content-type-rules-source.ts`, `block-rules.context.ts`, `block-rules.context-token.ts`, `block-property-list-hold.ts`
+- Modify: `E2E/tests/block-guard.spec.ts`, `E2E/tests/helpers.ts`
 - Modify: `Client/effective/manifests.ts`
 - Test: `content-type-rules-source.test.ts`, `block-rules.context.test.ts` (mocks as in `effective-rules.context.test.ts`)
 
@@ -229,13 +230,26 @@ export class ContentTypeRulesSource implements EffectiveRulesSource {
   constructor(forContentType: (unique: string) => Promise<EffectiveRules | undefined>);
 }
 ```
-Manifest: `workspaceContext`, alias `DocTypeRules.WorkspaceContext.BlockRules`, condition `Umb.Condition.WorkspaceAlias` matching `Umb.Workspace.Block`. The context is internal: not exported from `entry.ts`.
+Manifest: `workspaceContext`, alias `DocTypeRules.WorkspaceContext.BlockRules`, condition `Umb.Condition.WorkspaceAlias` matching `Umb.Workspace.Block`, with `api: DocTypeRulesBlockRulesContext` (the class, imported statically by the manifest file, so that it is in the entry bundle; never `() => import(…)`: a lazy context arrives after Umbraco's list has run). The context is internal: not exported from `entry.ts`.
 
-- [ ] **Step 1: Failing tests.** Context: `gives the callback the rules of the content element type and of the settings element type` (parts `content` and `settings`, each with the guards, structure and `validation` of its own manager), `a block without settings only calls back for the content with rules`, `drops an answer that arrives after the element type changed`, `drops an answer after destroy`, `holds each part until its own rules arrive`, `does nothing without an effective rules context above it` (no request, no guard rule), `a callback registered later runs at once for the parts that have rules`, `unregistering stops both parts`. Source: `keeps a loaded answer`, `asks again after a failed one`. Manifest test: alias, type and condition.
+**The workaround for Umbraco's block property list** (spec section "Hiding inside blocks: an Umbraco defect and its workaround"; read it, and the measured experiment in `.superpowers/sdd/2026-12-27-property-rules-groundwork/task-1-report.md` under "Workaround experiment" with its throwaway code in `task-1-evidence/workaround/` as a starting point, not as code to copy). A plain class, one instance per part, created by the context in the same callback in which it gets the block workspace, before anything asynchronous:
+```ts
+/** Keeps Umbraco's block property list at one copy per property. */
+export class BlockPropertyListHold {
+  static readonly unique = 'DocTypeRules.BlockStructure';
+  constructor(part: { propertyViewGuard: GuardLike; structure: StructureLike }, defer?: (run: () => void) => void); // defer: setTimeout 0 by default
+  start(): void;    // adds the rule now; removes it one deferred task after structure.whenLoaded() settles (resolve or reject); afterwards a change of structure.contentTypes starts a repair
+  destroy(): void;  // removes the rule and stops observing
+}
+```
+The rule is `{ unique, permitted: false }` without `propertyType`. A repair: add the rule, for every property of `structure.getContentTypeProperties()` (or the 17.0.2 equivalent) call `structure.updateProperty` to change its `description` and once more to restore it, then remove the rule one deferred task later. No time limit: it is independent of `DocTypeRules.Loading` and of the 3000 ms. `GuardLike` and `StructureLike` are local structural types, so that Vitest loads the class.
+
+- [ ] **Step 1: Failing tests.** Context: `gives the callback the rules of the content element type and of the settings element type` (parts `content` and `settings`, each with the guards, structure and `validation` of its own manager), `a block without settings only calls back for the content with rules`, `drops an answer that arrives after the element type changed`, `drops an answer after destroy`, `holds each part until its own rules arrive`, `does nothing without an effective rules context above it` (no request, no guard rule), `a callback registered later runs at once for the parts that have rules`, `unregistering stops both parts`, `the structure hold of both parts is in place before the first await`. Hold (`block-property-list-hold.test.ts`): `adds the rule at start`, `removes it one task after the structure has loaded`, `removes it when loading the structure fails`, `keeps it while the structure loads, however long`, `a later change of the content types holds, touches every property twice and releases`, `the descriptions are unchanged after a repair`, `destroy removes the rule and a later structure change does nothing`. Source: `keeps a loaded answer`, `asks again after a failed one`. Manifest test: alias, type and condition.
 - [ ] **Step 2:** `npm test`; expected: they fail.
 - [ ] **Step 3:** Implement. Consume `UMB_BLOCK_WORKSPACE_CONTEXT` (`@umbraco-cms/backoffice/block`) and `UMB_DOCTYPE_EFFECTIVE_RULES_CONTEXT`. Create one `CurrentDocumentRules` per part when both are there, with `show` on the manager's `contentTypeId` and a target made from the manager with `() => manager.validation`. Follow CLAUDE.md for `destroy` (`super.destroy()` before states).
 - [ ] **Step 4:** `npm test`, `npm run build`; expected: pass.
-- [ ] **Step 5:** Commit `feat: effective rules for blocks`.
+- [ ] **Step 4a: Browser proof.** Extend `E2E/tests/block-guard.spec.ts` (it uses the raw probe of Task 1, which adds the rule directly on Umbraco's guard; the package's context now does the holding) with: `a property in an inline block that was just added follows a guard rule every time`, `… in an inline block with a late composition …`, `… in a block dialog with a late composition …` (delay the element type's composition request by 3 seconds with `page.route`; find the request in the throwaway spec), `a property of the settings part follows`, `a property of a block grid block in a dialog follows` (helper `createBlockGridDataType` next to the block list one), and for each of the three first ones a variant with the rule present before the block opens (the property is never attached, then appears once when permitted). Wait with `expect(locator).toHaveCount`/`toBeVisible`, never `locator.all()`. First run them against the build **without** the hold (stash the hold's `start()` call): the three first must fail in every round, as in Task 1's evidence. Then with it: `npx playwright test block-guard --repeat-each=3`, every round of every run passes, no property is ever rendered twice. If a situation still fails with the hold: STOP and report BLOCKED with the trace.
+- [ ] **Step 5:** `npm run test:e2e`, stop the site, commit `feat: effective rules for blocks`.
 
 ### Task 7: Warnings, "not available" and the live mandatory state
 
@@ -332,8 +346,9 @@ export const propertyKeyReferences: PropertyKeyReference[] = [];   // a feature 
   - `warnings show and are replaced after a save`: `page.route` on `/document-type/{key}` adds a property warning and a container warning to the `GET` answer and another property warning to the `PUT` answer; the first shows in the property Rules view, the container one on the Rules tab; after a save with a changed rule only the `PUT` warning is left
   - `the text for a mandatory property shows` in the property Rules view
   - `an element type has no Rules tab`
+  - blocks, each with the hide probe and a rule switched on and off (a second property of the element type carries `e2eHide`, and the probe also listens for the event of Task 1's probe): `a hidden property in a block stays hidden after the blocks are dragged into another order`, `… in a single block`, `… in a block of a rich text editor, in its dialog`, `… in a block on a page that varies by language, in both languages`, `a block shows its properties when loading its structure fails` (the element type request answers 500). These five were not covered by Task 6's experiment: when one fails after an honest attempt, do not work around it; mark it `test.fixme` with the reason, and report it under "Rulings needed" with the trace. The controller decides between a known limit and the product owner.
 - [ ] **Step 3:** `npm run build` in the client folder, restart the test site, run `npx playwright test property-rules`. The code exists, so prove that the tests can fail: with the probe's `set` call commented out, the hide tests fail; restore it.
-- [ ] **Step 4:** If a property is not hidden **on first load** only, this is Umbraco issue 21253 (a guard rule added the moment a workspace context appears can be missed). Then let `hold` add the loading rule after the first emission of `structure.ownerContentType`, with a unit test, as the spec says. If a property in a **block** does not follow, stop and report it: Task 1 said it does.
+- [ ] **Step 4:** If a property is not hidden **on first load** only, this is Umbraco issue 21253 (a guard rule added the moment a workspace context appears can be missed). Then let `hold` add the loading rule after the first emission of `structure.ownerContentType`, with a unit test, as the spec says. If a property in a **block** does not follow, stop and report it: Task 6 proved that it does.
 - [ ] **Step 5:** `npm run test:e2e`; expected: the whole suite passes and the leftover check finds nothing. Commit `test: browser tests for the property rules groundwork`.
 
 ### Task 11: Docs and full verification
