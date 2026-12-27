@@ -191,8 +191,8 @@ Our.Umbraco.ConditionalDisplayers under Inspiration.
   registers after the rules arrived makes its properties flash.
 - On a page, `onApply` can run before the values are there. The first evaluation then sees no value; observe the
   trigger with `target.observeValue`, which also gives the first one.
-- The draft does not forget the alias of a deleted property. A condition whose trigger was deleted moves to a new
-  property that takes the same alias, also when that is unrelated.
+- A condition whose trigger was removed and added again in one save follows it by alias. After a save the draft forgets
+  a deleted property, so the condition does not move to an unrelated property that takes the alias later.
 
 ## Done when
 

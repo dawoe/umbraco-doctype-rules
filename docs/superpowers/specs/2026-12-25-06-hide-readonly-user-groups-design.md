@@ -167,6 +167,13 @@ the new members, the warnings and `GET /user-groups`. `CLAUDE.md` and `CONTRIBUT
   registers after the rules arrived makes its properties flash.
 - `removeContainers` does not exist yet; this piece adds it to `PropertyRuleApplier`.
 - Once the "Tabs and groups" control is registered, every element type has a Rules tab.
+- This piece gives the first warnings, so it owns how the list looks: styling and a cue that it is a warning. Today
+  `render-warnings.ts` renders a plain list.
+- This piece adds a browser test that the client validation message of a property is cleared when the property becomes
+  hidden, on a page and in a block. Only unit tests cover that now.
+- The first spec that adds a non-nullable member to an effective or section model also adds an OpenAPI assertion that
+  fails when the model is missing from the list of `OptionalRulesDocumentFilter`. With `hidden` and `readOnly` that is
+  probably this one.
 
 ## Done when
 

@@ -141,6 +141,12 @@ Limits:
 - When the rules can be read but counting the pages fails, for example because of a database error, the create dialog still offers the type, and the log has an error. Creating, copying, moving or restoring a page counts again, and fails when that count fails too.
 - Code that suppresses Umbraco's notifications, and direct changes to the database, are not stopped.
 
+## Known limits
+
+- On the first page of each document type in an open content editor, the properties appear when the rules have arrived, after 3 seconds at most. A block shows its properties when its structure has loaded, after 10 seconds at most when a part of it fails to load. This applies with or without rules.
+
+The other limits are in [CONTRIBUTING.md](CONTRIBUTING.md#known-limits).
+
 ## Planned rules
 
 All rules are set on the document type (or on one of its properties) and saved with the document type's own Save button.

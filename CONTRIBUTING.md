@@ -149,7 +149,7 @@ npm run test:e2e
 
 `tests/protection.spec.ts` covers the protection rules, `tests/display.spec.ts` the hide rules, `tests/creation.spec.ts` the creation restrictions and `tests/property-rules.spec.ts` the groundwork for the property rules. `tests/block-guard.spec.ts` checks that a property in a block follows Umbraco's view guard; run it for every Umbraco version, its comments say what a failure means. After a rebuild of the client, restart the test site before running them: the names of the bundle's files change and the running site keeps serving the old list. To test the extension points without depending on a rule, the test site brings its own control: `test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`, plain JavaScript without a build step. It adds a text input to both Rules tabs, stored as the member `e2eMarker` (which the server does not know), and writes the effective rules of the open document into a hidden element (`data-mark="dtr-e2e-effective"`). Two probes next to it, also without a rule of the package: `hide-probe.js` is a feature that hides every property with the member `e2eHide`, on pages and in blocks, and registers a control for element types when a test asks for it; `block-guard-probe.js` puts a rule directly on the guard of an open block. All of it is for testing only and never part of the package; the package check fails when it is. The site reads it at startup, so restart the site after a change to it.
 
-The tests create their own document types, data types, languages and documents with unique names and delete them afterwards, so they can run repeatedly against the same site. The clean-up is automatic, and `tests/leftovers.teardown.ts` fails the run when one of them is left on the site. Now and then the site stops answering while it deletes a document type (SQLite error 517, `SQLITE_BUSY_SNAPSHOT`); restart it, delete the items whose names start with `DTR E2E` and the language the tests added (never the database), and run the tests again. The test that moves the only page of a type sometimes fails because the move is not answered; the cause is not known, the same error is likely. `tests/helpers.ts` has what they share:
+The tests create their own document types, data types, languages and documents with unique names and delete them afterwards, so they can run repeatedly against the same site. The clean-up is automatic, and `tests/leftovers.teardown.ts` fails the run when one of them is left on the site. Now and then the site stops answering while it deletes a document type (SQLite error 517, `SQLITE_BUSY_SNAPSHOT`); restart it, delete the items whose names start with `DTR E2E` and the language the tests added (never the database), and run the tests again. The test that moves the only page of a type failed 2 of 17 runs. In the one trace that was read, the move was not answered; the cause is not known. `tests/helpers.ts` has what they share:
 
 - The `test` to import. It reports the browser console errors of each test, fails on an uncaught error from the package's bundle, and hands the renewed login to the next test. Without that last part the server revokes the session, so every spec file that opens the backoffice uses it.
 - The API requests, made with the logged-in page. `umbracoApi` of `@umbraco/playwright-testhelpers` does not work here: it reads its token from local storage, where Umbraco 17.9 does not put it.
@@ -165,7 +165,7 @@ Rules and saving:
 - If loading the rules of a document type fails, they cannot be edited until the page is reloaded.
 - A stored record that cannot be read is logged and reads as no rules, so it restricts no creation, except for Prevent unpublish and Prevent delete: see below. Saving changed rules for that document type replaces it.
 - After "element type" is switched on for an open document type, its Rules tab stays and shows a text. A type opened as an element type has no such tab, unless a control for element types is registered.
-- Warnings are refreshed when the rules are loaded or saved. Saving a document type without a rule change sends no rules, so the warnings stay as they were until the type is opened again.
+- Warnings are refreshed when the rules are loaded and after every save of the document type. When that fails after a save without a rule change, the earlier warnings stay and the console says so.
 
 Prevent unpublish and Prevent delete, what editors see:
 
@@ -227,7 +227,7 @@ Tests of creation restrictions:
 Content editor:
 
 - Effective rules are cached per document type while the content editor stays open. A rule changed in the Settings section, or in the document type dialog opened from the Info tab, shows only after leaving the Content section or refreshing the browser.
-- On every page, the properties appear when the effective rules of its type have arrived, also when the type has no rules. That is the first page of a type in an open content editor only, and it takes 3 seconds at most. When loading fails they appear at once. The element types of blocks work the same.
+- On the first page of each type in an open content editor, the properties appear when the effective rules of that type have arrived, also when the type has no rules. It takes 3 seconds at most. When loading fails they appear at once. The element types of blocks work the same.
 - Document blueprints have no effective rules: rules do not apply in the blueprint editor.
 
 Blocks in the content editor (tested on Umbraco 17.9.0):
@@ -237,6 +237,8 @@ Blocks in the content editor (tested on Umbraco 17.9.0):
 - A block, inline or in a dialog, shows no properties until its structure has loaded. When a composition of its element type fails to load, that takes 10 seconds, and again each time the language of the open block changes.
 - With a structure that takes longer than 10 seconds, a hidden property can show until the structure has arrived.
 - An inline block that was dragged to another place no longer follows a rule that changes: what was hidden stays hidden. Closing and opening the block does not help; leaving the Content tab and coming back does. Umbraco destroys the contexts of the moved block and does not create them again. `tests/property-rules.spec.ts` has a `test.fixme` for it.
+- An inline block that is dragged while its properties are still held back (its structure is loading, or its structure or language just changed) stays without properties until the editor leaves the Content tab and comes back.
+- After the structure or the language of an open block changed, that block no longer follows changes to its element type until it is reopened: to refresh the fields, the package makes Umbraco mark the type as edited in that block.
 - When the structure or the language of an open block changes, its fields are created again; a field that has the focus loses it.
 
 API and extensions:

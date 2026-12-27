@@ -151,7 +151,9 @@ mandatory switch in the open settings without a save (`observePropertyMandatory`
 This piece changes three parts of spec 6, which was built before the rule existed:
 
 - `HideEligibility.CanHide` and the client's `canHide` also say no for a property with a `mandatoryWhen` rule, so the
-  effective rules never hide it and a tab or group that holds it is not hidden.
+  effective rules never hide it and a tab or group that holds it is not hidden. Both look at the property type only
+  today. Their signatures must change to see the rules, for a property and for a container, and so must every call,
+  `DocTypeRulesService.Merge` included.
 - The "Hide for user groups" picker of the property is disabled while the property has a "mandatory when" rule in the
   draft, with the text "Not available for a property with a 'mandatory when' rule."
 - The warning for a stored hide rule that is ignored for this reason.

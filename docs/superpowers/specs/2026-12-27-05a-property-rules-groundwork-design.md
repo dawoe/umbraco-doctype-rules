@@ -227,7 +227,8 @@ property follows every time. The same code is in 17.0.2, 17.4.2, 18.3.0 and 19.0
   shows what it has, and a structure that still arrives is repaired. The hold is there on every page, also without
   rules.
 - **Not lazy.** The manifest of the block rules context gives the class itself, loaded with the entry bundle. With a
-  lazy import the context of the first block arrives after Umbraco's list has already run.
+  lazy import the context of the first block arrives after Umbraco's list has already run. The effective rules context
+  of the page is registered the same way.
 - **Repair.** When the part's content types change after loading (spec 6 removes a tab or group), or the variant of
   the block changes (Umbraco's list then runs again too), the context holds again, for at most the same 10 seconds,
   makes Umbraco's list run once per property while held (it changes and restores each property's description with
@@ -247,7 +248,11 @@ rule present from the start. If Umbraco fixes the list, the hold does no harm.
   destroys the contexts of the moved block (`umbDestroyOnDisconnect` on the block list entry) and nothing creates them
   again. Leaving the Content tab and coming back helps; closing and opening the block does not. Seen on 17.9.0; a
   `test.fixme` in `property-rules.spec.ts` describes it.
+- An inline block that is dragged while a hold is in place stays without properties until the editor leaves the Content
+  tab and comes back: the context that would release the hold is gone.
 - The repair recreates the fields of the block; a field that has the focus loses it.
+- The repair's `updateProperty` also marks the element type as edited in that block's own structure manager. That open
+  block no longer takes store updates for the type until it is reopened.
 
 The browser tests also cover the single block, a rich text block in its dialog and a page that varies by language.
 
@@ -296,7 +301,11 @@ Found against the code while the implementation plan was written; the plan follo
   when to release, after the callbacks have run, so nothing flashes in between.
 - `RulesDraft` knows the aliases of edited properties only. For key references it remembers the alias of every
   property, so a trigger without rules of its own is followed too.
-- Warnings are replaced after a save only when the rules changed; without a change no request is sent.
+- Warnings are also refreshed after a document type save without rule changes: they depend on the document type too. The
+  client sends one `GET` and takes only the warnings. It does not for a save in another workspace (that reloads the
+  rules anyway) or in a dialog, which closes on save.
+- `RulesDraft` forgets the alias of a property that is gone after a save, so a reference to a deleted property does not
+  move to an unrelated one that takes the alias later.
 - `onApply` callbacks get `(rules, target)`: the one-argument form is public contract and keeps working.
 - `removeContainers` is reserved in the applier and built by spec 6.
 - The block rules context has the alias `DocTypeRules.BlockRulesContext`.
