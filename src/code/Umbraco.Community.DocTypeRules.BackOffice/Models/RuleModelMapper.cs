@@ -23,6 +23,9 @@ internal static class RuleModelMapper
             PreventDelete = model.Document.PreventDelete,
             HidePreview = model.Document.HidePreview,
             HideLinks = model.Document.HideLinks,
+            Creation = model.Document.Creation is { } creation
+                ? new CreationRestriction { Mode = creation.Mode, BoundaryTypes = creation.BoundaryTypes }
+                : null,
             Extra = model.Document.Extra,
         },
         Properties = model.Properties
@@ -72,6 +75,9 @@ internal static class RuleModelMapper
         PreventDelete = rules.PreventDelete,
         HidePreview = rules.HidePreview,
         HideLinks = rules.HideLinks,
+        Creation = rules.Creation is { } creation
+            ? new CreationRestrictionModel { Mode = creation.Mode, BoundaryTypes = creation.BoundaryTypes }
+            : null,
         Extra = rules.Extra,
     };
 

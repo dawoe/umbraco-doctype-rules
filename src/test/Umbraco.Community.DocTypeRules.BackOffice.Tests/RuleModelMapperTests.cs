@@ -87,4 +87,52 @@ internal sealed class RuleModelMapperTests
             }
         });
     }
+
+    /// <summary>
+    /// A creation restriction is kept from request to response and in the effective rules; none stays none.
+    /// </summary>
+    /// <param name="mode">The mode, or -1 for no restriction.</param>
+    /// <param name="hasBoundaryType">Whether a boundary document type is set.</param>
+    [TestCase(-1, false)]
+    [TestCase(0, false)]
+    [TestCase(1, false)]
+    [TestCase(2, true)]
+    public void Creation_maps_in_both_directions(int mode, bool hasBoundaryType)
+    {
+        List<Guid>? boundaryTypes = hasBoundaryType ? [Guid.NewGuid()] : null;
+        var model = new RuleSetModel
+        {
+            Document = new DocumentRulesModel
+            {
+                Creation = mode < 0 ? null : new CreationRestrictionModel { Mode = (CreationMode)mode, BoundaryTypes = boundaryTypes },
+            },
+        };
+
+        DocTypeRuleSet rules = RuleModelMapper.ToRules(model);
+        DocumentRulesModel response = RuleModelMapper.ToResponse(rules, []).Rules.Document;
+        DocumentRulesModel effective = RuleModelMapper.ToModel(new EffectiveRules(
+            Guid.NewGuid(),
+            rules.Document,
+            new Dictionary<Guid, PropertyRules>(),
+            new Dictionary<Guid, ContainerRules>())).Document;
+
+        Assert.Multiple(() =>
+        {
+            if (mode < 0)
+            {
+                Assert.That(rules.Document.Creation, Is.Null);
+                Assert.That(response.Creation, Is.Null);
+                Assert.That(effective.Creation, Is.Null);
+                return;
+            }
+
+            Assert.That(rules.Document.Creation!.Mode, Is.EqualTo((CreationMode)mode));
+            Assert.That(rules.Document.Creation.BoundaryTypes, Is.EqualTo(boundaryTypes));
+            foreach (DocumentRulesModel mapped in new[] { response, effective })
+            {
+                Assert.That(mapped.Creation!.Mode, Is.EqualTo((CreationMode)mode));
+                Assert.That(mapped.Creation.BoundaryTypes, Is.EqualTo(boundaryTypes));
+            }
+        });
+    }
 }

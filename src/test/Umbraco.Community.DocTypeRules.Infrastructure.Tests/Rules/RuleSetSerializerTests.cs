@@ -232,6 +232,93 @@ internal sealed class RuleSetSerializerTests
         });
     }
 
+    /// <summary>
+    /// A creation restriction survives a round trip as a typed member.
+    /// </summary>
+    /// <param name="mode">The mode.</param>
+    /// <param name="boundaryCount">The number of boundary document types.</param>
+    [TestCase(0, 0)]
+    [TestCase(1, 0)]
+    [TestCase(2, 2)]
+    public void Creation_round_trips(int mode, int boundaryCount)
+    {
+        List<Guid>? boundaryTypes = boundaryCount == 0 ? null : [.. Enumerable.Range(0, boundaryCount).Select(_ => Guid.NewGuid())];
+        var creation = new CreationRestriction { Mode = (CreationMode)mode, BoundaryTypes = boundaryTypes };
+        var set = new DocTypeRuleSet { Document = new DocumentRules { Creation = creation } };
+
+        DocTypeRuleSet back = this.serializer.Deserialize(this.serializer.Serialize(set), Guid.NewGuid());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(back.Document.Creation!.Mode, Is.EqualTo((CreationMode)mode));
+            Assert.That(back.Document.Creation.BoundaryTypes, Is.EqualTo(boundaryTypes));
+            Assert.That(back.Document.Extra, Is.Null);
+        });
+    }
+
+    /// <summary>
+    /// The mode is written as a camel case string, and boundary types that are not set are left out.
+    /// </summary>
+    [Test]
+    public void Creation_is_written_with_camel_case_mode()
+    {
+        var boundary = new Guid(PropertyKey);
+        var under = new CreationRestriction { Mode = CreationMode.OnceUnderAncestor, BoundaryTypes = [boundary] };
+        var once = new CreationRestriction { Mode = CreationMode.OnceInCms };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                this.serializer.Serialize(new DocTypeRuleSet { Document = new DocumentRules { Creation = under } }),
+                Does.Contain($"\"document\":{{\"creation\":{{\"mode\":\"onceUnderAncestor\",\"boundaryTypes\":[\"{PropertyKey}\"]}}}}"));
+            Assert.That(
+                this.serializer.Serialize(new DocTypeRuleSet { Document = new DocumentRules { Creation = once } }),
+                Does.Contain("\"document\":{\"creation\":{\"mode\":\"onceInCms\"}}"));
+        });
+    }
+
+    /// <summary>
+    /// Without a restriction the member is not written.
+    /// </summary>
+    [Test]
+    public void No_creation_is_not_written()
+    {
+        var set = new DocTypeRuleSet { Document = new DocumentRules { Creation = null } };
+
+        Assert.That(this.serializer.Serialize(set), Is.EqualTo(EmptyJson));
+    }
+
+    /// <summary>
+    /// A restriction is data.
+    /// </summary>
+    [Test]
+    public void Creation_makes_the_section_not_empty()
+    {
+        var rules = new DocumentRules { Creation = new CreationRestriction { Mode = CreationMode.OnceInCms } };
+
+        Assert.That(rules.IsEmpty, Is.False);
+    }
+
+    /// <summary>
+    /// A mode that is not one of the three names makes the stored value unreadable, never another mode.
+    /// </summary>
+    /// <param name="creation">The stored restriction.</param>
+    [TestCase("""{"mode":"twiceInCms"}""")]
+    [TestCase("""{"mode":1}""")]
+    [TestCase("""{"mode":"1"}""")]
+    [TestCase("""{"mode":null}""")]
+    [TestCase("{}")]
+    public void An_unknown_mode_makes_the_row_unreadable(string creation)
+    {
+        string json = "{\"document\":{\"creation\":" + creation + "}}";
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(this.serializer.TryDeserialize(json, out DocTypeRuleSet? rules, out _), Is.False);
+            Assert.That(rules, Is.Null);
+        });
+    }
+
     private void VerifyWarnings(Times times) =>
         this.logger.Verify(
             l => l.Log(

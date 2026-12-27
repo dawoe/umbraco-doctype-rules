@@ -1,5 +1,6 @@
 // Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Globalization;
 using System.Net;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
@@ -364,6 +365,154 @@ internal sealed class RulesApiTests : RulesApiTestBase<GetRulesController>
             Assert.That(schema.Properties!.Keys, Is.SupersetOf(new[] { "hidePreview", "hideLinks" }));
             Assert.That(schema.Required ?? new HashSet<string>(), Has.No.Member("hidePreview").And.No.Member("hideLinks"));
         });
+    }
+
+    /// <summary>
+    /// A creation restriction that is saved is read back, with a boundary type given twice stored once.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Creation_is_saved_and_returned()
+    {
+        await this.SignInAsync("dtrCreation");
+        IContentType boundary = await this.CreateTypeAsync("dtrCreationSite");
+        IContentType type = await this.CreateTypeAsync("dtrCreation");
+        JsonNode body = Body();
+        body["rules"]!["document"] = new JsonObject
+        {
+            ["creation"] = Creation("onceUnderAncestor", boundary.Key, boundary.Key),
+        };
+
+        using HttpResponseMessage put = await this.PutRulesAsync(type.Key, body);
+        using HttpResponseMessage get = await this.GetAsync($"/document-type/{type.Key}");
+        EffectiveRules effective = (await this.GetRequiredService<IDocTypeRulesService>()
+            .GetEffectiveAsync([type.Key], [], CancellationToken.None)).Single();
+
+        JsonNode saved = await ReadJsonAsync(put, HttpStatusCode.OK);
+        JsonNode read = await ReadJsonAsync(get, HttpStatusCode.OK);
+        var expected = new JsonObject { ["creation"] = Creation("onceUnderAncestor", boundary.Key) };
+        Assert.Multiple(() =>
+        {
+            Assert.That(JsonNode.DeepEquals(saved["rules"]!["document"], expected), Is.True, saved.ToJsonString());
+            Assert.That(JsonNode.DeepEquals(read["rules"]!["document"], expected), Is.True, read.ToJsonString());
+            Assert.That(effective.Document.Creation!.Mode, Is.EqualTo(CreationMode.OnceUnderAncestor));
+        });
+    }
+
+    /// <summary>
+    /// A restriction that does not hold together is a 400 with its own message, and nothing is stored.
+    /// </summary>
+    /// <param name="mode">The mode.</param>
+    /// <param name="boundary">Which boundary type is sent.</param>
+    /// <param name="error">The message; <c>{0}</c> is the key of the boundary type.</param>
+    /// <returns>A task.</returns>
+    [TestCase("onceUnderAncestor", "none", "Once under an ancestor needs at least one boundary document type.")]
+    [TestCase("onceInCms", "page", "Boundary document types can only be set with once under an ancestor.")]
+    [TestCase("onceUnderAncestor", "unknown", "The boundary document type {0} does not exist.")]
+    [TestCase("onceUnderAncestor", "element", "The boundary document type {0} is an element type.")]
+    public async Task Invalid_creation_is_rejected(string mode, string boundary, string error)
+    {
+        await this.SignInAsync($"dtrCreationBad{boundary}");
+        IContentType type = await this.CreateTypeAsync($"dtrCreationBad{boundary}");
+        Guid? key = boundary switch
+        {
+            "page" => type.Key,
+            "unknown" => Guid.NewGuid(),
+            "element" => (await this.CreateElementTypeAsync("dtrCreationBlock")).Key,
+            _ => null,
+        };
+        JsonNode body = Body();
+        body["rules"]!["document"] = new JsonObject { ["creation"] = key is { } one ? Creation(mode, one) : Creation(mode) };
+
+        using HttpResponseMessage response = await this.PutRulesAsync(type.Key, body);
+
+        JsonNode json = await ReadJsonAsync(response, HttpStatusCode.BadRequest);
+        Assert.That(json["detail"]!.GetValue<string>(), Is.EqualTo(string.Format(CultureInfo.InvariantCulture, error, key)));
+        Assert.That(await this.IsStoredAsync(type.Key), Is.False);
+    }
+
+    /// <summary>
+    /// A mode that is not one of the three names, or no mode, is a 400 and nothing is stored.
+    /// </summary>
+    /// <param name="index">The number of the case, for the names.</param>
+    /// <param name="creation">The restriction that is sent.</param>
+    /// <returns>A task.</returns>
+    [TestCase(1, """{"mode":"twiceInCms"}""")]
+    [TestCase(2, """{"mode":0}""")]
+    [TestCase(3, "{}")]
+    public async Task Unknown_creation_mode_is_rejected(int index, string creation)
+    {
+        await this.SignInAsync($"dtrCreationMode{index}");
+        IContentType type = await this.CreateTypeAsync($"dtrCreationMode{index}");
+        JsonNode body = Body();
+        body["rules"]!["document"] = new JsonObject { ["creation"] = JsonNode.Parse(creation) };
+
+        using HttpResponseMessage response = await this.PutRulesAsync(type.Key, body);
+
+        await ReadJsonAsync(response, HttpStatusCode.BadRequest);
+        Assert.That(await this.IsStoredAsync(type.Key), Is.False);
+    }
+
+    /// <summary>
+    /// An element type cannot have a creation restriction.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Creation_on_an_element_type_is_rejected()
+    {
+        await this.SignInAsync("dtrCreationElement");
+        IContentType type = await this.CreateElementTypeAsync("dtrCreationElement");
+        JsonNode body = Body();
+        body["rules"]!["document"] = new JsonObject { ["creation"] = Creation("onceInCms") };
+
+        using HttpResponseMessage response = await this.PutRulesAsync(type.Key, body);
+
+        JsonNode json = await ReadJsonAsync(response, HttpStatusCode.BadRequest);
+        Assert.That(json["detail"]!.GetValue<string>(), Does.Contain("element type"));
+        Assert.That(await this.IsStoredAsync(type.Key), Is.False);
+    }
+
+    /// <summary>
+    /// The OpenAPI document requires neither the restriction nor its boundary types, but does require the mode, which
+    /// is one of the three names.
+    /// </summary>
+    [Test]
+    public void Creation_is_optional_in_the_openapi_document()
+    {
+        OpenApiDocument document = this.GetRequiredService<ISwaggerProvider>().GetSwagger(DocTypeRulesConstants.ApiName);
+
+        IOpenApiSchema rules = document.Components!.Schemas!["DocumentRulesModel"];
+        IOpenApiSchema creation = document.Components.Schemas["CreationRestrictionModel"];
+        IOpenApiSchema mode = document.Components.Schemas["CreationMode"];
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.Properties!.Keys, Has.Member("creation"));
+            Assert.That(rules.Required ?? new HashSet<string>(), Has.No.Member("creation"));
+            Assert.That(creation.Required, Has.Member("mode").And.No.Member("boundaryTypes"));
+            Assert.That(
+                mode.Enum!.Select(value => value.GetValue<string>()),
+                Is.EqualTo(new[] { "onceInCms", "onceUnderParent", "onceUnderAncestor" }));
+        });
+    }
+
+    private static JsonObject Creation(string mode, params Guid[] boundaryTypes)
+    {
+        var creation = new JsonObject { ["mode"] = mode };
+        if (boundaryTypes.Length > 0)
+        {
+            creation["boundaryTypes"] = new JsonArray([.. boundaryTypes.Select(key => (JsonNode)key.ToString())]);
+        }
+
+        return creation;
+    }
+
+    private async Task<IContentType> CreateElementTypeAsync(string alias)
+    {
+        IContentType type = await this.CreateTypeAsync(alias);
+        type.IsElement = true;
+        var update = await this.GetRequiredService<IContentTypeService>().UpdateAsync(type, Constants.Security.SuperUserKey);
+        Assert.That(update.Success, Is.True, update.Result.ToString());
+        return type;
     }
 
     private static JsonNode Body() => new JsonObject

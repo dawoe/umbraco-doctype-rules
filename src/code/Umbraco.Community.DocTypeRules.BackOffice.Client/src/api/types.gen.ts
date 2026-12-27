@@ -8,12 +8,20 @@ export type ContainerRulesModel = {
     [key: string]: unknown;
 };
 
+export type CreationMode = 'onceInCms' | 'onceUnderParent' | 'onceUnderAncestor';
+
+export type CreationRestrictionModel = {
+    mode: CreationMode;
+    boundaryTypes?: Array<string> | null;
+};
+
 export type DocumentRulesModel = {
     preventUnpublish?: boolean;
     preventDelete?: boolean;
     hidePreview?: boolean;
     hideLinks?: boolean;
-    [key: string]: unknown | boolean | undefined;
+    creation?: CreationRestrictionModel | null;
+    [key: string]: unknown | boolean | CreationRestrictionModel | null | undefined;
 };
 
 export type EffectiveRulesModel = {

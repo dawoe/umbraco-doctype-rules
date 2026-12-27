@@ -174,6 +174,105 @@ internal sealed class DocTypeRulesServiceTests
     }
 
     /// <summary>
+    /// Once under an ancestor without a boundary document type is rejected.
+    /// </summary>
+    /// <param name="emptyList">Whether an empty list is sent instead of none.</param>
+    /// <returns>A task.</returns>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Save_rejects_once_under_an_ancestor_without_boundary_types(bool emptyList)
+    {
+        TestType type = this.Add("page");
+        DocTypeRuleSet rules = Creation(CreationMode.OnceUnderAncestor, emptyList ? [] : null);
+
+        await this.AssertInvalidAsync(type.Key, rules, "Once under an ancestor needs at least one boundary document type.");
+    }
+
+    /// <summary>
+    /// Boundary document types belong to once under an ancestor only.
+    /// </summary>
+    /// <param name="mode">The mode.</param>
+    /// <returns>A task.</returns>
+    [TestCase(0)]
+    [TestCase(1)]
+    public async Task Save_rejects_boundary_types_with_another_mode(int mode)
+    {
+        TestType type = this.Add("page");
+        DocTypeRuleSet rules = Creation((CreationMode)mode, [type.Key]);
+
+        await this.AssertInvalidAsync(type.Key, rules, "Boundary document types can only be set with once under an ancestor.");
+    }
+
+    /// <summary>
+    /// A boundary document type has to exist.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_rejects_a_boundary_type_that_does_not_exist()
+    {
+        TestType type = this.Add("page");
+        var unknown = Guid.NewGuid();
+        DocTypeRuleSet rules = Creation(CreationMode.OnceUnderAncestor, [type.Key, unknown]);
+
+        await this.AssertInvalidAsync(type.Key, rules, $"The boundary document type {unknown} does not exist.");
+    }
+
+    /// <summary>
+    /// An element type has no pages, so it cannot be a boundary.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_rejects_an_element_type_as_boundary_type()
+    {
+        TestType type = this.Add("page");
+        TestType block = this.Add("block");
+        block.ContentType.IsElement = true;
+        DocTypeRuleSet rules = Creation(CreationMode.OnceUnderAncestor, [block.Key]);
+
+        await this.AssertInvalidAsync(type.Key, rules, $"The boundary document type {block.Key} is an element type.");
+    }
+
+    /// <summary>
+    /// A boundary document type given twice is stored once, and the type itself can be one.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_stores_duplicate_boundary_types_once()
+    {
+        TestType site = this.Add("site");
+        TestType type = this.Add("page");
+        DocTypeRuleSet rules = Creation(CreationMode.OnceUnderAncestor, [site.Key, type.Key, site.Key]);
+
+        SaveRulesResult result = await this.service.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved));
+            Assert.That(rules.Document.Creation!.BoundaryTypes, Is.EqualTo(new[] { site.Key, type.Key }));
+        });
+    }
+
+    /// <summary>
+    /// An empty list of boundary types says nothing, so it is not stored and no document types are read for it.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_drops_an_empty_list_of_boundary_types()
+    {
+        TestType type = this.Add("page");
+        DocTypeRuleSet rules = Creation(CreationMode.OnceInCms, []);
+
+        SaveRulesResult result = await this.service.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved));
+            Assert.That(rules.Document.Creation!.BoundaryTypes, Is.Null);
+        });
+        this.contentTypeService.Verify(s => s.GetMany(It.IsAny<IEnumerable<Guid>?>()), Times.Never);
+    }
+
+    /// <summary>
     /// Rules that fit the document type are stored with the current schema version.
     /// </summary>
     /// <param name="isElement">Whether the document type is an element type, which may have property rules.</param>
@@ -343,6 +442,9 @@ internal sealed class DocTypeRulesServiceTests
 
     private static ContainerRules Container() => new() { Extra = Marker() };
 
+    private static DocTypeRuleSet Creation(CreationMode mode, List<Guid>? boundaryTypes) =>
+        new() { Document = new DocumentRules { Creation = new CreationRestriction { Mode = mode, BoundaryTypes = boundaryTypes } } };
+
     private TestType Add(string alias, params TestType[] compositions)
     {
         var shortStringHelper = new DefaultShortStringHelper(Options.Create(new RequestHandlerSettings()));
@@ -384,6 +486,18 @@ internal sealed class DocTypeRulesServiceTests
             Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Invalid));
             Assert.That(result.Errors, Has.Count.EqualTo(1));
             Assert.That(result.Errors.FirstOrDefault(), Does.Contain(offendingKey.ToString()));
+        });
+        this.VerifyNothingStored();
+    }
+
+    private async Task AssertInvalidAsync(Guid documentTypeKey, DocTypeRuleSet rules, string error)
+    {
+        SaveRulesResult result = await this.service.SaveAsync(documentTypeKey, rules, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Invalid));
+            Assert.That(result.Errors, Is.EqualTo(new[] { error }));
         });
         this.VerifyNothingStored();
     }
