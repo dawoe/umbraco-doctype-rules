@@ -5,8 +5,8 @@ using Umbraco.Cms.Core.Models;
 namespace Umbraco.Community.DocTypeRules.Core.Rules;
 
 /// <summary>
-/// What an <see cref="IEffectiveRulesContributor"/> can base its rules on. The stored sections are cached and shared:
-/// a contributor only reads them.
+/// What an <see cref="IEffectiveRulesContributor"/> can base its rules on. The document types of one request
+/// share the stored sections: a contributor only reads them.
 /// </summary>
 /// <param name="ContentType">The document type, with its compositions.</param>
 /// <param name="UserGroupAliases">The aliases of the user groups of the user.</param>

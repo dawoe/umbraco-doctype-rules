@@ -7,8 +7,8 @@ namespace Umbraco.Community.DocTypeRules.Core.Rules;
 /// </summary>
 /// <param name="DocumentTypeKey">The key of the document type.</param>
 /// <param name="Document">
-/// The stored rules of the document type itself; those of its compositions do not apply. They are cached and shared, so
-/// they must not be changed.
+/// The stored rules of the document type itself; those of its compositions do not apply. The document types of one
+/// request share the stored sections, so they must not be changed.
 /// </param>
 /// <param name="Properties">
 /// The property rules of the document type and of all its compositions, by property type key. A property that cannot be

@@ -206,7 +206,8 @@ internal sealed class DocTypeRulesService(
         Dictionary<Guid, PropertyRules> properties = MergeSections(sources, stored, rules => rules.Properties);
         Dictionary<Guid, ContainerRules> containers = MergeSections(sources, stored, rules => rules.Containers);
 
-        // The stored sections are cached, so the effective ones are copies that a contributor can change.
+        // The document types of one call share the stored sections, so the effective ones are copies that a contributor can
+        // change.
         var effective = new EffectiveRules(
             contentType.Key,
             stored.GetValueOrDefault(contentType.Key)?.Document ?? new DocumentRules(),

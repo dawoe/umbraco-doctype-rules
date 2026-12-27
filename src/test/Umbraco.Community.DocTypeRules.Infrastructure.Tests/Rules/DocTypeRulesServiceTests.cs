@@ -334,7 +334,7 @@ internal sealed class DocTypeRulesServiceTests
     /// </summary>
     /// <returns>A task.</returns>
     [Test]
-    public async Task Effective_rules_merge_the_property_rules_of_all_compositions()
+    public async Task Effective_rules_merge_the_property_and_container_rules_of_all_compositions()
     {
         TestType nested = this.Add("nested");
         TestType composition = this.Add("seo", nested);
