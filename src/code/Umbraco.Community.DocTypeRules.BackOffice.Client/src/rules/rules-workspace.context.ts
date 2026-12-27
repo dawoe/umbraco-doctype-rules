@@ -65,6 +65,8 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
   #events?: typeof UMB_ACTION_EVENT_CONTEXT.TYPE;
   #notifications?: typeof UMB_NOTIFICATION_CONTEXT.TYPE;
   #session?: RulesSession;
+  /** Counts what brings warnings, so that a refresh that was overtaken is not used. */
+  #warningsVersion = 0;
   #ownSave = new OwnSaveCheck((message) => console.error(message));
 
   #localize = new UmbLocalizationController(this);
@@ -203,6 +205,7 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
       localize: (key, ...args) => this.#localize.term(key, ...args),
       canRetry: () => session === this.#session,
       closesOnSave: () => !!this.#workspace?.modalContext,
+      refreshWarnings: (key) => void this.#refreshWarnings(session, key),
     });
     const session: RulesSession = { unique, draft, coordinator, state: 'opened' };
 
@@ -282,8 +285,31 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
     }
   }
 
+  /** Gets the warnings again and leaves the draft alone. A failure is only logged: the rules themselves are fine. */
+  async #refreshWarnings(session: RulesSession, unique: string): Promise<void> {
+    await session.loaded;
+
+    if (session.state !== 'ready' || session !== this.#session) {
+      return;
+    }
+
+    const version = ++this.#warningsVersion;
+    const result = await loadRules(this.#load, unique);
+
+    if (session !== this.#session || version !== this.#warningsVersion) {
+      return;
+    }
+
+    if (result.kind === 'loaded') {
+      this.#takeWarnings(session, result);
+    } else {
+      console.warn('Doctype Rules: the warnings could not be refreshed, so the earlier ones stay.', result);
+    }
+  }
+
   #takeWarnings(session: RulesSession, result: LoadResult | SaveResult): void {
     if ('warnings' in result && session === this.#session) {
+      this.#warningsVersion++;
       this.#warnings.setValue(result.warnings);
     }
   }

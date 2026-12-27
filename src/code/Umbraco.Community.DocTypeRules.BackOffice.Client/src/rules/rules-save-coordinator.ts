@@ -28,6 +28,8 @@ export interface RulesSaveCoordinatorOptions {
   canRetry(): boolean;
   /** Whether the workspace is in a dialog. That closes on save, so the draft goes even if it is still there now. */
   closesOnSave(): boolean;
+  /** Gets only the warnings of the stored rules, without holding up the next save. */
+  refreshWarnings(unique: string): void;
 }
 
 /**
@@ -142,7 +144,7 @@ export class RulesSaveCoordinator {
   }
 
   async #saveOnce(): Promise<void> {
-    const { draft, getStructure } = this.#options;
+    const { draft, getStructure, canRetry, closesOnSave, refreshWarnings } = this.#options;
     const structure = getStructure();
     this.#noteName(structure);
 
@@ -157,6 +159,10 @@ export class RulesSaveCoordinator {
 
     if (!draft.isDirty()) {
       this.#clearFailure();
+      // The warnings depend on the document type too, for example on whether a property is mandatory.
+      if (canRetry() && !closesOnSave()) {
+        refreshWarnings(this.#unique);
+      }
       return;
     }
 

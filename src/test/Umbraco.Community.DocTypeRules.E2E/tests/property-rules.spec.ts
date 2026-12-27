@@ -20,6 +20,7 @@ import {
   recordProperties,
   richTextValue,
   rulesTab,
+  saveButton,
   saveWithRules,
   singleBlockValue,
   test,
@@ -265,6 +266,18 @@ test.describe('in the document type editor', () => {
     await expect(settings).toHaveCount(0);
     await openRulesTab(page);
     await expect(warnings(page)).toHaveCount(0);
+
+    // Only the document type is saved: no rules are sent, and the warnings are requested again.
+    answers.GET = [{ code: 'e2e', message: 'E2E warning after a save without a rule change', containerKey: type.group }];
+    const requests: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/doctyperules/api/v1/document-type/')) {
+        requests.push(request.method());
+      }
+    });
+    await saveButton(page).click();
+    await expect(warnings(page).locator('li')).toHaveText(['E2E warning after a save without a rule change']);
+    expect(requests).toEqual(['GET']);
   });
 
   test('the text for a mandatory property shows', async ({ page, backend }) => {
