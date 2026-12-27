@@ -50,6 +50,7 @@ $expectedPatterns = @(
     'staticwebassets/App_Plugins/DocTypeRules/document-not-protected.condition-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/rules-saved.event-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/display-editor.element-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/creation-editor.element-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/not-hidden-by-rules.condition-????????.js'
 )
 

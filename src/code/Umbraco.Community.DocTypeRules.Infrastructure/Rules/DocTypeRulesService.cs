@@ -36,7 +36,8 @@ internal sealed class DocTypeRulesService(IContentTypeService contentTypeService
             return new SaveRulesResult(SaveRulesStatus.DocumentTypeNotFound, [], []);
         }
 
-        List<string> errors = Validate(contentType, rules);
+        Normalize(rules.Document.Creation);
+        List<string> errors = this.Validate(contentType, rules);
         if (errors.Count > 0)
         {
             return new SaveRulesResult(SaveRulesStatus.Invalid, errors, []);
@@ -71,7 +72,16 @@ internal sealed class DocTypeRulesService(IContentTypeService contentTypeService
         return [.. keys.Where(contentTypes.ContainsKey).Select(key => Merge(key, sources[key], stored))];
     }
 
-    private static List<string> Validate(IContentType contentType, DocTypeRuleSet rules)
+    // A boundary type given twice counts once, and an empty list is the same as none.
+    private static void Normalize(CreationRestriction? creation)
+    {
+        if (creation?.BoundaryTypes is { } boundaryTypes)
+        {
+            creation.BoundaryTypes = boundaryTypes.Count == 0 ? null : [.. boundaryTypes.Distinct()];
+        }
+    }
+
+    private List<string> Validate(IContentType contentType, DocTypeRuleSet rules)
     {
         HashSet<Guid> properties = [.. contentType.PropertyTypes.Select(p => p.Key)];
         HashSet<Guid> containers = [.. contentType.PropertyGroups.Select(g => g.Key)];
@@ -91,7 +101,34 @@ internal sealed class DocTypeRulesService(IContentTypeService contentTypeService
             errors.Add("An element type cannot have document rules.");
         }
 
+        if (rules.Document.Creation is { } creation)
+        {
+            errors.AddRange(this.ValidateCreation(creation));
+        }
+
         return errors;
+    }
+
+    private IEnumerable<string> ValidateCreation(CreationRestriction creation)
+    {
+        if (creation.Mode != CreationMode.OnceUnderAncestor)
+        {
+            return creation.BoundaryTypes is null ? [] : ["Boundary document types can only be set with once under an ancestor."];
+        }
+
+        // Umbraco returns every document type for an empty list of keys; Normalize leaves no empty list.
+        if (creation.BoundaryTypes is not { } keys)
+        {
+            return ["Once under an ancestor needs at least one boundary document type."];
+        }
+
+        Dictionary<Guid, IContentType> found = contentTypeService.GetMany(keys).ToDictionary(t => t.Key);
+        return
+        [
+            .. keys.Where(key => !found.ContainsKey(key)).Select(key => $"The boundary document type {key} does not exist."),
+            .. keys.Where(key => found.TryGetValue(key, out IContentType? type) && type.IsElement)
+                .Select(key => $"The boundary document type {key} is an element type."),
+        ];
     }
 
     // The type itself is the last source, so its own sections win.

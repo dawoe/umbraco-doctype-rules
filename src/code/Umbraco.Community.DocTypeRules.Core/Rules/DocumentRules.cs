@@ -37,6 +37,12 @@ internal sealed class DocumentRules
     public bool HideLinks { get; set; }
 
     /// <summary>
+    /// Gets or sets how often a page of this document type may exist; null for no restriction.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CreationRestriction? Creation { get; set; }
+
+    /// <summary>
     /// Gets or sets the members this version does not know.
     /// </summary>
     [JsonExtensionData]
@@ -49,5 +55,6 @@ internal sealed class DocumentRules
     [JsonIgnore]
     public bool IsEmpty =>
         !this.PreventUnpublish && !this.PreventDelete && !this.HidePreview && !this.HideLinks
+        && this.Creation is null
         && (this.Extra is null || this.Extra.Count == 0);
 }

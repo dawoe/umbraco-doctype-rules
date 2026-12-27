@@ -13,6 +13,10 @@
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
       <_Parameter1>Umbraco.Community.DocTypeRules.Integration.Tests</_Parameter1>
     </AssemblyAttribute>
+    <!-- The composer test runs both composers. -->
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Umbraco.Community.DocTypeRules.BackOffice.Tests</_Parameter1>
+    </AssemblyAttribute>
   </ItemGroup>
 
 </Project>

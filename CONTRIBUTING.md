@@ -137,7 +137,7 @@ cp .env.example .env
 npm run test:e2e
 ```
 
-`tests/protection.spec.ts` covers the protection rules and `tests/display.spec.ts` the hide rules. After a rebuild of the client, restart the test site before running them: the names of the bundle's files change and the running site keeps serving the old list. To test the extension points without depending on a rule, the test site brings its own control: `test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`, plain JavaScript without a build step. It adds a text input to both Rules tabs, stored as the member `e2eMarker` (which the server does not know), and writes the effective rules of the open document into a hidden element (`data-mark="dtr-e2e-effective"`). It is for testing only and never part of the package; the package check fails when it is. The site reads it at startup, so restart the site after a change to it.
+`tests/protection.spec.ts` covers the protection rules, `tests/display.spec.ts` the hide rules and `tests/creation.spec.ts` the creation restrictions. After a rebuild of the client, restart the test site before running them: the names of the bundle's files change and the running site keeps serving the old list. To test the extension points without depending on a rule, the test site brings its own control: `test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`, plain JavaScript without a build step. It adds a text input to both Rules tabs, stored as the member `e2eMarker` (which the server does not know), and writes the effective rules of the open document into a hidden element (`data-mark="dtr-e2e-effective"`). It is for testing only and never part of the package; the package check fails when it is. The site reads it at startup, so restart the site after a change to it.
 
 The tests create their own document types and documents with unique names and delete them afterwards, so they can run repeatedly against the same site. The clean-up is automatic, and `tests/leftovers.teardown.ts` fails the run when a document type of the tests is left on the site. `tests/helpers.ts` has what they share:
 
@@ -153,7 +153,7 @@ Rules and saving:
 - When the same document type is open twice in one window, a save in one reloads the rules in the other, or keeps its edited rules and warns.
 - If saving the rules fails after the editor left the document type, or in a document type dialog (which closes on save), the edited rules are lost. An error that names the document type says so and stays until it is dismissed.
 - If loading the rules of a document type fails, they cannot be edited until the page is reloaded.
-- A stored record that cannot be read is logged and reads as no rules, except for Prevent unpublish and Prevent delete: see below. Saving changed rules for that document type replaces it.
+- A stored record that cannot be read is logged and reads as no rules, so it restricts no creation, except for Prevent unpublish and Prevent delete: see below. Saving changed rules for that document type replaces it.
 - After "element type" is switched on for an open document type, its Rules tab stays and shows a text. A type opened as an element type has no such tab.
 
 Prevent unpublish and Prevent delete, what editors see:
@@ -193,6 +193,25 @@ Tests of the protection rules:
 - CI runs the query and handler tests on SQLite only. The query tests were run once by hand on SQL Server; the handler tests have not been.
 - There is no E2E test for bulk Unpublish, Empty recycle bin, the schedule dialog or multi-language pages.
 - One E2E run had a transient 404 (`ContentTypeNotFound`) on creating a page right after its document type was created. It did not happen again in four full runs. The cause is unknown and there is no retry.
+
+Creation restrictions (what editors see is in the [README](README.md#creation-restrictions)):
+
+- A refused duplicate or move of one page shows the editor no message: the server answers 400 "Operation not permitted", and Umbraco turns its error notification off for these requests. Restore and the actions on several pages show Umbraco's general text. A message of the package here is a possible follow-up.
+- Two creates at the same moment can both succeed; nothing is locked.
+- A move or restore does not check the restricted pages below the moved page.
+- A new page that code saves in one batch with its new, unsaved parent is only checked for "once in CMS": the parent has no id yet.
+- A move through `IContentEditingService` outside a Management API request counts the moving page itself and can be refused.
+- Rules that cannot be read restrict nothing. A count query that fails in the content type filter lets its type through and is logged, so the create dialog keeps working; in the notification handler it fails the operation.
+- `creation` keeps no unknown members, unlike the rest of a rule set.
+- Removing a deleted boundary type reads and saves a rule set without a lock: a save of the same rules at that moment can be lost.
+- A batch save under "once under an ancestor" looks the boundary page up twice per new page.
+- Blueprints are not counted.
+
+Tests of creation restrictions:
+
+- The count query tests run on SQLite, in CI too. The integration tests take their database from `DatabaseType` in `appsettings.Tests.json`; `DTR_SQLSERVER_CONNECTION` does not change it. To run them on SQL Server LocalDB, set the environment variable `Tests__Database__DatabaseType` to `LocalDb` first. Do that after a change to the query.
+- A refused move and restore, the actions on several pages and the message of a partial copy have no browser test.
+- There is no API test that moves a page of a "once under an ancestor" type within one boundary.
 
 Content editor:
 

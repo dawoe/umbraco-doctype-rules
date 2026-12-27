@@ -6,6 +6,7 @@ using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Strings;
+using Umbraco.Community.DocTypeRules.Core.Creation;
 using Umbraco.Community.DocTypeRules.Core.Persistence;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
@@ -162,6 +163,73 @@ internal sealed class ContentTypeNotificationTests : DocTypeRulesTestBase
         Assert.That(result.Single().Properties.Keys, Is.EquivalentTo(new[] { Key(nested, "nestedFirst"), Key(nested, "nestedSecond") }));
     }
 
+    /// <summary>
+    /// Deleting a boundary type removes its key from the restrictions of other types, keeps their other rules, and the
+    /// restrictions that count follow.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Deleting_a_boundary_type_removes_its_key_from_restrictions()
+    {
+        IContentType boundary = await this.CreateTypeAsync("boundary");
+        IContentType kept = await this.CreateTypeAsync("kept");
+        IContentType type = await this.CreateTypeAsync("page");
+        await this.SaveRestrictionAsync(type, new() { PreventDelete = true }, boundary, kept);
+        Assert.That((await this.RestrictionsAsync())[type.Key].BoundaryTypes, Has.Count.EqualTo(2));
+
+        await this.ContentTypeService.DeleteAsync(boundary.Key, Constants.Security.SuperUserKey);
+
+        CreationRestriction counted = (await this.RestrictionsAsync())[type.Key];
+        DocTypeRuleSet rules = await this.RulesAsync(type.Key);
+        Assert.Multiple(() =>
+        {
+            Assert.That(counted.BoundaryTypes, Is.EqualTo(new[] { kept.Key }));
+            Assert.That(rules.Document.Creation!.Mode, Is.EqualTo(CreationMode.OnceUnderAncestor));
+            Assert.That(rules.Document.Creation.BoundaryTypes, Is.EqualTo(new[] { kept.Key }));
+            Assert.That(rules.Document.PreventDelete, Is.True);
+        });
+    }
+
+    /// <summary>
+    /// Deleting the last boundary type removes the restriction and keeps the other rules.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Deleting_the_last_boundary_type_removes_the_restriction()
+    {
+        IContentType boundary = await this.CreateTypeAsync("boundary");
+        IContentType type = await this.CreateTypeAsync("page");
+        await this.SaveRestrictionAsync(type, new() { PreventDelete = true }, boundary);
+        Assert.That(await this.RestrictionsAsync(), Does.ContainKey(type.Key));
+
+        await this.ContentTypeService.DeleteAsync(boundary.Key, Constants.Security.SuperUserKey);
+
+        DocTypeRuleSet rules = await this.RulesAsync(type.Key);
+        Assert.That(await this.RestrictionsAsync(), Does.Not.ContainKey(type.Key));
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.Document.Creation, Is.Null);
+            Assert.That(rules.Document.PreventDelete, Is.True);
+        });
+    }
+
+    /// <summary>
+    /// A rule set that held only the removed restriction is deleted.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Deleting_the_last_boundary_type_deletes_an_empty_rule_set()
+    {
+        IContentType boundary = await this.CreateTypeAsync("boundary");
+        IContentType type = await this.CreateTypeAsync("page");
+        await this.SaveRestrictionAsync(type, new(), boundary);
+        Assert.That(await this.RecordAsync(type.Key), Is.Not.Null);
+
+        await this.ContentTypeService.DeleteAsync(boundary.Key, Constants.Security.SuperUserKey);
+
+        Assert.That(await this.RecordAsync(type.Key), Is.Null);
+    }
+
     private static Guid Key(IContentType type, string alias) => type.PropertyTypes.Single(p => p.Alias == alias).Key;
 
     private static Dictionary<string, JsonElement> Marker() => new() { ["marker"] = JsonSerializer.SerializeToElement(true) };
@@ -214,6 +282,18 @@ internal sealed class ContentTypeNotificationTests : DocTypeRulesTestBase
 
         Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved), string.Join(' ', result.Errors));
         Assert.That(await this.RecordAsync(type.Key), Is.Not.Null);
+    }
+
+    private Task<IReadOnlyDictionary<Guid, CreationRestriction>> RestrictionsAsync() =>
+        this.GetRequiredService<ICreationRestrictionsProvider>().GetAsync(CancellationToken.None);
+
+    private async Task SaveRestrictionAsync(IContentType type, DocumentRules document, params IContentType[] boundaryTypes)
+    {
+        document.Creation = new() { Mode = CreationMode.OnceUnderAncestor, BoundaryTypes = [.. boundaryTypes.Select(t => t.Key)] };
+
+        SaveRulesResult result = await this.Service.SaveAsync(type.Key, new() { Document = document }, CancellationToken.None);
+
+        Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved), string.Join(' ', result.Errors));
     }
 
     private async Task<DocTypeRuleSet> RulesAsync(Guid key) =>

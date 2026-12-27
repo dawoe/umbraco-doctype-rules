@@ -2,10 +2,13 @@
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Umbraco.Cms.Core.DependencyInjection;
 using Umbraco.Cms.Core.Notifications;
+using Umbraco.Community.DocTypeRules.Core.Creation;
 using Umbraco.Community.DocTypeRules.Core.Protection;
 using Umbraco.Community.DocTypeRules.Core.Rules;
+using Umbraco.Community.DocTypeRules.Infrastructure.Creation;
 using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
 using Umbraco.Community.DocTypeRules.Infrastructure.Protection;
 using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
@@ -29,6 +32,7 @@ internal static class UmbracoBuilderExtensions
         AddRulesStore(builder);
         AddRulesService(builder);
         AddProtection(builder);
+        AddCreation(builder);
         return builder;
     }
 
@@ -99,5 +103,23 @@ internal static class UmbracoBuilderExtensions
         builder.AddNotificationAsyncHandler<ContentDeletingNotification, ProtectionNotificationHandler>();
         builder.AddNotificationAsyncHandler<ContentEmptyingRecycleBinNotification, ProtectionNotificationHandler>();
         builder.AddNotificationAsyncHandler<ContentTypeDeletingNotification, ProtectionNotificationHandler>();
+    }
+
+    /// <summary>
+    /// Registers what the creation restrictions need, and the filter and the handler that enforce them.
+    /// </summary>
+    /// <param name="builder">The Umbraco builder.</param>
+    private static void AddCreation(IUmbracoBuilder builder)
+    {
+        builder.Services.AddSingleton<ICreationRestrictionsProvider, CreationRestrictionsProvider>();
+        builder.Services.AddSingleton<ICreationCountQuery, CreationCountQuery>();
+        builder.Services.AddSingleton<CreationDecision>();
+
+        // Only a default: the back office composer replaces it, whichever of the two composers runs first.
+        builder.Services.TryAddSingleton<IMovingPageAccessor, NoMovingPageAccessor>();
+        builder.ContentTypeFilters().Append<CreationRestrictionFilter>();
+        builder.AddNotificationAsyncHandler<ContentSavingNotification, CreationNotificationHandler>();
+        builder.AddNotificationAsyncHandler<ContentCopyingNotification, CreationNotificationHandler>();
+        builder.AddNotificationAsyncHandler<ContentMovingNotification, CreationNotificationHandler>();
     }
 }

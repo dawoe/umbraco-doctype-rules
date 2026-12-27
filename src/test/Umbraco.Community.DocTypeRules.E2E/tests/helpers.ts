@@ -180,6 +180,17 @@ export class Backend {
     return response.json();
   }
 
+  /** Ids of the pages of a type directly below a page, or at the root of the content tree. */
+  async getPagesOfType(documentType: DocumentType, parent?: Document): Promise<string[]> {
+    const list = parent ? `children?parentId=${parent.id}&` : 'root?';
+    const response = await this.page.request.get(`${MANAGEMENT_API}/tree/document/${list}skip=0&take=10000`, {
+      headers: HEADERS,
+    });
+    expect(response.status()).toBe(200);
+    const items: Array<{ id: string; documentType: { id: string } }> = (await response.json()).items;
+    return items.filter((item) => item.documentType.id === documentType.id).map((item) => item.id);
+  }
+
   async getDocumentType(id: string): Promise<{ name: string; alias: string; isElement: boolean }> {
     const response = await this.page.request.get(`${MANAGEMENT_API}/document-type/${id}`, { headers: HEADERS });
     expect(response.status()).toBe(200);
@@ -351,6 +362,13 @@ export const protectionSwitch = (page: Page, rule: 'unpublish' | 'delete'): Loca
 export const displaySwitch = (page: Page, rule: 'preview' | 'links'): Locator =>
   page.locator('doc-type-rules-display-editor').getByTestId(`dtr-hide-${rule}`);
 
+/** The dropdown with the creation restriction. */
+export const creationMode = (page: Page): Locator =>
+  page.locator('doc-type-rules-creation-editor').getByTestId('dtr-creation-mode').locator('select');
+/** The picker with the boundary document types; only there for "Once under an ancestor". */
+export const creationBoundaries = (page: Page): Locator =>
+  page.locator('doc-type-rules-creation-editor').getByTestId('dtr-creation-boundaries');
+
 /** Umbraco's Save and preview button of the open page. */
 export const previewButton = (page: Page): Locator => page.locator('umb-save-and-preview-workspace-action');
 /** Umbraco's Links box on the Info tab of the open page. */
@@ -364,8 +382,10 @@ export function waitForEffectiveRules(page: Page): Promise<Response> {
   return page.waitForResponse((response) => response.url().includes(`${RULES_API}/effective`), { timeout: 15_000 });
 }
 
+type DocumentAction = 'Create' | 'MoveTo' | 'DuplicateTo' | 'Publish' | 'Unpublish' | 'RecycleBin.Trash' | 'Delete';
+
 /** An action of an entity action menu, by the alias of Umbraco's action. */
-export const entityAction = (menu: Locator, alias: 'Publish' | 'Unpublish' | 'RecycleBin.Trash' | 'Delete'): Locator =>
+export const entityAction = (menu: Locator, alias: DocumentAction): Locator =>
   menu.getByTestId(`entity-action:Umb.EntityAction.Document.${alias}`);
 
 /** The menu opened last. Umbraco keeps the menus it built before in the page, hidden. */
@@ -376,6 +396,12 @@ export async function openTreeMenu(page: Page, name: string): Promise<Locator> {
   // The button only shows while the pointer is on its item.
   await treeItemLink(page, name).hover();
   return openActionMenu(page, name);
+}
+
+/** Opens the "..." menu of the root of the content tree, which is the header of the sidebar. */
+export async function openContentRootMenu(page: Page): Promise<Locator> {
+  await page.getByRole('heading', { name: 'Content', exact: true }).hover();
+  return openActionMenu(page, 'Content');
 }
 
 /** Opens the "..." menu of a collection card or a collection row, by the name of its page. */
@@ -410,6 +436,11 @@ export async function closeMenu(page: Page): Promise<void> {
 }
 
 export const treeItemLink = (page: Page, name: string): Locator => page.getByRole('link', { name, exact: true });
+
+/** Shows the pages below a page in the tree of the sidebar. */
+export async function expandTreeItem(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: `Expand child items for ${name}`, exact: true }).click();
+}
 
 export const notification = (page: Page, text: string): Locator =>
   page.locator('uui-toast-notification').filter({ hasText: text });

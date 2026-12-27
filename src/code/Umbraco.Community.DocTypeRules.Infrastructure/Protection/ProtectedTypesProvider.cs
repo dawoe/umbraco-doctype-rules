@@ -2,7 +2,6 @@
 
 using System.Collections.Frozen;
 using Microsoft.Extensions.Logging;
-using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Community.DocTypeRules.Core.Protection;
 using Umbraco.Community.DocTypeRules.Core.Rules;
@@ -46,7 +45,7 @@ internal sealed class ProtectedTypesProvider(
         {
             all = await store.GetAllAsync(ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException && this.IsStarting())
+        catch (Exception ex) when (ex is not OperationCanceledException && startup.IsStarting(runtimeState))
         {
             // Not kept, so the rules count as soon as they can be read.
             logger.LogWarning(ex, "Doctype Rules: the rules cannot be read while Umbraco is starting, so no page is protected yet.");
@@ -72,14 +71,6 @@ internal sealed class ProtectedTypesProvider(
         this.snapshot = new Snapshot(generation, types);
         return types;
     }
-
-    // Package migrations can change content before the rules table is created. Umbraco 17.0 runs them at level Run, so
-    // the level alone does not tell. The reason counts during start-up only: after a failed package migration it stays
-    // an upgrade on a site that runs.
-    private bool IsStarting() =>
-        runtimeState.Level < RuntimeLevel.Run
-        || (!startup.IsStarted
-            && runtimeState.Reason is RuntimeLevelReason.UpgradeMigrations or RuntimeLevelReason.UpgradePackageMigrations);
 
     private sealed record Snapshot(long Generation, ProtectedTypes Types);
 }

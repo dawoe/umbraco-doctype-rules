@@ -1744,6 +1744,14 @@
           "Umbraco.Cms.Web.Website": "[17.0.0, 18.0.0)"
         }
       },
+      "umbraco.community.doctyperules.infrastructure": {
+        "type": "Project",
+        "dependencies": {
+          "Umbraco.Cms.Core": "[17.0.0, 18.0.0)",
+          "Umbraco.Cms.Web.Website": "[17.0.0, 18.0.0)",
+          "Umbraco.Community.DocTypeRules.Core": "[1.0.0, )"
+        }
+      },
       "Umbraco.Cms.Api.Management": {
         "type": "CentralTransitive",
         "requested": "[17.0.0, 18.0.0)",

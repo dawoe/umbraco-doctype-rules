@@ -2,7 +2,7 @@
 
 This page describes how to add a rule: a control on a Rules tab, the data it stores, and the code that applies it in the content editor. It is for features inside this package and for other packages.
 
-The package ships two rules: Prevent unpublish and Prevent delete, and Hide preview button and Hide links (see the README: [protection](../README.md#prevent-unpublish-and-prevent-delete), [hiding](../README.md#hide-preview-button-and-hide-links)). Their switches are on the Rules tab of a document type; the tab of a property is empty until something registers a control. A complete working example is in [`test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`](../test-sites/Website-V17/App_Plugins/DocTypeRulesE2E): plain JavaScript, a control on each tab and a consumer of the effective rules. It exists for the E2E tests and is not part of the package.
+The package ships three rules: Prevent unpublish and Prevent delete, Hide preview button and Hide links, and creation restrictions (see the README: [protection](../README.md#prevent-unpublish-and-prevent-delete), [hiding](../README.md#hide-preview-button-and-hide-links), [creation](../README.md#creation-restrictions)). Their settings are on the Rules tab of a document type; the tab of a property is empty until something registers a control. A complete working example is in [`test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`](../test-sites/Website-V17/App_Plugins/DocTypeRulesE2E): plain JavaScript, a control on each tab and a consumer of the effective rules. It exists for the E2E tests and is not part of the package.
 
 ## What you can rely on
 
@@ -15,13 +15,14 @@ Meant for other packages:
 - The context alias `DocTypeRules.EffectiveRulesContext` with `rules`, `loadFailed`, `onApply` and `forContentType`.
 - The shape of the stored rules (below), including the members of the package's own rules:
   - `preventUnpublish`, `preventDelete`, `hidePreview` and `hideLinks` in the `document` section: booleans. `false` is the same as absent and is not written. They are read and written like any other member, in the contexts and in the API. Do not use these names for your own members. `hidePreview` and `hideLinks` only change what the content editor shows; the server does not act on them.
+  - `creation` in the `document` section: how often a page of the type may exist. It is absent without a restriction. Otherwise it is `{ "mode": "onceInCms" | "onceUnderParent" | "onceUnderAncestor", "boundaryTypes": ["<document type key>"] }`. `mode` is required. `boundaryTypes` is there with `onceUnderAncestor` only, and needs at least one key of an existing document type that is not an element type; duplicates are dropped. With another mode, a list with keys is rejected and an empty list is accepted and dropped. Unlike the rest of the rules, members you add inside `creation` are not kept.
 - The Management API routes (below).
 
 Internal, and changed without notice:
 
 - All C# types, including `IDocTypeRulesService`, the rules classes and the controllers. There is no supported C# API.
 - The database table and its EF Core model.
-- Every other member of the two contexts, the other manifest aliases, the client classes and the generated client. This includes what the protection rules use to hide menu actions: the condition `DocTypeRules.Condition.DocumentNotProtected` and the global context `DocTypeRules.GlobalContext.ProtectionRules` with its context alias `DocTypeRules.ProtectionRulesContext`. It also includes the condition `DocTypeRules.Condition.NotHiddenByRules` of the hide rules.
+- Every other member of the two contexts, the other manifest aliases, the client classes and the generated client. This includes what the protection rules use to hide menu actions: the condition `DocTypeRules.Condition.DocumentNotProtected` and the global context `DocTypeRules.GlobalContext.ProtectionRules` with its context alias `DocTypeRules.ProtectionRulesContext`. It also includes the condition `DocTypeRules.Condition.NotHiddenByRules` of the hide rules, and the content type filter and notification handlers of the creation restrictions.
 
 The package ships no TypeScript declaration files. A TypeScript consumer declares the types it needs itself and creates a context token from the alias, for example `new UmbContextToken('DocTypeRules.WorkspaceContext')`. In plain JavaScript you pass the alias string to `consumeContext`.
 
@@ -202,7 +203,7 @@ One JSON document per document type, in the table `docTypeRules`:
 - Property rules are stored on the type that owns the property. A composition's property rules therefore apply to every type that uses it. The `document` and `containers` sections of a composition do not.
 - Members the package does not know are preserved end to end: the client, the API and the database keep them, so your members need no server code to be stored.
 - A set without any data is not stored: the record is deleted.
-- Rules of a removed property, tab or group are removed when the document type is saved. Deleting a document type removes its record. Making a type an element type removes its document rules.
+- Rules of a removed property, tab or group are removed when the document type is saved. Deleting a document type removes its record. It also removes the type from the `boundaryTypes` of other types' creation restrictions; a restriction left without boundary types is removed, with a warning in the log. Making a type an element type removes its document rules.
 
 ## Read the rules in the content editor
 
@@ -283,6 +284,8 @@ The protection rules refuse in Umbraco's notifications, so your code gets the sa
 - `IContentService` returns a result that says the operation was cancelled, with a message of the category `Doctype Rules`.
 - `IContentTypeService` gives no message when it refuses to delete a document type. `Delete` returns nothing, and `DeleteAsync` returns only a status: cancelled by a notification, or on Umbraco 17.0.0 success. The message is in Umbraco's event messages. Check whether the document type still exists.
 
+The creation restrictions refuse in two places. Umbraco runs content type filters for the create dialog, and when its content editing service validates the parent of a create, copy, move or restore; the answer there is Umbraco's own, without a message of the package. Code that calls `IContentService` is refused in Umbraco's notifications: `Save` and `Move` return a result that says the operation was cancelled, with a message of the category `Doctype Rules`; `Copy` returns `null` and the message is in Umbraco's event messages. One refused page cancels a whole `Save` of several pages.
+
 The message texts can change.
 
 `PUT` replaces the whole set. It is rejected when a property or container key does not belong to the document type itself, or when an element type gets document rules.
@@ -295,7 +298,7 @@ A feature that ships with the package adds typed members and server code. The sa
 2. **API.** Add the same members to the matching model in `*.BackOffice/Models` and to `RuleModelMapper`, in both directions; a typed member that is missing there is lost. A `bool` that is left out when `false` gets `[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]` on both classes; on `DocumentRulesModel` this also makes it optional in the OpenAPI document. Then [regenerate the client](../CONTRIBUTING.md#management-api). No database migration is needed, the rules are JSON.
 3. **Server logic.** Validation goes in `DocTypeRulesService.Validate`. Clean-up of references the rule holds goes in `ContentTypeSavedHandler`. If the rules of compositions must apply in a new way, change `DocTypeRulesService.Merge`. The service has a place for warnings but produces none yet, and it receives the user's group aliases without using them.
 4. **Editor control.** Register an extension as above, with its texts in `src/localization/en.ts`. A lazy-loaded chunk that the package needs belongs in `.github/scripts/check-package.ps1` and its test.
-5. **Enforcement.** In the editor, use `onApply` of the effective rules context. On the server, handle Umbraco's notifications and read the rules through `IDocTypeRulesService`, or through `IDocTypeRulesStore` when you need every document type that has the rule. A rule that restricts what may happen needs both. A rule that only changes what the editor shows can instead put a condition on one of Umbraco's extensions and read `rules` and `loadFailed` of the effective rules context, as the hide rules do in `src/display`. The protection rules are the example: `Protection` in `*.Core` and `*.Infrastructure`, and `src/protection` in the client, which also covers menus outside the document workspace.
+5. **Enforcement.** In the editor, use `onApply` of the effective rules context. On the server, handle Umbraco's notifications and read the rules through `IDocTypeRulesService`, or through `IDocTypeRulesStore` when you need every document type that has the rule. A rule that restricts what may happen needs both. A rule that only changes what the editor shows can instead put a condition on one of Umbraco's extensions and read `rules` and `loadFailed` of the effective rules context, as the hide rules do in `src/display`. The protection rules are the example: `Protection` in `*.Core` and `*.Infrastructure`, and `src/protection` in the client, which also covers menus outside the document workspace. A rule about which document types may be created is an `IContentTypeFilter`, as `Creation` in `*.Infrastructure` is; its control is in `src/creation`.
 6. **Tests.** Write them first: unit tests for server and client, integration tests, and an E2E test for what the editor sees.
 
 Blocks have no effective rules context of their own yet; `forContentType` gives the rules of an element type.

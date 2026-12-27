@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../code/Umbraco.Community.DocTypeRules.BackOffice/Umbraco.Community.DocTypeRules.BackOffice.csproj" />
+    <ProjectReference Include="../../code/Umbraco.Community.DocTypeRules.Infrastructure/Umbraco.Community.DocTypeRules.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>
