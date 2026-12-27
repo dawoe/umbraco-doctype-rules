@@ -248,3 +248,22 @@ specs 6 and 7 do not start their block work before it.
 - Whether `target` is a class or an interface with two implementations.
 - The exact name of the callback registration on the block rules context, as long as it mirrors `onApply`.
 - Where the 3 seconds live as a constant.
+
+## Corrections from planning
+
+Found against the code while the implementation plan was written; the plan follows these, not the text above.
+
+- A contributor also gets the merged stored sections in its context: once a feature types its members on
+  `PropertyRules`, the effective classes no longer carry them.
+- The early start cannot check that the structure's owner type belongs to the current document (the type has no
+  document identity). It is used only while the workspace has no document data. A late load of the previous page can
+  briefly use its type until the data arrives.
+- The applier does not observe `rules` and `loadFailed` itself. The effective rules context tells it when to hold and
+  when to release, after the callbacks have run, so nothing flashes in between.
+- `RulesDraft` knows the aliases of edited properties only. For key references it remembers the alias of every
+  property, so a trigger without rules of its own is followed too.
+- Warnings are replaced after a save only when the rules changed; without a change no request is sent.
+- `onApply` callbacks get `(rules, target)`: the one-argument form is public contract and keeps working.
+- `removeContainers` is reserved in the applier and built by spec 6.
+- The block rules context has the alias `DocTypeRules.BlockRulesContext`.
+- A stored member named `canHide`, `hidden` or `readOnly` is dropped on save and ignored in the effective rules.
