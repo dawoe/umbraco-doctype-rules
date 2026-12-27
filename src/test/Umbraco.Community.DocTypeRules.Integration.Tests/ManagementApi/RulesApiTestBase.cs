@@ -65,18 +65,29 @@ internal abstract class RulesApiTestBase<T> : ManagementApiTest<T>
         var created = await this.GetRequiredService<IUserGroupService>().CreateAsync(group, Constants.Security.SuperUserKey);
         Assert.That(created.Success, Is.True, $"Could not create the user group: {created.Status}");
 
-        string email = $"{groupAlias}@umbraco.com";
+        await this.AuthenticateAsNewUserAsync(groupAlias, created.Result.Key);
+    }
+
+    /// <summary>
+    /// Signs the client in as a new user of an existing group.
+    /// </summary>
+    /// <param name="name">The name of the new user; unique per fixture.</param>
+    /// <param name="groupKey">The key of the group.</param>
+    /// <returns>A task.</returns>
+    protected async Task AuthenticateAsNewUserAsync(string name, Guid groupKey)
+    {
+        string email = $"{name}@umbraco.com";
         await this.AuthenticateClientAsync(
             this.Client,
             async userService =>
             {
                 var result = await userService.CreateAsync(
                     Constants.Security.SuperUserKey,
-                    new UserCreateModel { Email = email, Name = groupAlias, UserName = email, UserGroupKeys = new HashSet<Guid> { created.Result.Key } },
+                    new UserCreateModel { Email = email, Name = name, UserName = email, UserGroupKeys = new HashSet<Guid> { groupKey } },
                     true);
                 return (result.Result.CreatedUser!, Password);
             },
-            $"{email}:{groupAlias}");
+            $"{email}:{groupKey}");
     }
 
     /// <summary>

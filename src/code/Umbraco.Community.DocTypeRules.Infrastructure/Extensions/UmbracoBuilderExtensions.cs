@@ -2,6 +2,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Umbraco.Cms.Core.DependencyInjection;
 using Umbraco.Cms.Core.Notifications;
 using Umbraco.Community.DocTypeRules.Core.Creation;
@@ -105,7 +106,7 @@ internal static class UmbracoBuilderExtensions
     }
 
     /// <summary>
-    /// Registers what the creation restrictions need.
+    /// Registers what the creation restrictions need and the filter that enforces them.
     /// </summary>
     /// <param name="builder">The Umbraco builder.</param>
     private static void AddCreation(IUmbracoBuilder builder)
@@ -113,5 +114,9 @@ internal static class UmbracoBuilderExtensions
         builder.Services.AddSingleton<ICreationRestrictionsProvider, CreationRestrictionsProvider>();
         builder.Services.AddSingleton<ICreationCountQuery, CreationCountQuery>();
         builder.Services.AddSingleton<CreationDecision>();
+
+        // Only a default: the back office composer replaces it, whichever of the two composers runs first.
+        builder.Services.TryAddSingleton<IMovingPageAccessor, NoMovingPageAccessor>();
+        builder.ContentTypeFilters().Append<CreationRestrictionFilter>();
     }
 }
