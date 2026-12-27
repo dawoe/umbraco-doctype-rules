@@ -1,7 +1,7 @@
 # Spec 5: Creation restrictions
 
 Parent: [overall design](2026-12-25-doctype-rules-overall-design.md). Depends on: spec 2 (foundation). Issue: #6.
-Status: full spec, waiting for approval.
+Status: built; see [As built](#as-built).
 
 ## Intent
 
@@ -69,7 +69,10 @@ reported; the type is simply not offered any more where the limit is reached or 
 - **Create dialog:** the type is missing where it is at its limit. When no type is left, Umbraco shows its own empty
   dialog.
 - **Create, copy, move or restore through the backoffice that exceeds the limit:** Umbraco refuses it before the
-  package's own handler runs, with Umbraco's own "not allowed" message. The package cannot add its own text there.
+  package's own handler runs. The server answers "Operation not permitted", and the package cannot add its own text.
+  For a duplicate or move of one page Umbraco switches its error notification off, so the editor sees **no message at
+  all**. Restore, and duplicate or move of several selected pages, show Umbraco's general text. Create is not reached:
+  the type is not offered.
 - **The same through code that calls `IContentService`:** the operation is cancelled with the package's message (see
   Messages).
 
@@ -226,8 +229,8 @@ README (new section, row removed from Planned rules, Clip and Discipline credite
   refused; someone deletes the extra page.
 - **Pages carried along.** A move or restore checks the page that is moved, not restricted pages somewhere below it.
   Restoring a branch that holds the old Settings page after a new one was made gives two.
-- **Umbraco's message.** A refusal through the backoffice shows Umbraco's generic "not allowed" text, because Umbraco
-  asks the filter before any handler runs.
+- **Umbraco's message, or none.** A refused duplicate or move of one page shows the editor nothing. Other refusals in
+  the backoffice show Umbraco's generic "not permitted" text, because Umbraco asks the filter before any handler runs.
 - **Existing excess** is left alone and not reported.
 - **Create button of a list view.** Umbraco loads its list of types once, so after the only page is trashed there the
   type returns only when the list is opened again. The create dialog of the tree asks every time.
@@ -275,3 +278,32 @@ README (new section, row removed from Planned rules, Clip and Discipline credite
 ## Inspiration
 
 Clip.Umbraco (maximum item count per type) and DotSee.Discipline (node-count restriction).
+
+## As built
+
+Where the text above differs, this section and the code are right.
+
+1. **A refused duplicate or move shows nothing.** The spec first said Umbraco shows its "not allowed" text. Umbraco's
+   client passes `disableNotifications: true` for both. "What the editor sees" and "Known limits" are corrected. A
+   message of the package there is a possible follow-up, for the product owner to decide.
+2. **A new page saved with its new parent.** When code saves a page in one batch with its unsaved parent, only "once in
+   CMS" is checked: the parent has no id yet.
+3. **A failing count query fails the operation**, the create dialog included. "Restricts nothing" holds for rules that
+   cannot be read, not for this.
+4. **The stored and API shape.** `mode` is required inside `creation`. An empty `boundaryTypes` with another mode than
+   `onceUnderAncestor` is accepted and dropped, not rejected. Unknown members inside `creation` are not kept.
+5. **The messages** have their own class, `CreationMessages`, with the category of the protection messages.
+6. **The moving page.** Infrastructure registers a default accessor that answers null; the BackOffice composer replaces
+   it, whichever composer runs first.
+7. **During start-up** a failed read of the rules is logged as a warning, as for the protection rules. The check for
+   "still starting" moved to `RulesStartupState`, which both providers use.
+
+Checked: unit and integration tests on SQLite, and browser tests on the test site (Umbraco 17.9) for the control, the
+create dialog, a move and a refused duplicate. With the decision forced to "always allowed", four browser tests failed.
+
+Not checked:
+
+- The count query on SQL Server.
+- Umbraco versions other than the test site's 17.9. The 17.4.2 source was read; its client was not run.
+- A refused move and restore in a browser, the actions on several pages, and the message of a partial copy. What the
+  editor sees there comes from the 17.4.2 source.

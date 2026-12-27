@@ -4,9 +4,9 @@
 
 Editor guardrails you configure on the document type itself, for the Umbraco backoffice. NuGet id: `Umbraco.Community.DocTypeRules`.
 
-> **Status: in development. Two rules work: [Prevent unpublish and Prevent delete](#prevent-unpublish-and-prevent-delete), and [Hide preview button and Hide links](#hide-preview-button-and-hide-links).** The other rules below are planned. There is no stable release.
+> **Status: in development. Three rules work: [Prevent unpublish and Prevent delete](#prevent-unpublish-and-prevent-delete), [Hide preview button and Hide links](#hide-preview-button-and-hide-links), and [Creation restrictions](#creation-restrictions).** The other rules below are planned. There is no stable release.
 >
-> Installing the package gives you a **Rules** tab on document types and in the settings of their properties, and the package's own database table and API. The tab on a document type has the switches of those rules; the tab of a property is still empty. Nothing changes for editors until you switch a rule on. Other packages can add controls to these tabs, see [Extending Doctype Rules](docs/extending.md).
+> Installing the package gives you a **Rules** tab on document types and in the settings of their properties, and the package's own database table and API. The tab on a document type has the settings of those rules; the tab of a property is still empty. Nothing changes for editors until you switch a rule on. Other packages can add controls to these tabs, see [Extending Doctype Rules](docs/extending.md).
 
 ## Prevent unpublish and Prevent delete
 
@@ -88,13 +88,65 @@ To never show the button or the box for a moment on a page that hides it, the co
 
 A rule you change in the Settings section shows when you open the page in the Content section afterwards. A content editor that stays open does not follow: one in another browser tab or of another user, and the one behind the document type dialog that opens from a page's Info tab. They show the change after leaving the Content section or a refresh.
 
+## Creation restrictions
+
+Some pages must exist once: one home page, one settings page, one news overview per site. Say so on their document type, and editors can no longer create a second one.
+
+Open the document type in the Settings section, go to the **Rules** tab, and find the box **Creation**. The dropdown **Allow this page** has these options:
+
+| Option | A new page of this type is allowed when |
+|---|---|
+| **Without restriction** (default) | always |
+| **Once in the CMS** | no page of this type exists anywhere in the content tree |
+| **Once under the same parent** | no page of this type exists under the same parent, or at the root for a page at the root |
+| **Once under an ancestor** | see below |
+
+**Once under an ancestor** asks for **Boundary document types**. Umbraco looks from the parent of the new page upwards, the parent included, for the nearest page of one of these types. That page marks the part of the site. The new page is allowed when no page of its type exists anywhere below it. Without such a page, also at the root, the new page is allowed. A type can be its own boundary type.
+
+Save the document type. The rule counts for every user, administrators included. Pages in the recycle bin do not count. Published or not makes no difference, and a page with several languages counts once. Only the page's own document type counts: a rule set on a composition or a parent type does not apply to the types that use it. Element types have no such setting, and media and member types cannot be restricted.
+
+### What is refused
+
+| Action | Checked as |
+|---|---|
+| Create a page, also from a blueprint | a new page under the chosen parent |
+| Copy (Duplicate) a page | a new page under the target. The pages below it are checked the same way, under their copied parent |
+| Move a page | a new page under the target. The page that moves, and what is below it, does not count |
+| Restore a page from the recycle bin | a new page under the parent it is restored to |
+
+Not checked: moving to the recycle bin, deleting, sorting, publishing, unpublishing and saving a page that exists. Pages that are already over the limit when you switch the rule on stay as they are. The type is only no longer offered there.
+
+The server refuses these, also for code that calls Umbraco's content service. A new page that such code saves in one call together with its new, not yet saved parent is only checked for **Once in the CMS**. When one call saves several pages and one of them is over the limit, none of them is saved.
+
+### What editors see
+
+- **Create:** the type is not in the create dialog where it is at its limit. When no type is left, Umbraco shows its usual text for that case, which says that no document types are allowed there and points to the document type settings. It does not mention the limit.
+- **Duplicate to** and **Move to** of one page: **a refused copy or move shows no message at all.** Nothing is copied or moved. Umbraco switches its own error message off for these two actions, and the package cannot add one.
+- **Duplicate to** and **Move to** for several selected pages: Umbraco shows its general "not permitted" text for each refused page. The other pages are copied or moved.
+- **Restore:** Umbraco's general error "Operation not permitted". It does not say why.
+- **A copy with a refused page below it** succeeds without that page and without what is below it. The message with the headline "Doctype Rules" names the reason.
+- **Code** that calls the content service gets the reason: "A page of type "Settings" already exists. Only one is allowed in the CMS."
+
+A refused move, the actions on several pages, restore and the message of a partial copy have been read in Umbraco's source, not tried in a browser.
+
+Limits:
+
+- Two editors who create at the same moment can both succeed. Nothing is locked. The next create is refused; delete the extra page.
+- A move or restore checks the page you move, not the restricted pages below it. Restoring a branch that holds the old settings page, after a new one was made, gives two.
+- The **Create** button of a list view loads its list of types once. After you trash the only page, the type returns there when you open the list again. The create dialog of the tree asks every time.
+- The move and duplicate dialogs still offer every target. The refusal comes when you confirm.
+- Code that moves a page with Umbraco's `IContentEditingService`, outside a request of the Management API, counts the moving page itself and can be refused. `IContentService.Move` is not affected.
+- Blueprints are not counted, and you can always make a blueprint of a restricted type.
+- When the stored rules cannot be read, nothing is restricted. This is the opposite of Prevent unpublish and Prevent delete: a page too many can be deleted, a site where nobody can create pages cannot be used. The log says so. While Umbraco is starting, nothing is restricted either.
+- When the rules can be read but counting the pages fails, for example because of a database error, the action fails, the create dialog included.
+- Code that suppresses Umbraco's notifications, and direct changes to the database, are not stopped.
+
 ## Planned rules
 
 All rules are set on the document type (or on one of its properties) and saved with the document type's own Save button.
 
 | Rule | What it does |
 |---|---|
-| Creation restrictions | Allow a type once in the CMS, once under its parent, or once under an ancestor of a chosen type. |
 | Hide and read-only per user group | Hides a property, tab or group, or makes a property read-only, for chosen user groups. Keeps the editing screen tidy; it is not access control. |
 | Conditional display | Shows a property only when another property has a certain value, also inside blocks. |
 | Conditional mandatory | Makes a property mandatory only when another property has a certain value, also inside blocks. |
