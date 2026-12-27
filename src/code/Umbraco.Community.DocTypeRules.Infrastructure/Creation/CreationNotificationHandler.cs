@@ -30,8 +30,12 @@ internal sealed class CreationNotificationHandler(
     /// <inheritdoc />
     public async Task HandleAsync(ContentSavingNotification notification, CancellationToken cancellationToken)
     {
-        // The same object can be in the batch twice and is still one page.
-        IContent[] newPages = notification.SavedEntities.Where(page => !page.HasIdentity).Distinct().ToArray();
+        // The same object can be in the batch twice and is still one page. By reference, because all
+        // unsaved pages have the same hash code, which would make a large batch slow.
+        IContent[] newPages = notification.SavedEntities
+            .Where(page => !page.HasIdentity)
+            .Distinct<IContent>(ReferenceEqualityComparer.Instance)
+            .ToArray();
         if (newPages.Length == 0)
         {
             return;

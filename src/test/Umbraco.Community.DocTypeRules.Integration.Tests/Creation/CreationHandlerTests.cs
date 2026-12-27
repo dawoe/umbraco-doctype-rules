@@ -11,6 +11,7 @@ using Umbraco.Cms.Tests.Common.Builders;
 using Umbraco.Community.DocTypeRules.Core.Creation;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Creation;
+using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
 
 namespace Umbraco.Community.DocTypeRules.Integration.Tests.Creation;
 
@@ -393,6 +394,26 @@ internal sealed class CreationHandlerTests : DocTypeRulesTestBase
     }
 
     /// <summary>
+    /// Rules that cannot be read restrict nothing. The restriction counts again as soon as they can be read.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_over_the_limit_succeeds_while_the_rules_cannot_be_read()
+    {
+        this.CreatePage("Contact", this.contactType, this.section.Id);
+        await this.RestrictAsync(this.contactType, CreationMode.OnceInCms);
+        var store = (BreakableStore)this.GetRequiredService<IDocTypeRulesStore>();
+
+        store.IsBroken = true;
+        OperationResult result = this.ContentService.Save(new Content("Second", this.section.Id, this.contactType));
+        store.IsBroken = false;
+
+        Assert.That(result.Success, Is.True);
+        Assert.That(store.FailedReads, Is.EqualTo(1));
+        this.AssertSaveRefused(CreationRefusal.OnceInCms, new Content("Third", this.section.Id, this.contactType));
+    }
+
+    /// <summary>
     /// A page of a type without a restriction costs no query, whatever other types have.
     /// </summary>
     /// <returns>A task.</returns>
@@ -417,6 +438,8 @@ internal sealed class CreationHandlerTests : DocTypeRulesTestBase
         base.CustomTestSetup(builder);
         builder.Services.Replace(ServiceDescriptor.Singleton<ICreationCountQuery>(
             services => new CountingQuery(ActivatorUtilities.CreateInstance<CreationCountQuery>(services))));
+        builder.Services.Replace(ServiceDescriptor.Singleton<IDocTypeRulesStore>(
+            services => new BreakableStore(ActivatorUtilities.CreateInstance<DocTypeRulesStore>(services))));
     }
 
     private static void AssertRefused(OperationResult result, CreationRefusal refusal)
@@ -514,5 +537,34 @@ internal sealed class CreationHandlerTests : DocTypeRulesTestBase
             this.Calls++;
             return inner.NearestOfTypes(pageId, documentTypeKeys);
         }
+    }
+
+    // The real store, whose reads of all rules can be made to fail.
+    private sealed class BreakableStore(IDocTypeRulesStore inner) : IDocTypeRulesStore
+    {
+        public bool IsBroken { get; set; }
+
+        public int FailedReads { get; private set; }
+
+        public Task<DocTypeRuleSet?> GetAsync(Guid documentTypeKey, CancellationToken ct) => inner.GetAsync(documentTypeKey, ct);
+
+        public Task<IReadOnlyDictionary<Guid, DocTypeRuleSet>> GetManyAsync(IReadOnlyCollection<Guid> keys, CancellationToken ct) =>
+            inner.GetManyAsync(keys, ct);
+
+        public Task<IReadOnlyDictionary<Guid, DocTypeRuleSet?>> GetAllAsync(CancellationToken ct)
+        {
+            if (!this.IsBroken)
+            {
+                return inner.GetAllAsync(ct);
+            }
+
+            this.FailedReads++;
+            throw new InvalidOperationException("The rules cannot be read.");
+        }
+
+        public Task SaveAsync(Guid documentTypeKey, DocTypeRuleSet rules, CancellationToken ct) =>
+            inner.SaveAsync(documentTypeKey, rules, ct);
+
+        public Task DeleteAsync(Guid documentTypeKey, CancellationToken ct) => inner.DeleteAsync(documentTypeKey, ct);
     }
 }
