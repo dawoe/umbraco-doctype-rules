@@ -1,9 +1,8 @@
 // Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Microsoft.Extensions.Logging;
 using Moq;
-using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Models;
-using Umbraco.Cms.Core.Services;
 using Umbraco.Community.DocTypeRules.Core.Creation;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Creation;
@@ -11,8 +10,8 @@ using Umbraco.Community.DocTypeRules.Infrastructure.Creation;
 namespace Umbraco.Community.DocTypeRules.Infrastructure.Tests.Creation;
 
 /// <summary>
-/// Tests for <see cref="CreationRestrictionFilter"/>. The query and the key map are strict mocks, so a query or a lookup
-/// that is not set up fails the test.
+/// Tests for <see cref="CreationRestrictionFilter"/>. The query is a strict mock, so a count or a lookup that is not set
+/// up fails the test.
 /// </summary>
 internal sealed class CreationRestrictionFilterTests
 {
@@ -31,8 +30,8 @@ internal sealed class CreationRestrictionFilterTests
 
     private Dictionary<Guid, CreationRestriction> restrictions = null!;
     private Mock<ICreationCountQuery> query = null!;
-    private Mock<IIdKeyMap> idKeyMap = null!;
     private Mock<IMovingPageAccessor> movingPage = null!;
+    private Mock<ILogger<CreationRestrictionFilter>> logger = null!;
     private CreationRestrictionFilter filter = null!;
 
     /// <summary>
@@ -43,16 +42,17 @@ internal sealed class CreationRestrictionFilterTests
     {
         this.restrictions = [];
         this.query = new Mock<ICreationCountQuery>(MockBehavior.Strict);
-        this.idKeyMap = new Mock<IIdKeyMap>(MockBehavior.Strict);
-        this.idKeyMap.Setup(m => m.GetIdForKey(Parent, UmbracoObjectTypes.Document)).Returns(Attempt.Succeed(ParentId));
+        this.query.Setup(q => q.FindPage(Parent)).Returns(ParentId);
         this.movingPage = new Mock<IMovingPageAccessor>();
+        this.logger = new Mock<ILogger<CreationRestrictionFilter>>();
         var provider = new Mock<ICreationRestrictionsProvider>();
         provider.Setup(p => p.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(this.restrictions);
         this.filter = new CreationRestrictionFilter(
             provider.Object,
             new CreationDecision(this.query.Object),
-            this.idKeyMap.Object,
-            this.movingPage.Object);
+            this.query.Object,
+            this.movingPage.Object,
+            this.logger.Object);
     }
 
     /// <summary>
@@ -67,7 +67,7 @@ internal sealed class CreationRestrictionFilterTests
 
         Assert.That(await this.filter.FilterAllowedAtRootAsync(atRoot), Is.SameAs(atRoot));
         Assert.That(await this.filter.FilterAllowedChildrenAsync(children, ParentType, Parent), Is.SameAs(children));
-        this.idKeyMap.VerifyNoOtherCalls();
+        this.query.VerifyNoOtherCalls();
         this.movingPage.VerifyNoOtherCalls();
     }
 
@@ -124,7 +124,7 @@ internal sealed class CreationRestrictionFilterTests
 
         Assert.That(await this.filter.FilterAllowedAtRootAsync(mediaTypes), Is.EqualTo(mediaTypes));
         Assert.That(await this.filter.FilterAllowedChildrenAsync(children, ParentType, Parent), Is.EqualTo(children));
-        this.idKeyMap.VerifyNoOtherCalls();
+        this.query.VerifyNoOtherCalls();
         this.movingPage.VerifyNoOtherCalls();
     }
 
@@ -140,7 +140,7 @@ internal sealed class CreationRestrictionFilterTests
     {
         this.Restrict(mode);
         var unknown = Guid.NewGuid();
-        this.idKeyMap.Setup(m => m.GetIdForKey(unknown, UmbracoObjectTypes.Document)).Returns(Attempt<int>.Fail());
+        this.query.Setup(q => q.FindPage(unknown)).Returns((int?)null);
         this.query.Setup(q => q.CountInTree(Restricted, null)).Returns(1);
 
         IEnumerable<ContentTypeSort> result =
@@ -158,7 +158,7 @@ internal sealed class CreationRestrictionFilterTests
     {
         this.Restrict(CreationMode.OnceUnderParent);
         this.movingPage.SetupGet(m => m.MovingPageKey).Returns(Moving);
-        this.idKeyMap.Setup(m => m.GetIdForKey(Moving, UmbracoObjectTypes.Document)).Returns(Attempt.Succeed(MovingId));
+        this.query.Setup(q => q.FindPage(Moving)).Returns(MovingId);
         this.query.Setup(q => q.CountChildren(ParentId, Restricted, MovingId)).Returns(0);
         this.query.Setup(q => q.CountChildren(Root, Restricted, MovingId)).Returns(0);
 
@@ -181,12 +181,78 @@ internal sealed class CreationRestrictionFilterTests
     {
         this.Restrict(CreationMode.OnceInCms);
         this.movingPage.SetupGet(m => m.MovingPageKey).Returns(Moving);
-        this.idKeyMap.Setup(m => m.GetIdForKey(Moving, UmbracoObjectTypes.Document)).Returns(Attempt<int>.Fail());
+        this.query.Setup(q => q.FindPage(Moving)).Returns((int?)null);
         this.query.Setup(q => q.CountInTree(Restricted, null)).Returns(1);
 
         IEnumerable<ContentTypeSort> result = await this.filter.FilterAllowedChildrenAsync(Children(), ParentType, Parent);
 
         Assert.That(result.Select(t => t.Key), Is.EqualTo(new[] { Last, First }));
+    }
+
+    /// <summary>
+    /// A count that fails lets its own type through and is logged. The other types are decided as usual.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_failing_count_lets_only_its_own_type_through()
+    {
+        var failing = Guid.NewGuid();
+        var exception = new InvalidOperationException("Timed out.");
+        this.Restrict(CreationMode.OnceInCms);
+        this.restrictions[failing] = new CreationRestriction { Mode = CreationMode.OnceInCms };
+        this.query.Setup(q => q.CountInTree(failing, null)).Throws(exception);
+        this.query.Setup(q => q.CountInTree(Restricted, null)).Returns(1);
+
+        IEnumerable<ContentTypeSort> children =
+            await this.filter.FilterAllowedChildrenAsync([new(failing, 4, "failing"), .. Children()], ParentType, Parent);
+
+        Assert.That(children.Select(t => t.Key), Is.EqualTo(new[] { failing, Last, First }));
+        this.VerifyErrors(1, failing, exception);
+
+        IContentType failingType = Mock.Of<IContentType>(t => t.Key == failing);
+        IEnumerable<IContentType> atRoot = await this.filter.FilterAllowedAtRootAsync([.. Types<IContentType>(), failingType]);
+
+        Assert.That(atRoot.Select(t => t.Key), Is.EqualTo(new[] { Last, First, failing }));
+        this.VerifyErrors(2, failing, exception);
+    }
+
+    /// <summary>
+    /// When the parent or the moving page cannot be looked up, every type is let through and nothing is counted.
+    /// </summary>
+    /// <param name="failing">The page whose lookup fails.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_failing_lookup_lets_every_type_through([Values("parent", "moving")] string failing)
+    {
+        var exception = new InvalidOperationException("Timed out.");
+        this.Restrict(CreationMode.OnceInCms);
+        this.movingPage.SetupGet(m => m.MovingPageKey).Returns(Moving);
+        this.query.Setup(q => q.FindPage(failing == "parent" ? Parent : Moving)).Throws(exception);
+
+        IEnumerable<ContentTypeSort> result = await this.filter.FilterAllowedChildrenAsync(Children(), ParentType, Parent);
+
+        Assert.That(result.Select(t => t.Key), Is.EqualTo(new[] { Last, Restricted, First }));
+        this.VerifyErrors(1, Restricted, exception);
+    }
+
+    /// <summary>
+    /// A cancelled count or lookup is not a failure: it ends the operation.
+    /// </summary>
+    /// <param name="inLookup">Whether the lookup is cancelled, or the count.</param>
+    [Test]
+    public void Cancellation_is_not_caught([Values] bool inLookup)
+    {
+        this.Restrict(CreationMode.OnceInCms);
+        this.query.Setup(q => q.CountInTree(Restricted, null)).Throws<OperationCanceledException>();
+        if (inLookup)
+        {
+            this.query.Setup(q => q.FindPage(Parent)).Throws<OperationCanceledException>();
+        }
+
+        Assert.That(
+            () => this.filter.FilterAllowedChildrenAsync(Children(), ParentType, Parent),
+            Throws.InstanceOf<OperationCanceledException>());
+        this.logger.VerifyNoOtherCalls();
     }
 
     // Not in the order of the sort order or the keys, so a filter that sorts is noticed.
@@ -202,6 +268,16 @@ internal sealed class CreationRestrictionFilterTests
         Assert.Fail("The sequence was enumerated.");
         yield break;
     }
+
+    private void VerifyErrors(int times, Guid typeKey, Exception exception) =>
+        this.logger.Verify(
+            l => l.Log(
+                LogLevel.Error,
+                It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains(typeKey.ToString())),
+                exception,
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Exactly(times));
 
     private void Restrict(CreationMode mode) =>
         this.restrictions[Restricted] = new CreationRestriction

@@ -18,16 +18,26 @@ namespace Umbraco.Community.DocTypeRules.Infrastructure.Creation;
 /// The default <see cref="ICreationCountQuery"/>, on Umbraco's repositories. Every read has its own scope, which nests
 /// in the scope of a running operation.
 /// </summary>
+/// <remarks>
+/// Keys are not looked up with <see cref="IIdKeyMap"/>: its scope does not complete when a read
+/// fails, and then a running move that goes on after the failure is rolled back while Umbraco reports success. The
+/// scopes here always complete.
+/// </remarks>
 /// <param name="scopeProvider">Creates the scopes and queries.</param>
 /// <param name="documents">The document repository.</param>
-/// <param name="entities">Gives the path and the type of pages without loading their property data.</param>
-/// <param name="idKeyMap">Turns document type keys into ids.</param>
+/// <param name="entities">Gives the id, path and type of pages without loading their property data.</param>
 internal sealed class CreationCountQuery(
     ICoreScopeProvider scopeProvider,
     IDocumentRepository documents,
-    IEntityRepository entities,
-    IIdKeyMap idKeyMap) : ICreationCountQuery
+    IEntityRepository entities) : ICreationCountQuery
 {
+    /// <inheritdoc />
+    public int? FindPage(Guid pageKey)
+    {
+        using ICoreScope scope = this.CreateReadScope();
+        return entities.Get(pageKey, Constants.ObjectTypes.Document)?.Id;
+    }
+
     /// <inheritdoc />
     public int CountInTree(Guid documentTypeKey, int? exceptPageId)
     {
@@ -97,13 +107,11 @@ internal sealed class CreationCountQuery(
     // The pages of the type outside the recycle bin; null when the type does not exist.
     private IQuery<IContent>? PagesOfType(Guid documentTypeKey)
     {
-        Attempt<int> typeId = idKeyMap.GetIdForKey(documentTypeKey, UmbracoObjectTypes.DocumentType);
-        if (!typeId.Success)
+        if (entities.Get(documentTypeKey, Constants.ObjectTypes.DocumentType)?.Id is not { } id)
         {
             return null;
         }
 
-        int id = typeId.Result;
         return scopeProvider.CreateQuery<IContent>().Where(x => x.ContentTypeId == id).Where(x => !x.Trashed);
     }
 
@@ -114,7 +122,17 @@ internal sealed class CreationCountQuery(
     private ICoreScope CreateReadScope()
     {
         ICoreScope scope = scopeProvider.CreateCoreScope(autoComplete: true);
-        scope.ReadLock(Constants.Locks.ContentTree);
-        return scope;
+        try
+        {
+            // On SQL Server this can time out behind a long write.
+            scope.ReadLock(Constants.Locks.ContentTree);
+            return scope;
+        }
+        catch
+        {
+            // The caller has no scope to dispose yet. One left behind breaks the scopes around it.
+            scope.Dispose();
+            throw;
+        }
     }
 }

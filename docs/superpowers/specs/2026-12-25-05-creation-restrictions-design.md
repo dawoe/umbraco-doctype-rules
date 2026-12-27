@@ -83,6 +83,10 @@ the handler refuses nothing. This is the opposite of the protection rules, on pu
 a site where nobody can create anything cannot be worked with. A corrupt row leaves only that type unrestricted. The
 failure is logged as an error on each failed read, as `ProtectedTypesProvider` does.
 
+When the rules can be read but the pages cannot be counted, the filter lets that type through and logs an error; the
+other types are decided as usual. When the parent or the moving page cannot be looked up, it lets every type through.
+In the handler a failing count fails the operation, so a create, copy, move or restore is still checked.
+
 ## Approaches
 
 1. **Content type filter plus notification handlers** (chosen; the short spec and the brief asked for it). Umbraco 17
@@ -288,8 +292,9 @@ Where the text above differs, this section and the code are right.
    message of the package there is a possible follow-up, for the product owner to decide.
 2. **A new page saved with its new parent.** When code saves a page in one batch with its unsaved parent, only "once in
    CMS" is checked: the parent has no id yet.
-3. **A failing count query fails the operation**, the create dialog included. "Restricts nothing" holds for rules that
-   cannot be read, not for this.
+3. **A failing count query** lets the type through in the filter, with a logged error, and fails the operation in the
+   handler. The query looks keys up itself and not with `IIdKeyMap`, whose scope does not complete when a read fails: a
+   move that went on after that was rolled back while Umbraco reported success.
 4. **The stored and API shape.** `mode` is required inside `creation`. An empty `boundaryTypes` with another mode than
    `onceUnderAncestor` is accepted and dropped, not rejected. Unknown members inside `creation` are not kept.
 5. **The messages** have their own class, `CreationMessages`, with the category of the protection messages.
@@ -298,12 +303,12 @@ Where the text above differs, this section and the code are right.
 7. **During start-up** a failed read of the rules is logged as a warning, as for the protection rules. The check for
    "still starting" moved to `RulesStartupState`, which both providers use.
 
-Checked: unit and integration tests on SQLite, and browser tests on the test site (Umbraco 17.9) for the control, the
+Checked: unit and integration tests on SQLite, the integration tests of the count query, the filter and the handler on
+SQL Server LocalDB too (by hand, not in CI), and browser tests on the test site (Umbraco 17.9) for the control, the
 create dialog, a move and a refused duplicate. With the decision forced to "always allowed", four browser tests failed.
 
 Not checked:
 
-- The count query on SQL Server.
 - Umbraco versions other than the test site's 17.9. The 17.4.2 source was read; its client was not run.
 - A refused move and restore in a browser, the actions on several pages, and the message of a partial copy. What the
   editor sees there comes from the 17.4.2 source.

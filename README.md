@@ -138,7 +138,7 @@ Limits:
 - Code that moves a page with Umbraco's `IContentEditingService`, outside a request of the Management API, counts the moving page itself and can be refused. `IContentService.Move` is not affected.
 - Blueprints are not counted, and you can always make a blueprint of a restricted type.
 - When the stored rules cannot be read, nothing is restricted. This is the opposite of Prevent unpublish and Prevent delete: a page too many can be deleted, a site where nobody can create pages cannot be used. The log says so. While Umbraco is starting, nothing is restricted either.
-- When the rules can be read but counting the pages fails, for example because of a database error, the action fails, the create dialog included.
+- When the rules can be read but counting the pages fails, for example because of a database error, the create dialog still offers the type, and the log has an error. Creating, copying, moving or restoring a page counts again, and fails when that count fails too.
 - Code that suppresses Umbraco's notifications, and direct changes to the database, are not stopped.
 
 ## Planned rules

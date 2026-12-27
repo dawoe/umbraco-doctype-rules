@@ -67,6 +67,18 @@ internal sealed class CreationCountQueryTests : DocTypeRulesTestBase
     }
 
     /// <summary>
+    /// A page is found by its key. The key of something else, and one that does not exist, finds nothing.
+    /// </summary>
+    [Test]
+    public void Find_page_finds_pages_only() =>
+        Assert.Multiple(() =>
+        {
+            Assert.That(this.Query.FindPage(this.deepContact.Key), Is.EqualTo(this.deepContact.Id));
+            Assert.That(this.Query.FindPage(this.Contact), Is.Null);
+            Assert.That(this.Query.FindPage(Guid.NewGuid()), Is.Null);
+        });
+
+    /// <summary>
     /// Every page of the type counts, at each depth, published or not, and pages of other types do not.
     /// </summary>
     [Test]

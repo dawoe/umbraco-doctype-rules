@@ -514,6 +514,12 @@ internal sealed class CreationHandlerTests : DocTypeRulesTestBase
     {
         public int Calls { get; private set; }
 
+        public int? FindPage(Guid pageKey)
+        {
+            this.Calls++;
+            return inner.FindPage(pageKey);
+        }
+
         public int CountInTree(Guid documentTypeKey, int? exceptPageId)
         {
             this.Calls++;

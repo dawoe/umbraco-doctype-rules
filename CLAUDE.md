@@ -118,7 +118,8 @@ npm run test:e2e
 - Umbraco shows no notification for a refused duplicate or move of one page: its client turns error notifications off for them.
 - `MoveEventInfo.NewParentId` is obsolete in Umbraco 17 and gone in 18.3: the Umbraco 18 branch must map `NewParentKey`.
 - Umbraco's OpenAPI enum filter reads only `[EnumMember]`, not `[JsonStringEnumMemberName]` (see `CreationMode.cs`).
-- The count query's integration tests run on SQLite only: the integration tests' `DatabaseType` selects the database, `DTR_SQLSERVER_CONNECTION` does not affect them.
+- The count query's integration tests run on SQLite, in CI too: the integration tests' `DatabaseType` selects the database, `DTR_SQLSERVER_CONNECTION` does not affect them. `$env:Tests__Database__DatabaseType = 'LocalDb'` runs them on SQL Server LocalDB; do that after a change to the query.
+- A failing count lets the type through in `CreationRestrictionFilter` (logged) and fails the operation in `CreationNotificationHandler`. Code that catches a database exception inside an Umbraco scope must leave no scope undisposed or uncompleted: `ReadLock` can throw before the `using` starts, and `IIdKeyMap` leaves its scope uncompleted when it throws, after which Umbraco reports success for a move that is rolled back.
 - `EntityBase.GetHashCode` is the same for all unsaved pages, so `Distinct()` on them is quadratic: compare by reference.
 
 ## Left to the feature specs

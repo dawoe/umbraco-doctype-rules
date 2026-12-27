@@ -201,7 +201,7 @@ Creation restrictions (what editors see is in the [README](README.md#creation-re
 - A move or restore does not check the restricted pages below the moved page.
 - A new page that code saves in one batch with its new, unsaved parent is only checked for "once in CMS": the parent has no id yet.
 - A move through `IContentEditingService` outside a Management API request counts the moving page itself and can be refused.
-- Rules that cannot be read restrict nothing. A count query that fails, on the other hand, fails the operation, the create dialog included.
+- Rules that cannot be read restrict nothing. A count query that fails in the content type filter lets its type through and is logged, so the create dialog keeps working; in the notification handler it fails the operation.
 - `creation` keeps no unknown members, unlike the rest of a rule set.
 - Removing a deleted boundary type reads and saves a rule set without a lock: a save of the same rules at that moment can be lost.
 - A batch save under "once under an ancestor" looks the boundary page up twice per new page.
@@ -209,7 +209,7 @@ Creation restrictions (what editors see is in the [README](README.md#creation-re
 
 Tests of creation restrictions:
 
-- The count query tests run on SQLite only. The integration tests take their database from `DatabaseType` in `appsettings.Tests.json`; `DTR_SQLSERVER_CONNECTION` does not change it. The query has not been run on SQL Server.
+- The count query tests run on SQLite, in CI too. The integration tests take their database from `DatabaseType` in `appsettings.Tests.json`; `DTR_SQLSERVER_CONNECTION` does not change it. To run them on SQL Server LocalDB, set the environment variable `Tests__Database__DatabaseType` to `LocalDb` first. Do that after a change to the query.
 - A refused move and restore, the actions on several pages and the message of a partial copy have no browser test.
 - There is no API test that moves a page of a "once under an ancestor" type within one boundary.
 

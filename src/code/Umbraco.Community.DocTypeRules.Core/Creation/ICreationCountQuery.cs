@@ -13,6 +13,13 @@ namespace Umbraco.Community.DocTypeRules.Core.Creation;
 internal interface ICreationCountQuery
 {
     /// <summary>
+    /// Finds the id of a page.
+    /// </summary>
+    /// <param name="pageKey">The key of the page.</param>
+    /// <returns>The id; null when the page does not exist.</returns>
+    int? FindPage(Guid pageKey);
+
+    /// <summary>
     /// Counts the pages of a document type in the whole content tree.
     /// </summary>
     /// <param name="documentTypeKey">The document type.</param>
