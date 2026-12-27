@@ -1,8 +1,12 @@
 import { css, customElement, html, state } from '@umbraco-cms/backoffice/external/lit';
 import { UmbLitElement } from '@umbraco-cms/backoffice/lit-element';
 import type { UmbWorkspaceViewElement } from '@umbraco-cms/backoffice/workspace';
+import { documentWarnings } from '../rule-warnings.js';
 import { UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT } from '../rules-workspace.context-token.js';
+import type { RuleWarning } from '../types.js';
+import './not-available.element.js';
 import { renderRulesView } from './render-rules-view.js';
+import { renderWarnings } from './render-warnings.js';
 import { rulesViewState } from './rules-view-state.js';
 
 /** The Rules tab of a document type: it shows the registered `docTypeRulesDocumentEditor` controls. */
@@ -17,6 +21,9 @@ export class DocTypeRulesDocumentRulesViewElement extends UmbLitElement implemen
   @state()
   private _isElement?: boolean;
 
+  @state()
+  private _warnings: RuleWarning[] = [];
+
   constructor() {
     super();
 
@@ -24,6 +31,7 @@ export class DocTypeRulesDocumentRulesViewElement extends UmbLitElement implemen
       this.observe(context?.ready, (ready) => (this._ready = !!ready), 'observeReady');
       this.observe(context?.loadFailed, (loadFailed) => (this._loadFailed = !!loadFailed), 'observeLoadFailed');
       this.observe(context?.isElement, (isElement) => (this._isElement = isElement), 'observeIsElement');
+      this.observe(context?.warnings, (warnings) => (this._warnings = warnings ?? []), 'observeWarnings');
     });
   }
 
@@ -33,7 +41,7 @@ export class DocTypeRulesDocumentRulesViewElement extends UmbLitElement implemen
       'docTypeRules_rulesTab',
       // No controls before it is known what kind of type this is: the rules can arrive before the document type.
       rulesViewState(this._ready && this._isElement !== undefined, this._loadFailed, this._isElement),
-      () => html`<umb-extension-slot type="docTypeRulesDocumentEditor">
+      () => html`${renderWarnings(documentWarnings(this._warnings))}<umb-extension-slot type="docTypeRulesDocumentEditor">
         <p>${this.localize.term('docTypeRules_noRules')}</p>
       </umb-extension-slot>`,
     );

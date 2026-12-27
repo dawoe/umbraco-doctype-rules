@@ -97,6 +97,8 @@ describe('entry point', () => {
       'creationOnceUnderAncestor',
       'creationBoundaries',
       'creationBoundariesDescription',
+      'notAvailableMandatory',
     ]);
+    expect(en.docTypeRules.notAvailableMandatory).toBe('Not available for a mandatory property.');
   });
 });

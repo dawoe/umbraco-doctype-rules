@@ -4,8 +4,12 @@ import { UmbLitElement } from '@umbraco-cms/backoffice/lit-element';
 import { UMB_PROPERTY_TYPE_WORKSPACE_CONTEXT } from '@umbraco-cms/backoffice/property-type';
 import type { UmbWorkspaceViewElement } from '@umbraco-cms/backoffice/workspace';
 import type { DocTypeRulesPropertyEditorElement } from '../extension-types.js';
+import { propertyWarnings } from '../rule-warnings.js';
 import { UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT } from '../rules-workspace.context-token.js';
+import type { RuleWarning } from '../types.js';
+import './not-available.element.js';
 import { renderRulesView } from './render-rules-view.js';
+import { renderWarnings } from './render-warnings.js';
 import { applyPropertyIdentity, propertyIdentity, rulesViewState, type PropertyIdentity } from './rules-view-state.js';
 
 /**
@@ -23,6 +27,9 @@ export class DocTypeRulesPropertyRulesViewElement extends UmbLitElement implemen
   @state()
   private _identity?: PropertyIdentity;
 
+  @state()
+  private _warnings: RuleWarning[] = [];
+
   constructor() {
     super();
 
@@ -33,6 +40,7 @@ export class DocTypeRulesPropertyRulesViewElement extends UmbLitElement implemen
     this.consumeContext(UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT, (context) => {
       this.observe(context?.ready, (ready) => (this._ready = !!ready), 'observeReady');
       this.observe(context?.loadFailed, (loadFailed) => (this._loadFailed = !!loadFailed), 'observeLoadFailed');
+      this.observe(context?.warnings, (warnings) => (this._warnings = warnings ?? []), 'observeWarnings');
     }).passContextAliasMatches();
   }
 
@@ -43,7 +51,7 @@ export class DocTypeRulesPropertyRulesViewElement extends UmbLitElement implemen
       (key) => this.localize.term(key),
       'docTypeRules_propertyRulesTab',
       rulesViewState(this._ready && !!identity, this._loadFailed),
-      () => html`<umb-extension-slot
+      () => html`${renderWarnings(propertyWarnings(this._warnings, identity?.propertyUnique))}<umb-extension-slot
         type="docTypeRulesPropertyEditor"
         .props=${identity}
         .renderMethod=${(extension: UmbExtensionElementInitializer) => {
