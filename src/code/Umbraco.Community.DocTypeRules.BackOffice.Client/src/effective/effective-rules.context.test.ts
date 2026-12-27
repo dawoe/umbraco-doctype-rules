@@ -386,6 +386,32 @@ describe('effective rules context', () => {
     expect(callback).not.toHaveBeenCalled();
   });
 
+  describe('after the wait limit', () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it('applies rules that arrive after the limit', async () => {
+      let answer!: (value: unknown) => void;
+      mocks.send.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const { workspace, context, viewRules } = setup();
+      context.onApply((rules, target) => target.applier.set('test', rules ? [{ propertyKey: 'p', view: false }] : []));
+      workspace.open('doc1');
+      workspace.loadStructure('a');
+      expect(viewRules()).toEqual(['DocTypeRules.Loading']);
+
+      await vi.advanceTimersByTimeAsync(RULES_WAIT_LIMIT_MS);
+      expect(viewRules()).toEqual([]);
+
+      // The same document and type: no second wait.
+      workspace.arrive('doc1', 'a');
+      expect(viewRules()).toEqual([]);
+
+      answer({ data: { items: [rulesOf('a')] } });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(viewRules()).toEqual(['DocTypeRules.test.p']);
+    });
+  });
+
   describe('on destroyed guards', () => {
     beforeEach(() => void vi.useFakeTimers());
     afterEach(() => void vi.useRealTimers());

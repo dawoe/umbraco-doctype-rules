@@ -14,6 +14,24 @@ export type CurrentRules = {
  */
 export type ApplyEffectiveRules = (rules: EffectiveRules | undefined, target: EffectiveRulesTarget) => void;
 
+/**
+ * The document type of the document the workspace is on; `undefined` while it is not known. Umbraco keeps the workspace
+ * when another document is opened, so data only counts when it belongs to that document. The structure knows the type
+ * before the data is there. Umbraco clears both in a reset, so without data the structure's type is that of the document
+ * being opened; if a late load of the previous one set it, the data corrects it.
+ */
+export function documentTypeOf(
+  unique: string | null | undefined,
+  data: { unique: string; documentType: { unique: string } } | undefined,
+  ownerContentType: { unique: string } | undefined,
+): string | undefined {
+  if (!data) {
+    return ownerContentType?.unique;
+  }
+
+  return data.unique === unique ? data.documentType.unique : undefined;
+}
+
 /** What `CurrentDocumentRules` needs of a loader; `EffectiveRulesLoader` has it. */
 export interface EffectiveRulesSource {
   get(unique: string): EffectiveRules | undefined;

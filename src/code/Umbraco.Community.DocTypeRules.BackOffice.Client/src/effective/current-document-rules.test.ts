@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EffectiveRules } from '../rules/types.js';
-import { CurrentDocumentRules, type ApplyEffectiveRules, type CurrentRules } from './current-document-rules.js';
+import { CurrentDocumentRules, documentTypeOf, type ApplyEffectiveRules, type CurrentRules } from './current-document-rules.js';
 import { EffectiveRulesLoader } from './effective-rules-loader.js';
 import type { EffectiveRulesTarget } from './effective-rules-target.js';
 
@@ -50,6 +50,20 @@ const setup = () => {
 
 const none = { rules: undefined, loadFailed: false };
 const loaded = (key: string) => ({ rules: rulesOf(key), loadFailed: false });
+
+describe('documentTypeOf', () => {
+  const data = { unique: 'doc', documentType: { unique: 'a' } };
+
+  it.each([
+    ['the type of the data of the open document', 'doc', data, undefined, 'a'],
+    ['the type of the data, not that of the structure', 'doc', data, { unique: 'b' }, 'a'],
+    ['nothing for data of another document, also when the structure has a type', 'other', data, { unique: 'b' }, undefined],
+    ['the type of the structure while there is no data', 'doc', undefined, { unique: 'b' }, 'b'],
+    ['nothing without data and structure', 'doc', undefined, undefined, undefined],
+  ])('gives %s', (_, unique, current, ownerContentType, expected) => {
+    expect(documentTypeOf(unique, current, ownerContentType)).toBe(expected);
+  });
+});
 
 describe('CurrentDocumentRules', () => {
   it('has no rules while loading and the rules of the type once loaded', async () => {
@@ -271,10 +285,12 @@ describe('CurrentDocumentRules', () => {
   it('leaves a target alone while there is no document type', () => {
     const { subject, log } = setup();
     log.length = 0;
+    const newLog: string[] = [];
 
-    subject.useTarget(targetWith(log));
+    subject.useTarget(targetWith(newLog));
 
     expect(log).toEqual(['destroy']);
+    expect(newLog).toEqual([]);
   });
 
   it('holds while the rules load', () => {

@@ -6,7 +6,7 @@ import { UMB_VALIDATION_CONTEXT, type UmbValidationContext } from '@umbraco-cms/
 import { loadEffectiveRules } from '../rules/rules.api.js';
 import { createLoadEffectiveRules } from '../rules/rules.requests.js';
 import type { EffectiveRules } from '../rules/types.js';
-import { CurrentDocumentRules, type ApplyEffectiveRules } from './current-document-rules.js';
+import { CurrentDocumentRules, documentTypeOf, type ApplyEffectiveRules } from './current-document-rules.js';
 import { EffectiveRulesLoader } from './effective-rules-loader.js';
 import { EffectiveRulesTarget } from './effective-rules-target.js';
 import { UMB_DOCTYPE_EFFECTIVE_RULES_CONTEXT } from './effective-rules.context-token.js';
@@ -52,21 +52,13 @@ export class DocTypeRulesEffectiveRulesContext extends UmbContextBase {
       this.#current.useTarget(workspace && new EffectiveRulesTarget('document', workspace, () => this.#validation));
 
       this.observe(
-        // Umbraco keeps the workspace when another document is opened. The type is only taken from data that belongs
-        // to the document the workspace is on; a change of either starts over, also after the workspace reset itself.
-        // The structure knows the type before the data is there. Umbraco clears both in a reset, so without data the
-        // structure's type is that of the document being opened; if a late load of the previous one set it, the data
-        // corrects it.
+        // A change of the document or its type starts over, also after the workspace reset itself.
         workspace &&
           mergeObservables(
             [workspace.unique, workspace.data, workspace.structure.ownerContentType],
             ([unique, data, ownerContentType]) => ({
               unique,
-              documentType: data
-                ? data.unique === unique
-                  ? data.documentType.unique
-                  : undefined
-                : ownerContentType?.unique,
+              documentType: documentTypeOf(unique, data, ownerContentType),
             }),
           ),
         (open) => void this.#current.show(open?.documentType),
