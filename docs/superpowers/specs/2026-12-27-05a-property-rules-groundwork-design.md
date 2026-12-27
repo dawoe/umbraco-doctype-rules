@@ -1,0 +1,250 @@
+# Spec 5a: Groundwork for the property rules
+
+Parent: [overall design](2026-12-25-doctype-rules-overall-design.md). Depends on: spec 2 (foundation).
+Needed by: spec 6 (hide and read-only per user group), spec 7 (conditional display), spec 8 (conditional mandatory).
+Status: full spec, waiting for approval.
+
+## Intent
+
+Specs 6, 7 and 8 are built side by side. All three act on properties in the content editor, on pages and inside
+blocks, and two of them hide properties through the same Umbraco guard. Without a shared base each would build its own
+way to reach a block, its own guard bookkeeping and its own answer to "may this property be hidden at all", and the
+three would collide on merge. This piece builds that base once. It ships no rule and changes nothing an editor sees.
+
+## Goals
+
+- One context per block that gives the effective rules of the block's content and settings element types.
+- One class that puts "not permitted" rules on Umbraco's property guards for a feature and keeps them there.
+- One answer, on the server and in the document type editor, to "can this property be hidden".
+- The effective rules carry the rules of tabs and groups of compositions, and say which properties cannot be hidden.
+- Rule warnings: computed on the server, returned with the rules, shown in the Rules views.
+- A place on the document type's Rules tab for a control that also applies to element types.
+- What the two parallel builders both need in the document type editor: the "not available" text, the live "is this
+  property mandatory" state, and rules that keep pointing at the right property when keys change.
+- The order in which specs 6, 7 and 8 are built and merged.
+
+## Non-goals
+
+- Any rule member, any control with a setting, any enforcement. Those are specs 6, 7 and 8.
+- New members on `DocTypeRules.EffectiveRulesContext`. Its members stay (`rules`, `loadFailed`, `onApply`,
+  `forContentType`); what `rules` holds changes as described under "Effective rules", and `docs/extending.md` says so.
+
+## Anti-goals
+
+- A page whose properties stay blank because the package's request failed or never answered.
+- A second place where Umbraco's guards are touched. After this piece, only the applier does that.
+
+## Approaches
+
+1. **Shared groundwork first (chosen).** One small pull request, then the three features in parallel on top of it.
+   Costs one extra merge before anything visible ships.
+2. **Let spec 6 build it.** Spec 7 then waits for spec 6 or builds a copy; either removes the gain of working side by
+   side.
+3. **Each feature on its own.** Three block contexts and three guard bookkeepers, merged afterwards. Rejected.
+
+## Design
+
+### Effective rules (server)
+
+`GET /effective` keeps its outer shape and changes in two ways per document type:
+
+- `containers` also holds the container rules of every composition, keyed by container key. Today it holds only the
+  type's own, and `docs/extending.md` says so; that line changes.
+- `properties[key].canHide` is `false` when the property is mandatory in Umbraco's own settings. It is left out
+  otherwise, so a property without rules that is mandatory now has an entry with only `canHide`. Specs 6 and 7 never
+  hide a property with `canHide: false` (see below).
+
+Today the effective rules reuse the stored classes (`EffectiveRules` holds `PropertyRules`, and `PropertyRulesModel`
+serves both endpoints). That stops here: the effective rules get their own classes and API models
+(`EffectivePropertyRules`, `EffectiveContainerRules` and their models), each with extension data so that unknown
+members of a stored section still pass through. Members that exist only in the effective rules (`canHide`, and
+`hidden` and `readOnly` of spec 6) then never appear in `GET`/`PUT /document-type/{key}`, and stored members a
+feature replaces (the group lists of spec 6) never reach the content editor. The names `canHide`, `hidden`,
+`readOnly`, `hideForGroups`, `readOnlyForGroups`, `showWhen` and `mandatoryWhen` are reserved for the package.
+
+The endpoint is the place where a feature turns stored rules into what the current user gets. `DocTypeRulesService`
+gets one internal extension point for that: `IEffectiveRulesContributor`, with
+`void Apply(EffectiveRules effective, EffectiveRulesContext context)`, where the context gives the current user's
+group aliases and the content type with its compositions. Contributors are registered in DI and run in registration
+order. Spec 6 adds one that replaces group lists with `hidden` and `readOnly`; spec 8 adds one; spec 7 passes its
+conditions through untouched and needs none. The interface is internal: it is not part of the public contract.
+
+### Rule warnings
+
+The foundation has a `RuleWarning(Code, Message, PropertyKey)` that nothing fills and nothing shows. This piece
+finishes it, so that the parallel builders only add codes.
+
+- `RuleWarning` gets an optional `ContainerKey`.
+- `IRuleWarningProvider` (internal, registered in DI): `IEnumerable<RuleWarning> GetWarnings(DocTypeRuleSet rules,
+  IContentType contentType)`. `GET` and `PUT /document-type/{key}` return the warnings of all providers with the
+  rules.
+- The property Rules view shows the warnings of its property above the controls, the document type's Rules tab those
+  of the type and of its tabs and groups. After a save they are replaced by the ones the `PUT` returned.
+- This piece ships no provider; a test registers one.
+
+### Which properties can be hidden **(my call)**
+
+A property that is mandatory cannot be hidden by any rule of this package, as the overall design says. Umbraco
+refuses to publish a page with an empty mandatory property, and the editor could not see the field that stops them.
+
+A property with a validation pattern can be hidden (decided by the product owner): Umbraco skips the pattern for an
+empty value, so "show the email field when the toggle is on" works. The known limit: a hidden field that holds a
+value that breaks its pattern stops publishing without a visible field.
+
+- In the document type editor a hide setting on a mandatory property is disabled, with the text "Not available for a
+  mandatory property." The text and the element that shows it are built here (`doc-type-rules-not-available`), and so
+  is `observePropertyMandatory`, which gives the live state of the mandatory switch in the open property settings
+  (from `UMB_PROPERTY_TYPE_WORKSPACE_CONTEXT`, before the document type is saved).
+- Saving the rules is not refused when such a setting is already stored (the property may have become mandatory
+  later, and the rules save comes after the document type is saved). The rule is ignored in the content editor. The
+  feature that owns the rule adds the warning "This rule is ignored: the property is mandatory." through its warning
+  provider.
+- One function decides, `canHide(propertyType)` in the client and `HideEligibility.CanHide(IPropertyType)` on the
+  server, each with the same table of test cases. Spec 8 extends both for a property with a conditional mandatory
+  rule.
+- A tab or group can be hidden only when every property in it can be.
+
+### Rules that point at a property
+
+Specs 7 and 8 store the key of a trigger property inside a rule. In the document type editor a property that is not
+saved yet has a temporary key, and `RulesDraft.rekey` moves a property's own rules to its final key by alias. It does
+not know about keys inside rules. This piece gives `RulesDraft` a list of key references: a feature registers
+`(section) => string[]` to read and `(section, map) => section` to rewrite the property keys its rules hold, and
+`rekey` applies the same old-to-new map to them. Container rules need nothing: Umbraco keeps the container key the
+client generated.
+
+### Block rules context (client)
+
+A `workspaceContext` with the condition `Umb.Condition.WorkspaceAlias` matching Umbraco's block workspace alias,
+alias `DocTypeRules.WorkspaceContext.BlockRules`. Umbraco creates the block workspace for a block edited in a dialog
+and for a block edited inline in a block list, block grid or single block, so one registration covers both. Umbraco's
+own property permissions use the same hook.
+
+It consumes Umbraco's block workspace context and the package's effective rules context, and for each of the two
+element managers (`content`, `settings`):
+
+- observes the manager's `contentTypeId`,
+- asks `forContentType` for that element type's effective rules,
+- drops an answer that arrives after the element type changed or the context was destroyed,
+- calls the registered `onApply(target, rules)` callbacks, where `target` gives the manager's `propertyViewGuard`,
+  `propertyWriteGuard`, `structure`, `validation` and a way to read and observe a property value by alias. For a
+  page the validation context comes from `UMB_VALIDATION_CONTEXT` (the workspace's own field is protected).
+
+The same `target` shape is offered for the document workspace by the effective rules context, so a feature writes its
+logic once and gets it called for a page and for each block part.
+
+A block outside a document (a block in a media item or a member) has no effective rules context above it. The block
+rules context then does nothing.
+
+### The applier (client)
+
+`PropertyRuleApplier` is the only class that touches Umbraco's property guards and content type structure. A feature
+gives it a name and a list of decisions; it does the rest.
+
+- `set(feature, decisions)` where a decision is `{ propertyKey, culture?, view?: false, write?: false }`. The applier
+  adds `permitted: false` rules with the unique `DocTypeRules.<feature>.<propertyKey>[.<culture>]`, removes the rules
+  of that feature that are no longer in the list, and never adds a `permitted: true` rule. Umbraco's own permissions
+  and the other features keep working: a deny from anyone wins.
+- A decision for a property with `canHide: false` is not applied as a view rule.
+- Umbraco's `resetState` clears the guards when another document loads; the applier applies again from `onApply`.
+- When a property becomes hidden, the applier removes the `client` validation messages at that property's path from
+  the target's validation context (`removeMessagesByTypeAndPath`). It leaves `server` messages alone.
+- `removeContainers(feature, containerKeys)` for spec 6, described there. It lives here so that one class owns the
+  structure.
+
+### Wait, then show **(my call, follows the choice made for the preview button)**
+
+Hidden properties must not flash. While the effective rules of a document type are loading for the first time, the
+applier holds one deny rule on the view guard without a property (it matches every property), unique
+`DocTypeRules.Loading`. It is removed when the rules arrive, when loading fails, and at the latest after 3 seconds.
+So a failing or slow request shows every property, never a blank page. Rules that arrive after the 3 seconds are
+still applied. Rules are cached per document type while the content editor stays open, so only the first page of a
+type waits. The same holds for each block part.
+
+`onApply` is not called while there are no rules and not when loading fails, so the applier also observes `rules`
+and `loadFailed` of the effective rules context to know when to let go.
+
+To keep the wait short, the effective rules context starts its request as soon as the workspace knows the document
+type (the structure's owner content type), not when the document's data arrives. Umbraco keeps the workspace when
+another document opens, so the owner type is used only when it belongs to the workspace's current document; the
+existing check on the document's data stays as the fallback.
+
+Umbraco issue 21253 says a guard rule added the moment a workspace context appears can be missed. The browser tests
+of spec 6 cover a hidden property on first load; if the rule is missed there, the builder adds the loading rule after
+the first structure emission instead.
+
+### Controls on the Rules tab of an element type
+
+A type opened as an element type has no Rules tab today: the tab has the condition
+`DocTypeRules.Condition.NotElementType`, and it shows a text only when a type is turned into an element type while it
+is open. Spec 6 needs a control on that tab that applies to element types too (tabs and groups).
+
+- The manifest type `docTypeRulesDocumentEditor` gets an optional `meta.forElementTypes: true`. Default is `false`, so
+  existing controls behave as before.
+- The tab's condition becomes: not an element type, or at least one registered control has `forElementTypes`. It
+  still latches (a workspace view condition must never be revoked).
+- For an element type the tab renders only the controls with `forElementTypes`, and the text when there are none.
+- With no such control registered, as in this piece, element types behave as today.
+- `docs/extending.md` documents the member and the changed condition.
+
+### Build order
+
+1. This piece, merged first.
+2. Specs 6 and 7 in parallel, each from `main` after step 1.
+3. Spec 8 after spec 7's condition model and evaluator are on `main`.
+
+Files all three touch (`PropertyRules`, its API model and mapper, `en.ts`, the package check, README, `CLAUDE.md`,
+`docs/extending.md`, the generated client): each feature adds its own members and lines and never reorders. The second
+pull request to merge rebases and regenerates the client.
+
+## Known limits
+
+- In a block grid with inline editing, Umbraco renders the first property of a block itself, outside the guards. A
+  rule cannot hide it or make it read-only there. It applies in the block's dialog.
+- A block in the rich text editor has no inline editor; rules apply in its dialog.
+- Document blueprints have no effective rules context: rules do not apply in the blueprint editor.
+
+## A risk this piece must settle first
+
+Read in the 17.4.2 source, not seen in a browser: Umbraco's property list of a block
+(`block-workspace-view-edit-properties.element.ts`) adds a property again each time the structure or the variant is
+processed, and a deny removes one entry. After two such passes, a deny rule that arrives later (a trigger switched
+off in spec 7, a container removal in spec 6) could leave the property visible in a block.
+
+The first task of this piece is a browser test that proves or refutes it: in a block dialog and in an inline block
+list item, a deny rule on one property is switched on and off five times, after the block has been open long enough
+for its structure to settle, and the property must follow every time. If it does not, the builder stops and reports:
+whether blocks ship with that limit, wait for a workaround, or are held back is the product owner's decision, and
+specs 6 and 7 do not start their block work before it.
+
+## Done when
+
+- A test feature registered in a unit test gets `onApply` for a page and for both parts of a block, with the element
+  type's rules.
+- A deny decision hides a property and survives opening another document in the same workspace.
+- With the effective request held open, properties appear after 3 seconds; with a failing request, at once.
+- `GET /effective` returns a composition's container rules and `canHide: false` for a mandatory property, and
+  `GET /document-type/{key}` returns neither `canHide` nor anything else that is not stored.
+- A warning from a test provider shows in the property Rules view and on the Rules tab, and is replaced after a save.
+- A rule that holds the key of an unsaved property still points at it after the document type is saved.
+- The block risk above has an answer from a browser.
+- No rule ships: the content editor behaves as before for every existing page.
+
+## Tests
+
+- Vitest: applier (add, replace, remove per feature; never `permitted: true`; `canHide`; message clearing; loading rule
+  and its ways out, late rules), block rules context with mocked Umbraco contexts (stale answers, both parts, no
+  context above), `canHide` table, key references in `rekey`, the warnings display, the Rules tab condition for
+  element types.
+- NUnit: `HideEligibility` with the same table, contributors run in order, composition containers in the effective
+  rules, warning providers.
+- Integration: `GET /effective` for a type with a composition that has a container rule and a mandatory property;
+  stored and effective models do not leak into each other; warnings on `GET` and `PUT`.
+- Browser: one test with the test-only marker control in `App_Plugins/DocTypeRulesE2E` that hides a property on a page,
+  in a block dialog and in an inline block list item, on first load; and the on/off test of the block risk.
+
+## Left to the builder
+
+- Whether `target` is a class or an interface with two implementations.
+- The exact name of the callback registration on the block rules context, as long as it mirrors `onApply`.
+- Where the 3 seconds live as a constant.
