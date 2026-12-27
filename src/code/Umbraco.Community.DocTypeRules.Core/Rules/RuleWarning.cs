@@ -8,4 +8,5 @@ namespace Umbraco.Community.DocTypeRules.Core.Rules;
 /// <param name="Code">The code of the warning.</param>
 /// <param name="Message">The message.</param>
 /// <param name="PropertyKey">The property the warning is about, if it is about one.</param>
-internal sealed record RuleWarning(string Code, string Message, Guid? PropertyKey);
+/// <param name="ContainerKey">The tab or group the warning is about, if it is about one.</param>
+internal sealed record RuleWarning(string Code, string Message, Guid? PropertyKey = null, Guid? ContainerKey = null);

@@ -161,4 +161,22 @@ internal sealed class RuleModelMapperTests
             Assert.That(JsonSerializer.Serialize(model.Containers[container]), Is.EqualTo("""{"futureRule":true}"""));
         });
     }
+
+    /// <summary>
+    /// A warning keeps the property or the container it is about.
+    /// </summary>
+    [Test]
+    public void Container_key_maps()
+    {
+        var property = Guid.NewGuid();
+        var container = Guid.NewGuid();
+
+        IReadOnlyList<RuleWarningModel> warnings = RuleModelMapper.ToResponse(
+            new DocTypeRuleSet(),
+            [new("one", "One.", PropertyKey: property), new("two", "Two.", ContainerKey: container)]).Warnings;
+
+        Assert.That(
+            warnings.Select(w => (w.Code, w.Message, w.PropertyKey, w.ContainerKey)),
+            Is.EqualTo(new (string, string, Guid?, Guid?)[] { ("one", "One.", property, null), ("two", "Two.", null, container) }));
+    }
 }

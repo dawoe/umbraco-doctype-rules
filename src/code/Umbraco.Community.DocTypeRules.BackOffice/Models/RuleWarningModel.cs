@@ -21,4 +21,9 @@ internal sealed class RuleWarningModel
     /// Gets or sets the property the warning is about, if it is about one.
     /// </summary>
     public Guid? PropertyKey { get; set; }
+
+    /// <summary>
+    /// Gets or sets the tab or group the warning is about, if it is about one.
+    /// </summary>
+    public Guid? ContainerKey { get; set; }
 }

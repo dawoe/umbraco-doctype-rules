@@ -1,6 +1,7 @@
 // Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
 using Umbraco.Cms.Core.Configuration.Models;
@@ -22,6 +23,7 @@ internal sealed class DocTypeRulesServiceTests
     private readonly Dictionary<Guid, DocTypeRuleSet> stored = [];
     private Mock<IContentTypeService> contentTypeService = null!;
     private Mock<IDocTypeRulesStore> store = null!;
+    private Mock<ILogger<DocTypeRulesService>> logger = null!;
     private DocTypeRulesService service = null!;
 
     /// <summary>
@@ -50,6 +52,7 @@ internal sealed class DocTypeRulesServiceTests
             .ReturnsAsync((IReadOnlyCollection<Guid> keys, CancellationToken _) =>
                 keys.Where(this.stored.ContainsKey).ToDictionary(key => key, key => this.stored[key]));
 
+        this.logger = new Mock<ILogger<DocTypeRulesService>>();
         this.service = this.CreateService();
     }
 
@@ -676,6 +679,136 @@ internal sealed class DocTypeRulesServiceTests
         this.store.VerifyNoOtherCalls();
     }
 
+    /// <summary>
+    /// The warnings of every provider are returned with the stored rules, in the order the providers are registered in.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Get_returns_the_warnings_of_all_providers()
+    {
+        TestType type = this.Add("page");
+        this.Store(type);
+        var first = new RuleWarning("first", "First.", PropertyKey: type.Property);
+        var second = new RuleWarning("second", "Second.", ContainerKey: type.Container);
+        var third = new RuleWarning("third", "Third.");
+        var asked = new List<(DocTypeRuleSet Rules, IContentType ContentType)>();
+        DocTypeRulesService withProviders = this.CreateService(
+            new WarningProvider((rules, contentType) =>
+            {
+                asked.Add((rules, contentType));
+                return [first, second];
+            }),
+            new WarningProvider((_, _) => [third]));
+
+        var result = await withProviders.GetAsync(type.Key, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result!.Value.Warnings, Is.EqualTo(new[] { first, second, third }));
+            Assert.That(asked, Is.EqualTo(new[] { (this.stored[type.Key], (IContentType)type.ContentType) }));
+        });
+    }
+
+    /// <summary>
+    /// A save returns the warnings about the rules as they are stored.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_returns_the_warnings_for_the_saved_rules()
+    {
+        TestType type = this.Add("page");
+        this.Store(type);
+        DocTypeRulesService withProvider = this.CreateService(new WarningProvider((rules, contentType) =>
+            rules.Properties.Select(pair => new RuleWarning(
+                $"{contentType.Alias}: {string.Join(',', pair.Value.Extra!.Keys)}",
+                "Message.",
+                pair.Key))));
+        var rules = new DocTypeRuleSet
+        {
+            Properties = { [type.Property] = new() { Extra = Members(("saved", "x"), ("hidden", "x")) } },
+        };
+
+        SaveRulesResult result = await withProvider.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved));
+            Assert.That(result.Warnings, Is.EqualTo(new[] { new RuleWarning("page: saved", "Message.", type.Property) }));
+        });
+    }
+
+    /// <summary>
+    /// Rules that are not stored get errors, not warnings.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_rejected_save_asks_no_provider()
+    {
+        TestType type = this.Add("page");
+        int asked = 0;
+        DocTypeRulesService withProvider = this.CreateService(new WarningProvider((_, _) =>
+        {
+            asked++;
+            return [new RuleWarning("code", "Message.")];
+        }));
+
+        SaveRulesResult invalid = await withProvider.SaveAsync(
+            type.Key,
+            new DocTypeRuleSet { Properties = { [Guid.NewGuid()] = Property() } },
+            CancellationToken.None);
+        SaveRulesResult unknown = await withProvider.SaveAsync(Guid.NewGuid(), new DocTypeRuleSet(), CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(invalid.Status, Is.EqualTo(SaveRulesStatus.Invalid));
+            Assert.That(invalid.Warnings, Is.Empty);
+            Assert.That(unknown.Status, Is.EqualTo(SaveRulesStatus.DocumentTypeNotFound));
+            Assert.That(unknown.Warnings, Is.Empty);
+            Assert.That(asked, Is.Zero);
+        });
+    }
+
+    /// <summary>
+    /// The rules are stored already when a save asks for warnings, so a provider that fails does not fail the request.
+    /// None of its warnings are returned.
+    /// </summary>
+    /// <param name="save">Whether the rules are saved instead of read.</param>
+    /// <param name="whileEnumerating">Whether the provider fails after its first warning.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_failing_provider_is_logged_and_the_others_still_count([Values] bool save, [Values] bool whileEnumerating)
+    {
+        static IEnumerable<RuleWarning> FailAfterOne(Exception exception)
+        {
+            yield return new RuleWarning("partial", "Partial.");
+            throw exception;
+        }
+
+        TestType type = this.Add("page");
+        var failure = new InvalidOperationException("Broken provider.");
+        var before = new RuleWarning("before", "Before.");
+        var after = new RuleWarning("after", "After.");
+        DocTypeRulesService withProviders = this.CreateService(
+            new WarningProvider((_, _) => [before]),
+            new WarningProvider((_, _) => whileEnumerating ? FailAfterOne(failure) : throw failure),
+            new WarningProvider((_, _) => [after]));
+
+        IReadOnlyList<RuleWarning> warnings = save
+            ? (await withProviders.SaveAsync(type.Key, new DocTypeRuleSet(), CancellationToken.None)).Warnings
+            : (await withProviders.GetAsync(type.Key, CancellationToken.None))!.Value.Warnings;
+
+        Assert.That(warnings, Is.EqualTo(new[] { before, after }));
+        this.logger.Verify(
+            l => l.Log(
+                LogLevel.Error,
+                It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((state, _) =>
+                    state!.ToString()!.Contains(nameof(WarningProvider)) && state.ToString()!.Contains(type.Key.ToString())),
+                failure,
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+    }
+
     private static Dictionary<string, JsonElement> Marker() => new() { ["marker"] = JsonSerializer.SerializeToElement(true) };
 
     private static DocumentRules Document() => new() { Extra = Marker() };
@@ -703,7 +836,12 @@ internal sealed class DocTypeRulesServiceTests
         new() { Document = new DocumentRules { Creation = new CreationRestriction { Mode = mode, BoundaryTypes = boundaryTypes } } };
 
     private DocTypeRulesService CreateService(params IEffectiveRulesContributor[] contributors) =>
-        new(this.contentTypeService.Object, this.store.Object, contributors);
+        new(this.contentTypeService.Object, this.store.Object, contributors, [], this.logger.Object);
+
+    private DocTypeRulesService CreateService(params IRuleWarningProvider[] warningProviders) =>
+        new(this.contentTypeService.Object, this.store.Object, [], warningProviders, this.logger.Object);
+
+    private DocTypeRulesService CreateService() => this.CreateService(Array.Empty<IRuleWarningProvider>());
 
     private static async Task<EffectiveRules> EffectiveAsync(DocTypeRulesService from, TestType type) =>
         (await from.GetEffectiveAsync([type.Key], [], CancellationToken.None)).Single();
@@ -773,6 +911,11 @@ internal sealed class DocTypeRulesServiceTests
     private sealed class Contributor(Action<EffectiveRules, EffectiveRulesContext> apply) : IEffectiveRulesContributor
     {
         public void Apply(EffectiveRules effective, EffectiveRulesContext context) => apply(effective, context);
+    }
+
+    private sealed class WarningProvider(Func<DocTypeRuleSet, IContentType, IEnumerable<RuleWarning>> warnings) : IRuleWarningProvider
+    {
+        public IEnumerable<RuleWarning> GetWarnings(DocTypeRuleSet rules, IContentType contentType) => warnings(rules, contentType);
     }
 
     private sealed record TestType(ContentType ContentType, Guid Property, Guid Container)

@@ -86,6 +86,7 @@ export type RuleWarningModel = {
     code: string;
     message: string;
     propertyKey?: string | null;
+    containerKey?: string | null;
 };
 
 export type RulesResponseModel = {

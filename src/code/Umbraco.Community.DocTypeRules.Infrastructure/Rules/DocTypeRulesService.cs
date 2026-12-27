@@ -1,5 +1,6 @@
 // Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Microsoft.Extensions.Logging;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Community.DocTypeRules.Core.Rules;
@@ -12,21 +13,25 @@ namespace Umbraco.Community.DocTypeRules.Infrastructure.Rules;
 /// <param name="contentTypeService">Umbraco's document types.</param>
 /// <param name="store">The stored rules.</param>
 /// <param name="contributors">What the features add to the effective rules, in the order they run.</param>
+/// <param name="warningProviders">What the features warn about, in the order the warnings are returned.</param>
+/// <param name="logger">The logger.</param>
 internal sealed class DocTypeRulesService(
     IContentTypeService contentTypeService,
     IDocTypeRulesStore store,
-    IEnumerable<IEffectiveRulesContributor> contributors) : IDocTypeRulesService
+    IEnumerable<IEffectiveRulesContributor> contributors,
+    IEnumerable<IRuleWarningProvider> warningProviders,
+    ILogger<DocTypeRulesService> logger) : IDocTypeRulesService
 {
     /// <inheritdoc />
     public async Task<(DocTypeRuleSet Rules, IReadOnlyList<RuleWarning> Warnings)?> GetAsync(Guid documentTypeKey, CancellationToken ct)
     {
-        if (contentTypeService.Get(documentTypeKey) is null)
+        if (contentTypeService.Get(documentTypeKey) is not { } contentType)
         {
             return null;
         }
 
         DocTypeRuleSet rules = await store.GetAsync(documentTypeKey, ct) ?? new DocTypeRuleSet();
-        return (rules, []);
+        return (rules, this.GetWarnings(rules, contentType));
     }
 
     /// <inheritdoc />
@@ -49,7 +54,7 @@ internal sealed class DocTypeRulesService(
 
         rules.SchemaVersion = DocTypeRuleSet.CurrentSchemaVersion;
         await store.SaveAsync(documentTypeKey, rules, ct);
-        return new SaveRulesResult(SaveRulesStatus.Saved, [], []);
+        return new SaveRulesResult(SaveRulesStatus.Saved, [], this.GetWarnings(rules, contentType));
     }
 
     /// <inheritdoc />
@@ -115,6 +120,31 @@ internal sealed class DocTypeRulesService(
         }
 
         return merged;
+    }
+
+    private List<RuleWarning> GetWarnings(DocTypeRuleSet rules, IContentType contentType)
+    {
+        List<RuleWarning> warnings = [];
+        foreach (IRuleWarningProvider provider in warningProviders)
+        {
+            // A save has stored the rules already, so a failing provider must not fail the request.
+            try
+            {
+                // Read to the end first: a provider can fail halfway, and then none of its warnings count.
+                RuleWarning[] found = [.. provider.GetWarnings(rules, contentType)];
+                warnings.AddRange(found);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(
+                    ex,
+                    "Doctype Rules: {Provider} failed, so its warnings about the rules of document type {DocumentTypeKey} are missing.",
+                    provider.GetType().Name,
+                    contentType.Key);
+            }
+        }
+
+        return warnings;
     }
 
     private List<string> Validate(IContentType contentType, DocTypeRuleSet rules)

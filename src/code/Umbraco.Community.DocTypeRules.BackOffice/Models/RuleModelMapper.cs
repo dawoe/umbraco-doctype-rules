@@ -53,7 +53,16 @@ internal static class RuleModelMapper
             Containers = ToModels(rules.Containers),
             Extra = rules.Extra,
         },
-        Warnings = [.. warnings.Select(w => new RuleWarningModel { Code = w.Code, Message = w.Message, PropertyKey = w.PropertyKey })],
+        Warnings =
+        [
+            .. warnings.Select(w => new RuleWarningModel
+            {
+                Code = w.Code,
+                Message = w.Message,
+                PropertyKey = w.PropertyKey,
+                ContainerKey = w.ContainerKey,
+            }),
+        ],
     };
 
     /// <summary>
