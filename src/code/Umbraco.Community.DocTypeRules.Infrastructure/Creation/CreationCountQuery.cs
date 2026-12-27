@@ -3,6 +3,7 @@
 using System.Globalization;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Models;
+using Umbraco.Cms.Core.Models.Entities;
 using Umbraco.Cms.Core.Persistence;
 using Umbraco.Cms.Core.Persistence.Querying;
 using Umbraco.Cms.Core.Persistence.Repositories;
@@ -19,7 +20,7 @@ namespace Umbraco.Community.DocTypeRules.Infrastructure.Creation;
 /// </summary>
 /// <param name="scopeProvider">Creates the scopes and queries.</param>
 /// <param name="documents">The document repository.</param>
-/// <param name="entities">Gives the path of a page without loading the page.</param>
+/// <param name="entities">Gives the path and the type of pages without loading their property data.</param>
 /// <param name="idKeyMap">Turns document type keys into ids.</param>
 internal sealed class CreationCountQuery(
     ICoreScopeProvider scopeProvider,
@@ -31,14 +32,14 @@ internal sealed class CreationCountQuery(
     public int CountInTree(Guid documentTypeKey, int? exceptPageId)
     {
         using ICoreScope scope = this.CreateReadScope();
-        return this.Count(this.PagesOfTypes([documentTypeKey]), exceptPageId);
+        return this.Count(this.PagesOfType(documentTypeKey), exceptPageId);
     }
 
     /// <inheritdoc />
     public int CountChildren(int parentId, Guid documentTypeKey, int? exceptPageId)
     {
         using ICoreScope scope = this.CreateReadScope();
-        return this.Count(this.PagesOfTypes([documentTypeKey])?.Where(x => x.ParentId == parentId), exceptPageId);
+        return this.Count(this.PagesOfType(documentTypeKey)?.Where(x => x.ParentId == parentId), exceptPageId);
     }
 
     /// <inheritdoc />
@@ -52,7 +53,7 @@ internal sealed class CreationCountQuery(
 
         string below = path + ",";
         return this.Count(
-            this.PagesOfTypes([documentTypeKey])?.Where(x => x.Path.SqlStartsWith(below, TextColumnType.NVarchar)),
+            this.PagesOfType(documentTypeKey)?.Where(x => x.Path.SqlStartsWith(below, TextColumnType.NVarchar)),
             exceptPageId);
     }
 
@@ -60,14 +61,19 @@ internal sealed class CreationCountQuery(
     public int? NearestOfTypes(int pageId, IReadOnlyCollection<Guid> documentTypeKeys)
     {
         using ICoreScope scope = this.CreateReadScope();
-        if (this.PathOf(pageId) is not { } path || this.PagesOfTypes(documentTypeKeys) is not { } query)
+        if (documentTypeKeys.Count == 0 || this.PathOf(pageId) is not { } path)
         {
             return null;
         }
 
-        // The path has the ids of the ancestors and of the page itself.
-        List<int> ids = path.Split(',').Select(id => int.Parse(id, CultureInfo.InvariantCulture)).ToList();
-        return documents.Get(query.Where(x => ids.Contains(x.Id))).MaxBy(page => page.Level)?.Id;
+        // The path has the ids of the ancestors and of the page itself. They are read as light entities: the document
+        // repository would load the property data of each page.
+        int[] ids = path.Split(',').Select(id => int.Parse(id, CultureInfo.InvariantCulture)).ToArray();
+        return entities.GetAll(Constants.ObjectTypes.Document, ids)
+            .OfType<IContentEntitySlim>()
+            .Where(page => !page.Trashed && documentTypeKeys.Contains(page.ContentTypeKey))
+            .MaxBy(page => page.Level)?
+            .Id;
     }
 
     private int Count(IQuery<IContent>? query, int? exceptPageId)
@@ -88,18 +94,17 @@ internal sealed class CreationCountQuery(
         return documents.Count(query);
     }
 
-    // The pages of the types outside the recycle bin; null when none of the types exists. The ids are in a list, because
-    // the query translator cannot use an array or a set in Contains.
-    private IQuery<IContent>? PagesOfTypes(IReadOnlyCollection<Guid> documentTypeKeys)
+    // The pages of the type outside the recycle bin; null when the type does not exist.
+    private IQuery<IContent>? PagesOfType(Guid documentTypeKey)
     {
-        List<int> ids = documentTypeKeys
-            .Select(key => idKeyMap.GetIdForKey(key, UmbracoObjectTypes.DocumentType))
-            .Where(attempt => attempt.Success)
-            .Select(attempt => attempt.Result)
-            .ToList();
-        return ids.Count == 0
-            ? null
-            : scopeProvider.CreateQuery<IContent>().Where(x => ids.Contains(x.ContentTypeId)).Where(x => !x.Trashed);
+        Attempt<int> typeId = idKeyMap.GetIdForKey(documentTypeKey, UmbracoObjectTypes.DocumentType);
+        if (!typeId.Success)
+        {
+            return null;
+        }
+
+        int id = typeId.Result;
+        return scopeProvider.CreateQuery<IContent>().Where(x => x.ContentTypeId == id).Where(x => !x.Trashed);
     }
 
     // Null for the root and for a page that does not exist.

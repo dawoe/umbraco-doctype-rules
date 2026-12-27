@@ -293,6 +293,21 @@ internal sealed class CreationCountQueryTests : DocTypeRulesTestBase
     }
 
     /// <summary>
+    /// A page of one of the types in the recycle bin is not found, neither from itself nor from a page below it.
+    /// </summary>
+    [Test]
+    public void Nearest_of_types_ignores_trashed_pages()
+    {
+        this.Trash(this.section);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(this.Query.NearestOfTypes(this.section.Id, [this.sectionType.Key]), Is.Null);
+            Assert.That(this.Query.NearestOfTypes(this.folder.Id, [this.sectionType.Key]), Is.Null);
+        });
+    }
+
+    /// <summary>
     /// Nothing is found when no page above is of a type, at the root, for a page that does not exist and without types.
     /// </summary>
     [Test]
