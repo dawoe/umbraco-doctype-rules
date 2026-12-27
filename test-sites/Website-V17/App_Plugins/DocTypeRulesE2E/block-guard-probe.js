@@ -4,7 +4,8 @@ import { UmbControllerBase } from '@umbraco-cms/backoffice/class-api';
 
 const EVENT = 'dtr-e2e-block-guard';
 const CHANGE_EVENT = 'dtr-e2e-block-structure';
-const RULE = 'DocTypeRules.E2E.BlockGuard';
+// Not `DocTypeRules.E2E.…`: those belong to the feature `E2E` of `hide-probe.js`, and the applier replaces them.
+const RULE = 'E2E.BlockGuard';
 
 /**
  * Switches a "not permitted" rule for one property of the open block on and off when a test asks for it, and writes
@@ -38,7 +39,12 @@ class BlockGuardProbe extends UmbControllerBase {
         guard.addRule({ unique: RULE, permitted: false, propertyType: { unique } });
     }
 
-    #onSwitch = ({ detail: { part, alias, denied } }) => {
+    #onSwitch = ({ detail: { part, alias, denied, through } }) => {
+        // For `hide-probe.js`, which goes through the package's applier.
+        if (through) {
+            return;
+        }
+
         const { structure, propertyViewGuard } = this.#workspace[part];
         const property = structure
             .getContentTypes()

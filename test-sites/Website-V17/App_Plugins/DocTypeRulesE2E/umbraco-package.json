@@ -28,6 +28,12 @@
             "alias": "DocTypeRules.E2E.BlockGuardProbeEntryPoint",
             "name": "Doctype Rules E2E Block Guard Probe Entry Point",
             "js": "/App_Plugins/DocTypeRulesE2E/block-guard-probe.js"
+        },
+        {
+            "type": "backofficeEntryPoint",
+            "alias": "DocTypeRules.E2E.HideProbeEntryPoint",
+            "name": "Doctype Rules E2E Hide Probe Entry Point",
+            "js": "/App_Plugins/DocTypeRulesE2E/hide-probe.js"
         }
     ]
 }

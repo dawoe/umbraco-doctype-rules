@@ -58,6 +58,9 @@ class PropertyMarkerElement extends MarkerElement {
 
     constructor() {
         super('dtr-e2e-property-marker', 'E2E property marker');
+
+        // The package's text for a control that a mandatory property cannot have. The Rules view defines the element.
+        this.shadowRoot.append(document.createElement('doc-type-rules-not-available'));
     }
 
     get propertyUnique() {

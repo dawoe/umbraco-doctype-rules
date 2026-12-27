@@ -3,7 +3,17 @@
 // package's block rules context (`BlockPropertyListHold`) makes it right. Run these tests for every Umbraco version.
 // The probe `block-guard-probe.js` of the test site puts the rule on the guard and writes back what the guard holds, so
 // a failure tells the guard from the property list.
-import { blockGridValue, blockListValue, expect, openDocument, test, type Backend, type DocumentType } from './helpers';
+import {
+  blockGridValue,
+  blockListValue,
+  expect,
+  openDocument,
+  recordedProperties,
+  recordProperties,
+  test,
+  type Backend,
+  type DocumentType,
+} from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 const ROUNDS = 5;
@@ -83,7 +93,7 @@ async function openBlock(page: Page, backend: Backend, situation: Situation): Pr
     );
   }
 
-  await recordProperties(page);
+  await recordProperties(page, PROPERTY);
   await openDocument(page, document);
 
   if (added) {
@@ -104,34 +114,6 @@ async function openBlock(page: Page, backend: Backend, situation: Situation): Pr
   }
   return root;
 }
-
-/** Counts, per property, how often it was put on the page and how many were there at the same time at most. */
-async function recordProperties(page: Page): Promise<void> {
-  await page.addInitScript((name) => {
-    const seen: Record<string, { attached: number; now: number; most: number }> = {};
-    Object.assign(window, { dtrE2eProperties: seen });
-    const define = customElements.define;
-    customElements.define = function (tag: string, element: CustomElementConstructor, options?: ElementDefinitionOptions) {
-      if (tag === name) {
-        const { connectedCallback, disconnectedCallback } = element.prototype;
-        element.prototype.connectedCallback = function () {
-          const count = (seen[this.property?.alias] ??= { attached: 0, now: 0, most: 0 });
-          count.attached++;
-          count.most = Math.max(count.most, ++count.now);
-          connectedCallback.call(this);
-        };
-        element.prototype.disconnectedCallback = function () {
-          seen[this.property?.alias].now--;
-          disconnectedCallback.call(this);
-        };
-      }
-      define.call(this, tag, element, options);
-    };
-  }, PROPERTY);
-}
-
-const recorded = (page: Page): Promise<Record<string, { attached: number; most: number }>> =>
-  page.evaluate(() => (window as unknown as { dtrE2eProperties: Record<string, { attached: number; most: number }> }).dtrE2eProperties);
 
 const property = (block: Locator, label: string): Locator => block.locator(PROPERTY).filter({ hasText: label });
 
@@ -163,7 +145,7 @@ async function expectRounds(page: Page, block: Locator, part: Part): Promise<voi
     await expect.soft(property(block, 'title'), `round ${round}: title is back once when permitted`).toHaveCount(1);
   }
 
-  for (const [alias, { most }] of Object.entries(await recorded(page))) {
+  for (const [alias, { most }] of Object.entries(await recordedProperties(page))) {
     expect.soft(most, `${alias} is never there twice`).toBe(1);
   }
 }
@@ -177,11 +159,11 @@ async function expectTitleFollowsTheGuard(page: Page, block: Locator, part: Part
 async function expectTitleStaysAwayUntilPermitted(page: Page, block: Locator): Promise<void> {
   await expectProperties(page, block, ['teaser', 'extra']);
   await expect.soft(property(block, 'title'), 'title is not there').toHaveCount(0);
-  expect.soft((await recorded(page)).title, 'title was never there').toBeUndefined();
+  expect.soft((await recordedProperties(page)).title, 'title was never there').toBeUndefined();
 
   await switchRule(page, 'content', false);
   await expect.soft(property(block, 'title'), 'title appears when permitted').toHaveCount(1);
-  expect.soft((await recorded(page)).title?.attached, 'title appears once').toBe(1);
+  expect.soft((await recordedProperties(page)).title?.attached, 'title appears once').toBe(1);
   await expectRounds(page, block, 'content');
 }
 
