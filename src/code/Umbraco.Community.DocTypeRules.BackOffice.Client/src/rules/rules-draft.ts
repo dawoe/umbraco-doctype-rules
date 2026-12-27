@@ -1,3 +1,4 @@
+import { propertyKeyReferences, type PropertyKeyReference } from './property-key-references.js';
 import { emptyRuleSet, type RuleSet } from './types.js';
 
 /** The rules of the document type itself, of one property or of one tab or group. */
@@ -17,15 +18,23 @@ export class RulesDraft {
   #baseline = emptyRuleSet();
   #current = emptyRuleSet();
   #onChange: () => void;
+  #references: readonly PropertyKeyReference[];
 
   /** The properties whose rules were edited since the last load or save, in the order of their last edit. */
   #edited = new Map<string, string>();
 
+  /**
+   * The last alias of every property seen, with or without rules, so that a key stored in a rule can follow its
+   * property. Kept on load: a property that is not saved yet stays unsaved.
+   */
+  #aliases = new Map<string, string>();
+
   /** The held properties, with what they had before their first edit; `undefined` as long as there was none. */
   #held = new Map<string, { section: RuleSection; alias?: string } | undefined>();
 
-  constructor(onChange: () => void = () => {}) {
+  constructor(onChange: () => void = () => {}, references: readonly PropertyKeyReference[] = propertyKeyReferences) {
     this.#onChange = onChange;
+    this.#references = references;
   }
 
   /** Replaces the draft with the rules the server has. */
@@ -72,6 +81,7 @@ export class RulesDraft {
     }
     this.#edited.delete(unique);
     this.#edited.set(unique, alias);
+    this.#aliases.set(unique, alias);
     this.#update({ properties: withSection(this.#current.properties, unique, partial) });
   }
 
@@ -163,6 +173,7 @@ export class RulesDraft {
   /** Keeps up with aliases that change after the rules of a property were set. */
   noteAliases(properties: RulesProperty[]): void {
     for (const { unique, alias } of properties) {
+      this.#aliases.set(unique, alias);
       if (this.#edited.has(unique)) {
         this.#edited.set(unique, alias);
       }
@@ -173,11 +184,12 @@ export class RulesDraft {
    * Fits the sections to the structure of the saved document type. The server matches properties by alias, so a
    * property that was removed and added again has its old key back after a save: a section without a property moves to
    * the property with its alias. When that one has rules too, the section edited last wins. Sections of properties,
-   * tabs and groups that are gone are dropped.
+   * tabs and groups that are gone are dropped. Property keys stored inside the rules follow their property the same way.
    */
   rekey(properties: RulesProperty[], containerUniques: string[]): void {
     const present = new Set(properties.map((property) => property.unique));
     const uniqueByAlias = new Map(properties.map((property) => [property.alias, property.unique]));
+    const moved = this.#movedKeys(present, uniqueByAlias);
     const editOrder = [...this.#edited.keys()];
     const rekeyed = new Map<string, { section: RuleSection; order: number }>();
 
@@ -192,11 +204,33 @@ export class RulesDraft {
     }
 
     this.#update({
-      properties: Object.fromEntries([...rekeyed].map(([unique, { section }]) => [unique, section])),
+      properties: Object.fromEntries([...rekeyed].map(([unique, { section }]) => [unique, this.#follow(section, moved)])),
       containers: Object.fromEntries(
         Object.entries(this.#current.containers).filter(([unique]) => containerUniques.includes(unique)),
       ),
     });
+  }
+
+  /** Old key → new key, for the properties seen whose key is gone and whose alias is not. */
+  #movedKeys(present: ReadonlySet<string>, uniqueByAlias: ReadonlyMap<string, string>): Map<string, string> {
+    const moved = new Map<string, string>();
+
+    for (const [unique, alias] of this.#aliases) {
+      const target = uniqueByAlias.get(alias);
+
+      if (!present.has(unique) && target !== undefined) {
+        moved.set(unique, target);
+      }
+    }
+
+    return moved;
+  }
+
+  #follow(section: RuleSection, moved: ReadonlyMap<string, string>): RuleSection {
+    return this.#references.reduce(
+      (result, reference) => (reference.read(result).some((key) => moved.has(key)) ? reference.rewrite(result, moved) : result),
+      section,
+    );
   }
 
   #update(partial: Partial<RuleSet>): void {
