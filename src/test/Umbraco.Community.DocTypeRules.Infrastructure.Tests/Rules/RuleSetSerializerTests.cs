@@ -187,6 +187,51 @@ internal sealed class RuleSetSerializerTests
         });
     }
 
+    /// <summary>
+    /// The hide rules survive a round trip as typed members.
+    /// </summary>
+    [Test]
+    public void Hide_rules_round_trip()
+    {
+        var set = new DocTypeRuleSet { Document = new DocumentRules { HidePreview = true, HideLinks = true } };
+
+        string json = this.serializer.Serialize(set);
+        DocTypeRuleSet back = this.serializer.Deserialize(json, Guid.NewGuid());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(json, Does.Contain("\"document\":{\"hidePreview\":true,\"hideLinks\":true}"));
+            Assert.That(back.Document.HidePreview, Is.True);
+            Assert.That(back.Document.HideLinks, Is.True);
+            Assert.That(back.Document.Extra, Is.Null);
+        });
+    }
+
+    /// <summary>
+    /// A hide rule that is off is the same as absent and is not written.
+    /// </summary>
+    [Test]
+    public void Hide_rules_that_are_off_are_not_written()
+    {
+        var set = new DocTypeRuleSet { Document = new DocumentRules { HidePreview = false, HideLinks = false } };
+
+        Assert.That(this.serializer.Serialize(set), Is.EqualTo(EmptyJson));
+    }
+
+    /// <summary>
+    /// A hide rule that is on is data; rules that are off are not.
+    /// </summary>
+    [Test]
+    public void Hide_rules_make_the_section_not_empty()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(new DocumentRules { HidePreview = true }.IsEmpty, Is.False);
+            Assert.That(new DocumentRules { HideLinks = true }.IsEmpty, Is.False);
+            Assert.That(new DocumentRules { HidePreview = false, HideLinks = false }.IsEmpty, Is.True);
+        });
+    }
+
     private void VerifyWarnings(Times times) =>
         this.logger.Verify(
             l => l.Log(

@@ -2,7 +2,7 @@
 
 This page describes how to add a rule: a control on a Rules tab, the data it stores, and the code that applies it in the content editor. It is for features inside this package and for other packages.
 
-The package ships one rule, Prevent unpublish and Prevent delete (see the [README](../README.md#prevent-unpublish-and-prevent-delete)). Its switches are on the Rules tab of a document type; the tab of a property is empty until something registers a control. A complete working example is in [`test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`](../test-sites/Website-V17/App_Plugins/DocTypeRulesE2E): plain JavaScript, a control on each tab and a consumer of the effective rules. It exists for the E2E tests and is not part of the package.
+The package ships two rules: Prevent unpublish and Prevent delete, and Hide preview button and Hide links (see the README: [protection](../README.md#prevent-unpublish-and-prevent-delete), [hiding](../README.md#hide-preview-button-and-hide-links)). Their switches are on the Rules tab of a document type; the tab of a property is empty until something registers a control. A complete working example is in [`test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`](../test-sites/Website-V17/App_Plugins/DocTypeRulesE2E): plain JavaScript, a control on each tab and a consumer of the effective rules. It exists for the E2E tests and is not part of the package.
 
 ## What you can rely on
 
@@ -14,14 +14,14 @@ Meant for other packages:
 - The context alias `DocTypeRules.WorkspaceContext` with `ready`, `loadFailed`, `document`, `getDocument`, `setDocument`, `getProperty`, `setProperty`, `getContainer` and `setContainer`.
 - The context alias `DocTypeRules.EffectiveRulesContext` with `rules`, `loadFailed`, `onApply` and `forContentType`.
 - The shape of the stored rules (below), including the members of the package's own rules:
-  - `preventUnpublish` and `preventDelete` in the `document` section: booleans. `false` is the same as absent and is not written. They are read and written like any other member, in the contexts and in the API. Do not use these names for your own members.
+  - `preventUnpublish`, `preventDelete`, `hidePreview` and `hideLinks` in the `document` section: booleans. `false` is the same as absent and is not written. They are read and written like any other member, in the contexts and in the API. Do not use these names for your own members. `hidePreview` and `hideLinks` only change what the content editor shows; the server does not act on them.
 - The Management API routes (below).
 
 Internal, and changed without notice:
 
 - All C# types, including `IDocTypeRulesService`, the rules classes and the controllers. There is no supported C# API.
 - The database table and its EF Core model.
-- Every other member of the two contexts, the other manifest aliases, the client classes and the generated client. This includes what the protection rules use to hide menu actions: the condition `DocTypeRules.Condition.DocumentNotProtected` and the global context `DocTypeRules.GlobalContext.ProtectionRules` with its context alias `DocTypeRules.ProtectionRulesContext`.
+- Every other member of the two contexts, the other manifest aliases, the client classes and the generated client. This includes what the protection rules use to hide menu actions: the condition `DocTypeRules.Condition.DocumentNotProtected` and the global context `DocTypeRules.GlobalContext.ProtectionRules` with its context alias `DocTypeRules.ProtectionRulesContext`. It also includes the condition `DocTypeRules.Condition.NotHiddenByRules` of the hide rules.
 
 The package ships no TypeScript declaration files. A TypeScript consumer declares the types it needs itself and creates a context token from the alias, for example `new UmbContextToken('DocTypeRules.WorkspaceContext')`. In plain JavaScript you pass the alias string to `consumeContext`.
 
@@ -295,7 +295,7 @@ A feature that ships with the package adds typed members and server code. The sa
 2. **API.** Add the same members to the matching model in `*.BackOffice/Models` and to `RuleModelMapper`, in both directions; a typed member that is missing there is lost. A `bool` that is left out when `false` gets `[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]` on both classes; on `DocumentRulesModel` this also makes it optional in the OpenAPI document. Then [regenerate the client](../CONTRIBUTING.md#management-api). No database migration is needed, the rules are JSON.
 3. **Server logic.** Validation goes in `DocTypeRulesService.Validate`. Clean-up of references the rule holds goes in `ContentTypeSavedHandler`. If the rules of compositions must apply in a new way, change `DocTypeRulesService.Merge`. The service has a place for warnings but produces none yet, and it receives the user's group aliases without using them.
 4. **Editor control.** Register an extension as above, with its texts in `src/localization/en.ts`. A lazy-loaded chunk that the package needs belongs in `.github/scripts/check-package.ps1` and its test.
-5. **Enforcement.** In the editor, use `onApply` of the effective rules context. On the server, handle Umbraco's notifications and read the rules through `IDocTypeRulesService`, or through `IDocTypeRulesStore` when you need every document type that has the rule. A rule that restricts what may happen needs both. The protection rules are the example: `Protection` in `*.Core` and `*.Infrastructure`, and `src/protection` in the client, which also covers menus outside the document workspace.
+5. **Enforcement.** In the editor, use `onApply` of the effective rules context. On the server, handle Umbraco's notifications and read the rules through `IDocTypeRulesService`, or through `IDocTypeRulesStore` when you need every document type that has the rule. A rule that restricts what may happen needs both. A rule that only changes what the editor shows can instead put a condition on one of Umbraco's extensions and read `rules` and `loadFailed` of the effective rules context, as the hide rules do in `src/display`. The protection rules are the example: `Protection` in `*.Core` and `*.Infrastructure`, and `src/protection` in the client, which also covers menus outside the document workspace.
 6. **Tests.** Write them first: unit tests for server and client, integration tests, and an E2E test for what the editor sees.
 
 Blocks have no effective rules context of their own yet; `forContentType` gives the rules of an element type.

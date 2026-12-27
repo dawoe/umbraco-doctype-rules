@@ -23,6 +23,20 @@ internal sealed class DocumentRules
     public bool PreventDelete { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the preview button is not shown in the content editor of this document
+    /// type. It tidies the screen; it is not access control.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HidePreview { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the links box is not shown in the content editor of this document type.
+    /// It tidies the screen; it is not access control.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HideLinks { get; set; }
+
+    /// <summary>
     /// Gets or sets the members this version does not know.
     /// </summary>
     [JsonExtensionData]
@@ -33,5 +47,7 @@ internal sealed class DocumentRules
     /// into account here, or a set holding only that member is deleted instead of saved.
     /// </summary>
     [JsonIgnore]
-    public bool IsEmpty => !this.PreventUnpublish && !this.PreventDelete && (this.Extra is null || this.Extra.Count == 0);
+    public bool IsEmpty =>
+        !this.PreventUnpublish && !this.PreventDelete && !this.HidePreview && !this.HideLinks
+        && (this.Extra is null || this.Extra.Count == 0);
 }

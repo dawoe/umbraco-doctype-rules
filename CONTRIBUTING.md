@@ -137,7 +137,7 @@ cp .env.example .env
 npm run test:e2e
 ```
 
-`tests/protection.spec.ts` covers the protection rules. To test the extension points without depending on a rule, the test site brings its own control: `test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`, plain JavaScript without a build step. It adds a text input to both Rules tabs, stored as the member `e2eMarker` (which the server does not know), and writes the effective rules of the open document into a hidden element (`data-mark="dtr-e2e-effective"`). It is for testing only and never part of the package; the package check fails when it is. The site reads it at startup, so restart the site after a change to it.
+`tests/protection.spec.ts` covers the protection rules and `tests/display.spec.ts` the hide rules. After a rebuild of the client, restart the test site before running them: the names of the bundle's files change and the running site keeps serving the old list. To test the extension points without depending on a rule, the test site brings its own control: `test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`, plain JavaScript without a build step. It adds a text input to both Rules tabs, stored as the member `e2eMarker` (which the server does not know), and writes the effective rules of the open document into a hidden element (`data-mark="dtr-e2e-effective"`). It is for testing only and never part of the package; the package check fails when it is. The site reads it at startup, so restart the site after a change to it.
 
 The tests create their own document types and documents with unique names and delete them afterwards, so they can run repeatedly against the same site. The clean-up is automatic, and `tests/leftovers.teardown.ts` fails the run when a document type of the tests is left on the site. `tests/helpers.ts` has what they share:
 
@@ -177,6 +177,16 @@ Prevent unpublish and Prevent delete, server:
 - Deleting a document type with pages loads all those pages, with their properties, and can run two count queries for each. This only happens while some document type has a rule.
 - Two document types deleted at the same moment can deadlock on SQL Server. One deletion fails with an error; no page loses its protection.
 - Umbraco 17.0.0 reports success for a refused document type deletion. The type and its pages stay; what the backoffice shows there has not been checked.
+
+Hide preview button and Hide links:
+
+- Backoffice only. The server stores the two members and does nothing with them; a preview address and Umbraco's API still give what the editor no longer shows.
+- The condition `DocTypeRules.Condition.NotHiddenByRules` is not permitted until the effective rules of the open page's type are known, so the Save and preview button and the Links box appear a moment after the rest of the editor on every page. When loading fails they are shown.
+- The condition depends on the package's effective rules context in the document workspace. If that context does not start (not: if its request fails), the button and the box stay away on every page. There is no timeout; `tests/display.spec.ts` fails when it happens.
+- An open content editor does not follow a rule change made in another tab, by another user or in the document type dialog opened from the page's Info tab, until the Content section is left or the browser is refreshed.
+- Umbraco 17.0.0 to 17.4.1 were not read. The conditions are appended to `Umb.WorkspaceAction.Document.SaveAndPreview` and `Umb.WorkspaceInfoApp.Document.Links`; where an alias does not exist, that rule does nothing.
+- Umbraco 18 adds a box with redirects to the Info tab (`Umb.WorkspaceInfoApp.Document.RedirectManagement`). Whether Hide links hides it is decided with Umbraco 18 support.
+- In `tests/display.spec.ts`, a page that hides both has nothing visible that proves its rules arrived; those two checks wait for the rules response and one second.
 
 Tests of the protection rules:
 

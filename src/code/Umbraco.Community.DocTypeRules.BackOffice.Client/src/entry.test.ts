@@ -26,12 +26,36 @@ describe('entry point', () => {
     expect(registerMany.mock.invocationCallOrder[0]).toBeLessThan(appendCondition.mock.invocationCallOrder[0]);
   });
 
+  it('appends the display conditions after registering the manifests', () => {
+    const registerMany = vi.fn();
+    const appendCondition = vi.fn();
+
+    onInit({} as never, { registerMany, appendCondition } as never);
+
+    expect(appendCondition).toHaveBeenCalledWith('Umb.WorkspaceInfoApp.Document.Links', {
+      alias: 'DocTypeRules.Condition.NotHiddenByRules',
+      rule: 'links',
+    });
+    const call = appendCondition.mock.calls.findIndex(([alias]) => alias === 'Umb.WorkspaceInfoApp.Document.Links');
+    expect(registerMany.mock.invocationCallOrder[0]).toBeLessThan(appendCondition.mock.invocationCallOrder[call]);
+  });
+
   it('gives every manifest an alias that starts with DocTypeRules.', () => {
     expect(manifests.every((m) => m.alias.startsWith('DocTypeRules.'))).toBe(true);
   });
 
   it('registers the protection control', () => {
     expect(manifests).toContainEqual(expect.objectContaining({ alias: 'DocTypeRules.DocumentEditor.Protection' }));
+  });
+
+  it('registers the display control', () => {
+    expect(manifests).toContainEqual(expect.objectContaining({ alias: 'DocTypeRules.DocumentEditor.Display' }));
+  });
+
+  it('shows the protection control before the display control', () => {
+    const weight = (alias: string) => (manifests.find((m) => m.alias === alias) as { weight?: number }).weight ?? 0;
+
+    expect(weight('DocTypeRules.DocumentEditor.Protection')).toBeGreaterThan(weight('DocTypeRules.DocumentEditor.Display'));
   });
 
   it('registers the English texts', () => {
@@ -57,6 +81,11 @@ describe('entry point', () => {
       'preventUnpublishDescription',
       'preventDelete',
       'preventDeleteDescription',
+      'displayHeadline',
+      'hidePreview',
+      'hidePreviewDescription',
+      'hideLinks',
+      'hideLinksDescription',
     ]);
   });
 });

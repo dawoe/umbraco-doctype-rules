@@ -28,5 +28,12 @@ export default {
     preventDelete: 'Prevent delete',
     preventDeleteDescription:
       'Pages of this type cannot be moved to the recycle bin or deleted. A page above it can also not be trashed or deleted.',
+    displayHeadline: 'Content editor',
+    hidePreview: 'Hide preview button',
+    hidePreviewDescription:
+      'The Save and preview button is not shown on pages of this type. This only tidies the screen: a preview address that someone already has keeps working.',
+    hideLinks: 'Hide links',
+    hideLinksDescription:
+      'The Links box on the Info tab is not shown on pages of this type. This only tidies the screen: the address of a page can still be seen elsewhere, for example in a link picker.',
   },
 } as UmbLocalizationDictionary;

@@ -348,6 +348,22 @@ export const discardDialog = (page: Page): Locator => page.locator('umb-discard-
 export const protectionSwitch = (page: Page, rule: 'unpublish' | 'delete'): Locator =>
   page.locator('doc-type-rules-protection-editor').getByTestId(`dtr-prevent-${rule}`);
 
+export const displaySwitch = (page: Page, rule: 'preview' | 'links'): Locator =>
+  page.locator('doc-type-rules-display-editor').getByTestId(`dtr-hide-${rule}`);
+
+/** Umbraco's Save and preview button of the open page. */
+export const previewButton = (page: Page): Locator => page.locator('umb-save-and-preview-workspace-action');
+/** Umbraco's Links box on the Info tab of the open page. */
+export const linksBox = (page: Page): Locator => page.locator('umb-document-links-workspace-info-app');
+export const infoTab = (page: Page): Locator => page.getByRole('tab', { name: 'Info', exact: true });
+/** What the Info tab always shows; it tells that the tab is there. */
+export const infoView = (page: Page): Locator => page.locator('umb-document-workspace-view-info');
+
+/** Waits for the answer to the request for the effective rules of the page that is being opened. */
+export function waitForEffectiveRules(page: Page): Promise<Response> {
+  return page.waitForResponse((response) => response.url().includes(`${RULES_API}/effective`), { timeout: 15_000 });
+}
+
 /** An action of an entity action menu, by the alias of Umbraco's action. */
 export const entityAction = (menu: Locator, alias: 'Publish' | 'Unpublish' | 'RecycleBin.Trash' | 'Delete'): Locator =>
   menu.getByTestId(`entity-action:Umb.EntityAction.Document.${alias}`);

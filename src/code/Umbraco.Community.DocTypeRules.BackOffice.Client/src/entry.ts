@@ -1,4 +1,5 @@
 import type { UmbEntryPointOnInit } from '@umbraco-cms/backoffice/extension-api';
+import { appendDisplayConditions } from './display/append-conditions.js';
 import { manifests } from './manifests.js';
 import { appendProtectionConditions } from './protection/append-conditions.js';
 
@@ -11,4 +12,5 @@ export type * from './rules/extension-types.js';
 export const onInit: UmbEntryPointOnInit = (_host, extensionRegistry) => {
   extensionRegistry.registerMany(manifests);
   appendProtectionConditions(extensionRegistry);
+  appendDisplayConditions(extensionRegistry);
 };

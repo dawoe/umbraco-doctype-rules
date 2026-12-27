@@ -30,6 +30,8 @@ $complete = @(
     'staticwebassets/App_Plugins/DocTypeRules/protection-rules.context-token-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/document-not-protected.condition-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/rules-saved.event-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/display-editor.element-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/not-hidden-by-rules.condition-AbC123_-.js',
     'logo.png',
     'readme.md'
 )
@@ -97,6 +99,14 @@ Invoke-Case 'missing protection editor chunk' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/protection-editor.element-*.js' })
 } 1 'protection-editor.element-????????.js'
+Invoke-Case 'missing display editor chunk' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/display-editor.element-*.js' })
+} 1 'display-editor.element-????????.js'
+Invoke-Case 'missing not hidden by rules condition chunk' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/not-hidden-by-rules.condition-*.js' })
+} 1 'not-hidden-by-rules.condition-????????.js'
 Invoke-Case 'missing not protected condition chunk' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/document-not-protected.condition-AbC123_-.js' })
