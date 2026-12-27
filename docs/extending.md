@@ -202,7 +202,7 @@ One JSON document per document type, in the table `docTypeRules`:
 - Property rules are stored on the type that owns the property. A composition's property rules therefore apply to every type that uses it. The `document` and `containers` sections of a composition do not.
 - Members the package does not know are preserved end to end: the client, the API and the database keep them, so your members need no server code to be stored.
 - A set without any data is not stored: the record is deleted.
-- Rules of a removed property, tab or group are removed when the document type is saved. Deleting a document type removes its record. Making a type an element type removes its document rules.
+- Rules of a removed property, tab or group are removed when the document type is saved. Deleting a document type removes its record. It also removes the type from the `boundaryTypes` of other types' creation restrictions; a restriction left without boundary types is removed, with a warning in the log. Making a type an element type removes its document rules.
 
 ## Read the rules in the content editor
 
