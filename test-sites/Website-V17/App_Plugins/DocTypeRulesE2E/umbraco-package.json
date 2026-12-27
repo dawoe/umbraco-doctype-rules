@@ -24,11 +24,10 @@
             "conditions": [{ "alias": "Umb.Condition.WorkspaceAlias", "match": "Umb.Workspace.Document" }]
         },
         {
-            "type": "workspaceContext",
-            "alias": "DocTypeRules.E2E.BlockGuardProbe",
-            "name": "Doctype Rules E2E Block Guard Probe",
-            "api": "/App_Plugins/DocTypeRulesE2E/block-guard-probe.js",
-            "conditions": [{ "alias": "Umb.Condition.WorkspaceAlias", "match": "Umb.Workspace.Block" }]
+            "type": "backofficeEntryPoint",
+            "alias": "DocTypeRules.E2E.BlockGuardProbeEntryPoint",
+            "name": "Doctype Rules E2E Block Guard Probe Entry Point",
+            "js": "/App_Plugins/DocTypeRulesE2E/block-guard-probe.js"
         }
     ]
 }

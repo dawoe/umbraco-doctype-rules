@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   openModal: vi.fn(),
 }));
 
+// The manifests hold this class itself, and its Umbraco modules do not load here.
+vi.mock('../effective/block-rules.context.js', () => ({ DocTypeRulesBlockRulesContext: class {} }));
 vi.mock('@umbraco-cms/backoffice/class-api', () => ({
   // Like Umbraco's, it hands out `undefined` once more when it is destroyed or has nothing to observe.
   UmbContextBase: class {

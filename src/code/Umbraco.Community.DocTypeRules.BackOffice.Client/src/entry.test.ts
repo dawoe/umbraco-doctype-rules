@@ -3,6 +3,9 @@ import { onInit } from './entry.js';
 import en from './localization/en.js';
 import { manifests } from './manifests.js';
 
+// The manifests hold this class itself, and its Umbraco modules do not load here.
+vi.mock('./effective/block-rules.context.js', () => ({ DocTypeRulesBlockRulesContext: class {} }));
+
 describe('entry point', () => {
   it('registers every package manifest on init', () => {
     const registerMany = vi.fn();

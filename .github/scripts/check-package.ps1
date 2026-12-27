@@ -42,6 +42,7 @@ $expectedPatterns = @(
     'staticwebassets/App_Plugins/DocTypeRules/owner-element-type-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-token-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/effective-rules-target-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/icons-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/icon-doctype-rules-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/protection-editor.element-????????.js',

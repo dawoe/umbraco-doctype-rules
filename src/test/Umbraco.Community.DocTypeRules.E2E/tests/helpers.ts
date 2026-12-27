@@ -54,7 +54,9 @@ export type PropertyDefinition = string | { alias: string; dataType?: string; ma
 
 export type PropertyValue = { alias: string; value: unknown };
 
-export type BlockDefinition = { contentType: string; values: PropertyValue[] };
+export type BlockPartDefinition = { contentType: string; values: PropertyValue[] };
+
+export type BlockDefinition = BlockPartDefinition & { settings?: BlockPartDefinition };
 
 export interface DocumentTypeOptions {
   properties?: PropertyDefinition[];
@@ -142,26 +144,39 @@ export class Backend {
     return { id, name, alias, properties: properties.map((property) => property.id) };
   }
 
-  /** A block list with one kind of block. Returns the key of the data type. */
+  /** A block list with one kind of block, optionally with settings. Returns the key of the data type. */
   async createBlockListDataType(
     purpose: string,
     elementType: string,
-    { inline = false }: { inline?: boolean } = {},
+    { inline = false, settings }: { inline?: boolean; settings?: string } = {},
+  ): Promise<string> {
+    return this.#createDataType(purpose, 'Umbraco.BlockList', 'Umb.PropertyEditorUi.BlockList', [
+      {
+        alias: 'blocks',
+        value: [{ contentElementTypeKey: elementType, ...(settings && { settingsElementTypeKey: settings }) }],
+      },
+      { alias: 'useInlineEditingAsDefault', value: inline },
+    ]);
+  }
+
+  /** A block grid with one kind of block, which opens in a dialog. Returns the key of the data type. */
+  async createBlockGridDataType(purpose: string, elementType: string): Promise<string> {
+    return this.#createDataType(purpose, 'Umbraco.BlockGrid', 'Umb.PropertyEditorUi.BlockGrid', [
+      { alias: 'blocks', value: [{ contentElementTypeKey: elementType, allowAtRoot: true, allowInAreas: true }] },
+      { alias: 'gridColumns', value: 12 },
+    ]);
+  }
+
+  async #createDataType(
+    purpose: string,
+    editorAlias: string,
+    editorUiAlias: string,
+    values: PropertyValue[],
   ): Promise<string> {
     const id = randomUUID();
     const response = await this.page.request.post(`${MANAGEMENT_API}/data-type`, {
       headers: HEADERS,
-      data: {
-        id,
-        name: uniqueName(purpose).name,
-        editorAlias: 'Umbraco.BlockList',
-        editorUiAlias: 'Umb.PropertyEditorUi.BlockList',
-        parent: null,
-        values: [
-          { alias: 'blocks', value: [{ contentElementTypeKey: elementType }] },
-          { alias: 'useInlineEditingAsDefault', value: inline },
-        ],
-      },
+      data: { id, name: uniqueName(purpose).name, editorAlias, editorUiAlias, parent: null, values },
     });
     expect(response.status(), await response.text()).toBe(201);
     this.#dataTypes.push(id);
@@ -357,15 +372,31 @@ export class Backend {
 
 /** The value of a block list property, for `createPage`. */
 export function blockListValue(blocks: BlockDefinition[]): unknown {
-  const keyed = blocks.map((block) => ({ ...block, key: randomUUID() }));
+  return blockValue('Umbraco.BlockList', blocks);
+}
+
+/** The value of a block grid property, for `createPage`: every block takes a full row. */
+export function blockGridValue(blocks: BlockDefinition[]): unknown {
+  return blockValue('Umbraco.BlockGrid', blocks, { columnSpan: 12, rowSpan: 1, areas: [] });
+}
+
+function blockValue(editorAlias: string, blocks: BlockDefinition[], layout: object = {}): unknown {
+  const keyed = blocks.map((block) => ({ ...block, key: randomUUID(), settingsKey: block.settings && randomUUID() }));
+  const data = (key: string, { contentType, values }: BlockPartDefinition) => ({
+    key,
+    contentTypeKey: contentType,
+    values: values.map((value) => ({ ...value, culture: null, segment: null })),
+  });
   return {
-    layout: { 'Umbraco.BlockList': keyed.map(({ key }) => ({ contentKey: key })) },
-    contentData: keyed.map(({ key, contentType, values }) => ({
-      key,
-      contentTypeKey: contentType,
-      values: values.map((value) => ({ ...value, culture: null, segment: null })),
-    })),
-    settingsData: [],
+    layout: {
+      [editorAlias]: keyed.map(({ key, settingsKey }) => ({
+        contentKey: key,
+        ...(settingsKey && { settingsKey }),
+        ...layout,
+      })),
+    },
+    contentData: keyed.map((block) => data(block.key, block)),
+    settingsData: keyed.flatMap(({ settings, settingsKey }) => (settings ? [data(settingsKey!, settings)] : [])),
     expose: keyed.map(({ key }) => ({ contentKey: key, culture: null, segment: null })),
   };
 }
