@@ -32,8 +32,8 @@ internal sealed class RuleModelMapperTests
         DocumentRulesModel effective = RuleModelMapper.ToModel(new EffectiveRules(
             Guid.NewGuid(),
             rules.Document,
-            new Dictionary<Guid, PropertyRules>(),
-            new Dictionary<Guid, ContainerRules>())).Document;
+            [],
+            [])).Document;
 
         Assert.Multiple(() =>
         {
@@ -69,8 +69,8 @@ internal sealed class RuleModelMapperTests
         DocumentRulesModel effective = RuleModelMapper.ToModel(new EffectiveRules(
             Guid.NewGuid(),
             rules.Document,
-            new Dictionary<Guid, PropertyRules>(),
-            new Dictionary<Guid, ContainerRules>())).Document;
+            [],
+            [])).Document;
 
         Assert.Multiple(() =>
         {
@@ -113,8 +113,8 @@ internal sealed class RuleModelMapperTests
         DocumentRulesModel effective = RuleModelMapper.ToModel(new EffectiveRules(
             Guid.NewGuid(),
             rules.Document,
-            new Dictionary<Guid, PropertyRules>(),
-            new Dictionary<Guid, ContainerRules>())).Document;
+            [],
+            [])).Document;
 
         Assert.Multiple(() =>
         {
@@ -133,6 +133,32 @@ internal sealed class RuleModelMapperTests
                 Assert.That(mapped.Creation!.Mode, Is.EqualTo((CreationMode)mode));
                 Assert.That(mapped.Creation.BoundaryTypes, Is.EqualTo(boundaryTypes));
             }
+        });
+    }
+
+    /// <summary>
+    /// What a property cannot do and the members this version does not know are kept in the effective model.
+    /// </summary>
+    [Test]
+    public void CanHide_and_unknown_members_map_to_the_effective_model()
+    {
+        var extra = new Dictionary<string, JsonElement> { ["futureRule"] = JsonSerializer.SerializeToElement(true) };
+        var mandatory = Guid.NewGuid();
+        var optional = Guid.NewGuid();
+        var container = Guid.NewGuid();
+        var rules = new EffectiveRules(
+            Guid.NewGuid(),
+            new DocumentRules(),
+            new() { [mandatory] = new() { CanHide = false, Extra = extra }, [optional] = new() { Extra = extra } },
+            new() { [container] = new() { Extra = extra } });
+
+        EffectiveRulesModel model = RuleModelMapper.ToModel(rules);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(JsonSerializer.Serialize(model.Properties[mandatory]), Is.EqualTo("""{"CanHide":false,"futureRule":true}"""));
+            Assert.That(JsonSerializer.Serialize(model.Properties[optional]), Is.EqualTo("""{"futureRule":true}"""));
+            Assert.That(JsonSerializer.Serialize(model.Containers[container]), Is.EqualTo("""{"futureRule":true}"""));
         });
     }
 }

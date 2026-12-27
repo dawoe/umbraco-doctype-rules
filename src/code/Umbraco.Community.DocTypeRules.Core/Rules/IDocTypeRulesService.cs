@@ -33,7 +33,7 @@ internal interface IDocTypeRulesService
     /// </summary>
     /// <param name="documentTypeKeys">The keys of the document types.</param>
     /// <param name="userGroupAliases">
-    /// The aliases of the user groups of the user. Reserved for the rules per user group; not used yet.
+    /// The aliases of the user groups of the user, for the <see cref="IEffectiveRulesContributor"/>s.
     /// </param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The effective rules per document type; unknown document types are left out.</returns>

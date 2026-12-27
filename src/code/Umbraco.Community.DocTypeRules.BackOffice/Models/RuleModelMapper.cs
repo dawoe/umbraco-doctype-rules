@@ -65,8 +65,12 @@ internal static class RuleModelMapper
     {
         DocumentTypeKey = rules.DocumentTypeKey,
         Document = ToModel(rules.Document),
-        Properties = ToModels(rules.Properties),
-        Containers = ToModels(rules.Containers),
+        Properties = rules.Properties.ToDictionary(
+            pair => pair.Key,
+            pair => new EffectivePropertyRulesModel { CanHide = pair.Value.CanHide, Extra = pair.Value.Extra }),
+        Containers = rules.Containers.ToDictionary(
+            pair => pair.Key,
+            pair => new EffectiveContainerRulesModel { Extra = pair.Value.Extra }),
     };
 
     private static DocumentRulesModel ToModel(DocumentRules rules) => new()
@@ -81,9 +85,9 @@ internal static class RuleModelMapper
         Extra = rules.Extra,
     };
 
-    private static Dictionary<Guid, PropertyRulesModel> ToModels(IReadOnlyDictionary<Guid, PropertyRules> sections) =>
+    private static Dictionary<Guid, PropertyRulesModel> ToModels(Dictionary<Guid, PropertyRules> sections) =>
         sections.ToDictionary(pair => pair.Key, pair => new PropertyRulesModel { Extra = pair.Value.Extra });
 
-    private static Dictionary<Guid, ContainerRulesModel> ToModels(IReadOnlyDictionary<Guid, ContainerRules> sections) =>
+    private static Dictionary<Guid, ContainerRulesModel> ToModels(Dictionary<Guid, ContainerRules> sections) =>
         sections.ToDictionary(pair => pair.Key, pair => new ContainerRulesModel { Extra = pair.Value.Extra });
 }

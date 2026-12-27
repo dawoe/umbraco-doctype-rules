@@ -11,7 +11,11 @@ namespace Umbraco.Community.DocTypeRules.Infrastructure.Rules;
 /// </summary>
 /// <param name="contentTypeService">Umbraco's document types.</param>
 /// <param name="store">The stored rules.</param>
-internal sealed class DocTypeRulesService(IContentTypeService contentTypeService, IDocTypeRulesStore store) : IDocTypeRulesService
+/// <param name="contributors">What the features add to the effective rules, in the order they run.</param>
+internal sealed class DocTypeRulesService(
+    IContentTypeService contentTypeService,
+    IDocTypeRulesStore store,
+    IEnumerable<IEffectiveRulesContributor> contributors) : IDocTypeRulesService
 {
     /// <inheritdoc />
     public async Task<(DocTypeRuleSet Rules, IReadOnlyList<RuleWarning> Warnings)?> GetAsync(Guid documentTypeKey, CancellationToken ct)
@@ -36,7 +40,7 @@ internal sealed class DocTypeRulesService(IContentTypeService contentTypeService
             return new SaveRulesResult(SaveRulesStatus.DocumentTypeNotFound, [], []);
         }
 
-        Normalize(rules.Document.Creation);
+        Normalize(rules);
         List<string> errors = this.Validate(contentType, rules);
         if (errors.Count > 0)
         {
@@ -55,6 +59,7 @@ internal sealed class DocTypeRulesService(IContentTypeService contentTypeService
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(documentTypeKeys);
+        ArgumentNullException.ThrowIfNull(userGroupAliases);
 
         Guid[] keys = [.. documentTypeKeys.Distinct()];
 
@@ -69,16 +74,47 @@ internal sealed class DocTypeRulesService(IContentTypeService contentTypeService
         IReadOnlyDictionary<Guid, DocTypeRuleSet> stored =
             await store.GetManyAsync([.. sources.Values.SelectMany(source => source).Distinct()], ct);
 
-        return [.. keys.Where(contentTypes.ContainsKey).Select(key => Merge(key, sources[key], stored))];
+        return [.. keys.Where(contentTypes.ContainsKey).Select(key => this.Merge(contentTypes[key], sources[key], stored, userGroupAliases))];
     }
 
-    // A boundary type given twice counts once, and an empty list is the same as none.
-    private static void Normalize(CreationRestriction? creation)
+    private static void Normalize(DocTypeRuleSet rules)
     {
-        if (creation?.BoundaryTypes is { } boundaryTypes)
+        // A boundary type given twice counts once, and an empty list is the same as none.
+        if (rules.Document.Creation is { BoundaryTypes: { } boundaryTypes } creation)
         {
             creation.BoundaryTypes = boundaryTypes.Count == 0 ? null : [.. boundaryTypes.Distinct()];
         }
+
+        foreach (PropertyRules section in rules.Properties.Values)
+        {
+            section.Extra = EffectiveOnlyMembers.RemoveFrom(section.Extra);
+        }
+
+        foreach (ContainerRules section in rules.Containers.Values)
+        {
+            section.Extra = EffectiveOnlyMembers.RemoveFrom(section.Extra);
+        }
+    }
+
+    // The type itself is the last source, so its own sections win.
+    private static Dictionary<Guid, TSection> MergeSections<TSection>(
+        Guid[] sources,
+        IReadOnlyDictionary<Guid, DocTypeRuleSet> stored,
+        Func<DocTypeRuleSet, Dictionary<Guid, TSection>> sections)
+    {
+        var merged = new Dictionary<Guid, TSection>();
+        foreach (Guid source in sources)
+        {
+            if (stored.TryGetValue(source, out DocTypeRuleSet? rules))
+            {
+                foreach ((Guid key, TSection section) in sections(rules))
+                {
+                    merged[key] = section;
+                }
+            }
+        }
+
+        return merged;
     }
 
     private List<string> Validate(IContentType contentType, DocTypeRuleSet rules)
@@ -131,22 +167,44 @@ internal sealed class DocTypeRulesService(IContentTypeService contentTypeService
         ];
     }
 
-    // The type itself is the last source, so its own sections win.
-    private static EffectiveRules Merge(Guid documentTypeKey, Guid[] sources, IReadOnlyDictionary<Guid, DocTypeRuleSet> stored)
+    private EffectiveRules Merge(
+        IContentType contentType,
+        Guid[] sources,
+        IReadOnlyDictionary<Guid, DocTypeRuleSet> stored,
+        IReadOnlyCollection<string> userGroupAliases)
     {
-        var properties = new Dictionary<Guid, PropertyRules>();
-        foreach (Guid source in sources)
+        Dictionary<Guid, PropertyRules> properties = MergeSections(sources, stored, rules => rules.Properties);
+        Dictionary<Guid, ContainerRules> containers = MergeSections(sources, stored, rules => rules.Containers);
+
+        // The stored sections are cached, so the effective ones are copies that a contributor can change.
+        var effective = new EffectiveRules(
+            contentType.Key,
+            stored.GetValueOrDefault(contentType.Key)?.Document ?? new DocumentRules(),
+            properties.ToDictionary(
+                pair => pair.Key,
+                pair => new EffectivePropertyRules { Extra = EffectiveOnlyMembers.RemoveFrom(pair.Value.Extra) }),
+            containers.ToDictionary(
+                pair => pair.Key,
+                pair => new EffectiveContainerRules { Extra = EffectiveOnlyMembers.RemoveFrom(pair.Value.Extra) }));
+
+        foreach (IPropertyType propertyType in contentType.CompositionPropertyTypes.Where(p => !HideEligibility.CanHide(p)))
         {
-            if (stored.TryGetValue(source, out DocTypeRuleSet? rules))
+            if (!effective.Properties.TryGetValue(propertyType.Key, out EffectivePropertyRules? section))
             {
-                foreach ((Guid propertyKey, PropertyRules section) in rules.Properties)
-                {
-                    properties[propertyKey] = section;
-                }
+                section = new EffectivePropertyRules();
+                effective.Properties[propertyType.Key] = section;
             }
+
+            section.CanHide = false;
         }
 
-        DocTypeRuleSet own = stored.GetValueOrDefault(documentTypeKey) ?? new DocTypeRuleSet();
-        return new EffectiveRules(documentTypeKey, own.Document, properties, own.Containers);
+        // A contributor that fails, fails the request: the content editor then shows every property.
+        var context = new EffectiveRulesContext(contentType, userGroupAliases, properties, containers);
+        foreach (IEffectiveRulesContributor contributor in contributors)
+        {
+            contributor.Apply(effective, context);
+        }
+
+        return effective;
     }
 }

@@ -18,12 +18,13 @@ internal sealed class EffectiveRulesModel
     public required DocumentRulesModel Document { get; set; }
 
     /// <summary>
-    /// Gets or sets the property rules of the document type and its compositions, by property type key.
+    /// Gets or sets the property rules of the document type and its compositions, by property type key. A property
+    /// that cannot be hidden has an entry too.
     /// </summary>
-    public required Dictionary<Guid, PropertyRulesModel> Properties { get; set; }
+    public required Dictionary<Guid, EffectivePropertyRulesModel> Properties { get; set; }
 
     /// <summary>
-    /// Gets or sets the container rules of the document type itself, by container key.
+    /// Gets or sets the container rules of the document type and its compositions, by container key.
     /// </summary>
-    public required Dictionary<Guid, ContainerRulesModel> Containers { get; set; }
+    public required Dictionary<Guid, EffectiveContainerRulesModel> Containers { get; set; }
 }

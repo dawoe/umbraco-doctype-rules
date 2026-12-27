@@ -24,14 +24,23 @@ export type DocumentRulesModel = {
     [key: string]: unknown | boolean | CreationRestrictionModel | null | undefined;
 };
 
+export type EffectiveContainerRulesModel = {
+    [key: string]: unknown;
+};
+
+export type EffectivePropertyRulesModel = {
+    canHide?: boolean | null;
+    [key: string]: unknown | boolean | null | undefined;
+};
+
 export type EffectiveRulesModel = {
     documentTypeKey: string;
     document: DocumentRulesModel;
     properties: {
-        [key: string]: PropertyRulesModel;
+        [key: string]: EffectivePropertyRulesModel;
     };
     containers: {
-        [key: string]: ContainerRulesModel;
+        [key: string]: EffectiveContainerRulesModel;
     };
 };
 

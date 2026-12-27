@@ -6,11 +6,17 @@ namespace Umbraco.Community.DocTypeRules.Core.Rules;
 /// The rules that apply to content of a document type.
 /// </summary>
 /// <param name="DocumentTypeKey">The key of the document type.</param>
-/// <param name="Document">The rules of the document type itself; those of its compositions do not apply.</param>
-/// <param name="Properties">The property rules of the document type and of all its compositions, by property type key.</param>
-/// <param name="Containers">The container rules of the document type itself, by container key.</param>
+/// <param name="Document">
+/// The stored rules of the document type itself; those of its compositions do not apply. They are cached and shared, so
+/// they must not be changed.
+/// </param>
+/// <param name="Properties">
+/// The property rules of the document type and of all its compositions, by property type key. A property that cannot be
+/// hidden has an entry too.
+/// </param>
+/// <param name="Containers">The container rules of the document type and of all its compositions, by container key.</param>
 internal sealed record EffectiveRules(
     Guid DocumentTypeKey,
     DocumentRules Document,
-    IReadOnlyDictionary<Guid, PropertyRules> Properties,
-    IReadOnlyDictionary<Guid, ContainerRules> Containers);
+    Dictionary<Guid, EffectivePropertyRules> Properties,
+    Dictionary<Guid, EffectiveContainerRules> Containers);
