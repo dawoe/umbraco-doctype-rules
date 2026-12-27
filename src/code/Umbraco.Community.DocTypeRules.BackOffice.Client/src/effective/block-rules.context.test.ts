@@ -58,6 +58,8 @@ vi.mock('@umbraco-cms/backoffice/context-api', () => ({
 }));
 vi.mock('@umbraco-cms/backoffice/block', () => ({ UMB_BLOCK_WORKSPACE_CONTEXT: 'block-workspace' }));
 vi.mock('@umbraco-cms/backoffice/variant', () => ({ UmbVariantId: class {} }));
+// The manifests hold this class itself, and its Umbraco modules do not load here.
+vi.mock('./effective-rules.context.js', () => ({ DocTypeRulesEffectiveRulesContext: class {} }));
 
 const BLOCK = 'block-workspace';
 const PAGE = 'DocTypeRules.EffectiveRulesContext';

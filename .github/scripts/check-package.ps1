@@ -31,7 +31,8 @@ $expected = @(
 
 # Chunks the client bundle loads on demand, and those that several of them share; their names carry a content hash of
 # eight characters. Matching its length keeps a chunk such as rules-workspace.context-token from standing in for
-# rules-workspace.context. The block rules context is not here: it is part of entry-point.js on purpose.
+# rules-workspace.context. The effective rules contexts of the page and of a block are not here: they are part of
+# entry-point.js on purpose.
 $expectedPatterns = @(
     'staticwebassets/App_Plugins/DocTypeRules/en-*.js',
     'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-????????.js',
@@ -41,9 +42,7 @@ $expectedPatterns = @(
     'staticwebassets/App_Plugins/DocTypeRules/in-document-type.condition-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/property-rules-edit.context-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/owner-element-type-????????.js',
-    'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-token-????????.js',
-    'staticwebassets/App_Plugins/DocTypeRules/effective-rules-target-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/icons-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/icon-doctype-rules-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/protection-editor.element-????????.js',

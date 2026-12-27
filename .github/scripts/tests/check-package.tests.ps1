@@ -21,9 +21,7 @@ $complete = @(
     'staticwebassets/App_Plugins/DocTypeRules/in-document-type.condition-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/property-rules-edit.context-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/owner-element-type-AbC123_-.js',
-    'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-token-AbC123_-.js',
-    'staticwebassets/App_Plugins/DocTypeRules/effective-rules-target-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/icons-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/icon-doctype-rules-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/protection-editor.element-AbC123_-.js',
@@ -126,13 +124,10 @@ Invoke-Case 'missing protection rules context chunk' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/protection-rules.context-AbC123_-.js' })
 } 1 'protection-rules.context-????????.js'
-Invoke-Case 'context token chunk instead of the effective rules context chunk' {
-    param($root)
-    New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/effective-rules.context-AbC123_-.js' })
-} 1 'effective-rules.context-????????.js'
 # Chunks that others share: without one of them the views or contexts that import it do not load.
 foreach ($chunk in @(
         'rules-workspace.context-token',
+        'effective-rules.context-token',
         'rules-view-state',
         'element-type-controls',
         'rules.requests',

@@ -460,9 +460,12 @@ describe('effective rules context', () => {
 
   it('is registered for the document workspace under the alias features consume', () => {
     expect(String(UMB_DOCTYPE_EFFECTIVE_RULES_CONTEXT)).toBe('DocTypeRules.EffectiveRulesContext');
-    expect(manifests.find((manifest) => manifest.alias === 'DocTypeRules.WorkspaceContext.Document')).toMatchObject({
+    const manifest = manifests.find(({ alias }) => alias === 'DocTypeRules.WorkspaceContext.Document');
+    expect(manifest).toMatchObject({
       type: 'workspaceContext',
       conditions: [{ alias: 'Umb.Condition.WorkspaceAlias', match: 'Umb.Workspace.Document' }],
     });
+    // Not a function that imports it: the properties wait for the rules only when the context is there before them.
+    expect((manifest as { api?: unknown }).api).toBe(DocTypeRulesEffectiveRulesContext);
   });
 });

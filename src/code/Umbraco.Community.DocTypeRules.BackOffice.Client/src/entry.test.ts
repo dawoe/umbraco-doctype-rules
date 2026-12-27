@@ -3,8 +3,9 @@ import { onInit } from './entry.js';
 import en from './localization/en.js';
 import { manifests } from './manifests.js';
 
-// The manifests hold this class itself, and its Umbraco modules do not load here.
+// The manifests hold these classes themselves, and their Umbraco modules do not load here.
 vi.mock('./effective/block-rules.context.js', () => ({ DocTypeRulesBlockRulesContext: class {} }));
+vi.mock('./effective/effective-rules.context.js', () => ({ DocTypeRulesEffectiveRulesContext: class {} }));
 
 describe('entry point', () => {
   it('registers every package manifest on init', () => {
