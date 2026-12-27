@@ -77,8 +77,8 @@ reported; the type is simply not offered any more where the limit is reached or 
 
 If the creation restrictions cannot be loaded (database error, corrupt row), the filter passes every type through and
 the handler refuses nothing. This is the opposite of the protection rules, on purpose: a duplicate page can be deleted,
-a site where nobody can create anything cannot be worked with. The failure is logged as an error, once per failure and
-not per request.
+a site where nobody can create anything cannot be worked with. A corrupt row leaves only that type unrestricted. The
+failure is logged as an error on each failed read, as `ProtectedTypesProvider` does.
 
 ## Approaches
 
@@ -126,7 +126,10 @@ Validation on save, each with its own message, as the existing validating servic
 
 When a document type is deleted, its key is removed from the `boundaryTypes` of every other type (extend the existing
 `ContentTypeDeletedHandler` clean-up). When that leaves a restriction without boundary types, the restriction is
-removed and a warning is logged naming the type: a restriction without boundaries restricts nothing.
+removed and a warning is logged naming the type: a restriction without boundaries restricts nothing. The store needs a
+way to go through every rule set for this. The notification comes after the commit, so a failure here is logged and not
+thrown, like the existing clean-up. A boundary type that is later turned into an element type is left in the list: it
+has no pages, so it marks nothing.
 
 ### Server
 
@@ -135,7 +138,7 @@ query, filter, handler), mirroring `Protection`.
 
 **Provider.** `ICreationRestrictionsProvider` gives the restrictions per document type key, from the rules store, with
 the same caching and invalidation as `ProtectedTypesProvider`, including its start-up guard (the rules table may not
-exist yet; then: no restrictions). A read failure gives "no restrictions" and one logged error.
+exist yet; then: no restrictions). A read failure gives "no restrictions" and a logged error.
 
 **Count query.** `ICreationCountQuery`, built like `ProtectedContentQuery` on Umbraco's repositories and scopes. Umbraco's
 own `Count`, `CountChildren` and `CountDescendants` cannot be used: they count the recycle bin too. It answers, always
@@ -150,7 +153,8 @@ It also finds the nearest page of a boundary type among a page and its ancestors
 added: the tables are Umbraco's.
 
 **Decision.** One plain class, `CreationDecision`, takes the restriction, the type, the target parent (or root) and the
-optional page to leave out, and answers allowed or not with the reason. The filter and the handler both use it, so they
+optional page to leave out, and answers allowed or not with the reason. The parent is given by its integer id: for a
+copied descendant the notification's `ParentKey` is still the key of the root target, only `ParentId` is right. The filter and the handler both use it, so they
 cannot disagree. It is unit tested per mode with a fake query.
 
 **Filter.** `CreationRestrictionFilter : IContentTypeFilter`, registered with `builder.ContentTypeFilters()`.
@@ -161,6 +165,8 @@ cannot disagree. It is unit tested per mode with a fake query.
   in CMS" can be decided; the other two modes let the type through.
 - No restrictions at all: return the input without a query.
 - The page to leave out comes from `IMovingPageAccessor` (below).
+- Umbraco's filter collection is a singleton that creates its filters once, so the filter and everything it depends on
+  must be safe as singletons.
 
 **The moving page.** `IMovingPageAccessor` (Core) answers the key of the page the current request is moving, or null.
 The implementation lives in the BackOffice project, which references the Management API: it looks at the endpoint of
@@ -178,7 +184,9 @@ needs no entry: a page in the recycle bin is not counted anyway.
   A restore from the recycle bin is such a move.
 
 A refusal cancels with one message per notification (see Messages). Pages of types without a restriction cost no query.
-Several new pages of the same restricted type in one save: the first that fits is allowed, the others are refused.
+`IContentService.Save` with several pages raises one notification for all of them, and cancelling it cancels them all:
+when one new page in the batch is over the limit, or two new pages in it would share one limit, the whole batch is
+refused.
 
 ### Messages
 
@@ -198,7 +206,7 @@ A third control on the document type's Rules tab, registered as a `docTypeRulesD
 - a dropdown "Allow this page" with the options "Without restriction", "Once in the CMS", "Once under the same parent",
   "Once under an ancestor";
 - when "Once under an ancestor" is chosen, a document type picker (Umbraco's `umb-input-document-type` with
-  `documentTypesOnly`) labelled "Boundary document types", with the description "The nearest page of one of these
+  `documentTypesOnly`, which must be set as a property, not an attribute) labelled "Boundary document types", with the description "The nearest page of one of these
   types above the new page marks the part of the site in which only one is allowed."
 
 Choosing another mode clears the boundary types in the draft. Saving goes with the document type's Save button, like
@@ -221,6 +229,10 @@ README (new section, row removed from Planned rules, Clip and Discipline credite
 - **Umbraco's message.** A refusal through the backoffice shows Umbraco's generic "not allowed" text, because Umbraco
   asks the filter before any handler runs.
 - **Existing excess** is left alone and not reported.
+- **Create button of a list view.** Umbraco loads its list of types once, so after the only page is trashed there the
+  type returns only when the list is opened again. The create dialog of the tree asks every time.
+- **Move and duplicate dialogs** still offer every target; the refusal comes when the editor confirms.
+- **A copy with a refused page below it** succeeds without that page and what is below it.
 - **Move through code that uses Umbraco's `IContentEditingService`** outside a Management API request counts the moving
   page itself and can be refused. `IContentService.Move` is not affected.
 - **Blueprints** are not counted, and a blueprint of a restricted type can always be made.
@@ -249,8 +261,9 @@ README (new section, row removed from Planned rules, Clip and Discipline credite
 - **Unit (client):** member functions, manifests, the control's mode change clearing boundary types.
 - **E2E:** set each mode on the Rules tab and see it saved; type disappears from the create dialog after the first page
   and returns after trashing it; "once under parent" still offers the type under another parent; "once under ancestor"
-  with a boundary type; moving the only page works; duplicating it is refused. Absence in the create dialog is checked
-  only after another type in the same dialog is visible.
+  with a boundary type; moving the only page works; duplicating it is refused. The tests use the create
+  dialog of the tree, not a list view's Create button. Absence in the create dialog is checked only after another type
+  in the same dialog is visible.
 
 ## Left to the builder
 
