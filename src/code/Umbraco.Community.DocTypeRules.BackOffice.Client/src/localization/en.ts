@@ -35,5 +35,14 @@ export default {
     hideLinks: 'Hide links',
     hideLinksDescription:
       'The Links box on the Info tab is not shown on pages of this type. This only tidies the screen: the address of a page can still be seen elsewhere, for example in a link picker.',
+    creationHeadline: 'Creation',
+    creationMode: 'Allow this page',
+    creationNone: 'Without restriction',
+    creationOnceInCms: 'Once in the CMS',
+    creationOnceUnderParent: 'Once under the same parent',
+    creationOnceUnderAncestor: 'Once under an ancestor',
+    creationBoundaries: 'Boundary document types',
+    creationBoundariesDescription:
+      'The nearest page of one of these types above the new page marks the part of the site in which only one is allowed.',
   },
 } as UmbLocalizationDictionary;

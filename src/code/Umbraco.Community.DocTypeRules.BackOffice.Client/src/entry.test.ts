@@ -86,6 +86,14 @@ describe('entry point', () => {
       'hidePreviewDescription',
       'hideLinks',
       'hideLinksDescription',
+      'creationHeadline',
+      'creationMode',
+      'creationNone',
+      'creationOnceInCms',
+      'creationOnceUnderParent',
+      'creationOnceUnderAncestor',
+      'creationBoundaries',
+      'creationBoundariesDescription',
     ]);
   });
 });
