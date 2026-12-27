@@ -174,12 +174,25 @@ Our.Umbraco.ConditionalDisplayers under Inspiration.
 - A hidden property keeps its value. A site that must not show it on the website checks the trigger in its template.
 - A hidden property is still validated: by its validation pattern and by its property editor's own rules (for
   example a maximum length). A hidden field with a value that breaks them stops publishing without a visible field.
-- Inside blocks this piece depends on the answer to the block risk of spec 5a: a property must follow its trigger
-  every time, not only the first.
+- An inline block that was dragged does not follow its trigger until the editor leaves the Content tab and comes back:
+  what was hidden stays hidden. Otherwise a property in a block follows every time (spec 5a, tested on Umbraco 17.9.0).
 - Document blueprints: rules do not apply in the blueprint editor.
 - Segments are not supported: a property or trigger that varies by segment cannot get or be used in a rule.
-- Block limits of spec 5a.
+- Block limits of spec 5a: the first property of an inline block grid block, and rich text blocks outside their dialog;
+  a block shows no properties until its structure has loaded, or for 10 seconds when a composition fails to load; when
+  its structure or language changes, its fields are created again and lose the focus.
 - Third-party property editors are "Other" (empty / not empty) unless their schema alias is one of Umbraco's.
+
+### From building spec 5a
+
+- This piece needs an `IEffectiveRulesContributor`: a typed `showWhen` does not reach the effective rules by itself. Add
+  it to `EffectivePropertyRules`, its API model and the mapper; the contributor copies it.
+- Register the feature's contexts for the page and the block with the class itself, not with an import: a feature that
+  registers after the rules arrived makes its properties flash.
+- On a page, `onApply` can run before the values are there. The first evaluation then sees no value; observe the
+  trigger with `target.observeValue`, which also gives the first one.
+- The draft does not forget the alias of a deleted property. A condition whose trigger was deleted moves to a new
+  property that takes the same alias, also when that is unrelated.
 
 ## Done when
 

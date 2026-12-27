@@ -146,13 +146,27 @@ the new members, the warnings and `GET /user-groups`. `CLAUDE.md` and `CONTRIBUT
 - A type whose every tab and group is hidden for a user keeps an empty Content view.
 - Removing tabs and groups relies on an Umbraco method that is not a documented extension point; each Umbraco minor is
   checked by the browser tests before it is called supported.
-- Block limits of spec 5a: the first property of an inline block grid block, and rich text blocks outside their
-  dialog.
+- Block limits of spec 5a:
+  - the first property of an inline block grid block, and rich text blocks outside their dialog;
+  - a block shows no properties until its structure has loaded, or for 10 seconds when a composition fails to load;
+  - removing a tab or group changes the structure, so the fields of the block are created again and a field that has
+    the focus loses it;
+  - an inline block that was dragged does not follow a rule that changes until the editor leaves the Content tab and
+    comes back. What was hidden stays hidden.
 - A property hidden for a user is still validated: by its validation pattern and by its property editor's own rules
   (for example a maximum length). A value another user entered that breaks them stops this user's publish without a
   visible field.
 - Document blueprints: rules do not apply in the blueprint editor.
 - A user's groups are read when the rules load; a change to a user's groups shows after a refresh.
+
+### From building spec 5a
+
+- The typed group lists do not reach the effective rules by themselves. Add `hidden` and `readOnly` to the effective
+  classes, their API models and the mapper; `GroupRulesContributor` fills them.
+- Register the feature's contexts for the page and the block with the class itself, not with an import: a feature that
+  registers after the rules arrived makes its properties flash.
+- `removeContainers` does not exist yet; this piece adds it to `PropertyRuleApplier`.
+- Once the "Tabs and groups" control is registered, every element type has a Rules tab.
 
 ## Done when
 

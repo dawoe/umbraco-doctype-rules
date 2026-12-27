@@ -85,11 +85,21 @@ Rules have no save button. A workspace context on the document type workspace (`
 
 Controls reach the context with `UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT`. The context refuses changes until the stored rules are loaded, and the two Rules tabs render controls only then.
 
-Once the document type's Rules tab is there, it stays while the document type is open: switching "element type" on replaces the controls with a short text, and switching it off brings them back. This is because Umbraco 17 cannot take a workspace view away (see `not-element-type.condition.ts`).
+Once the document type's Rules tab is there, it stays while the document type is open: switching "element type" on leaves only the controls for element types, or a short text when there are none, and switching it off brings the others back. This is because Umbraco 17 cannot take a workspace view away (see `not-element-type.condition.ts`).
 
 ## Rules in the content editor
 
-A workspace context on the document workspace (`src/effective/effective-rules.context.ts` in the client) loads the effective rules of the open document's type. It applies no rule itself: a feature consumes it and does that. `EffectiveRulesLoader` requests and keeps the rules, `CurrentDocumentRules` follows the open document; both are plain classes with unit tests. Blocks have no context of their own yet.
+A workspace context on the document workspace (`src/effective/effective-rules.context.ts` in the client) loads the effective rules of the open document's type. It applies no rule itself: a feature consumes it and does that. A second context on the block workspace (`block-rules.context.ts`) does the same for the content and the settings of a block; it gets the rules from the page's context. The logic is in plain classes with unit tests:
+
+| Class | Does |
+|---|---|
+| `EffectiveRulesLoader` | Requests the rules and keeps them. |
+| `CurrentDocumentRules` | Follows the open document, or the element type of one part of a block, and runs the callbacks of the features. |
+| `EffectiveRulesTarget` | What a feature gets to apply its rules to: a page, or the content or settings of a block. |
+| `PropertyRuleApplier` | Puts the decisions of the features on Umbraco's property guards, and keeps the properties away while the rules load. |
+| `BlockPropertyListHold` | Works around a defect in Umbraco's property list of a block. |
+
+How a feature uses them is in [docs/extending.md](docs/extending.md#rules-on-properties-and-blocks).
 
 Code in this bundle uses the token `UMB_DOCTYPE_EFFECTIVE_RULES_CONTEXT`, which the package entry also exports; other code uses the alias `DocTypeRules.EffectiveRulesContext`. Its members and the rules for `onApply` callbacks are in [docs/extending.md](docs/extending.md#read-the-rules-in-the-content-editor).
 
@@ -137,9 +147,9 @@ cp .env.example .env
 npm run test:e2e
 ```
 
-`tests/protection.spec.ts` covers the protection rules, `tests/display.spec.ts` the hide rules and `tests/creation.spec.ts` the creation restrictions. After a rebuild of the client, restart the test site before running them: the names of the bundle's files change and the running site keeps serving the old list. To test the extension points without depending on a rule, the test site brings its own control: `test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`, plain JavaScript without a build step. It adds a text input to both Rules tabs, stored as the member `e2eMarker` (which the server does not know), and writes the effective rules of the open document into a hidden element (`data-mark="dtr-e2e-effective"`). It is for testing only and never part of the package; the package check fails when it is. The site reads it at startup, so restart the site after a change to it.
+`tests/protection.spec.ts` covers the protection rules, `tests/display.spec.ts` the hide rules, `tests/creation.spec.ts` the creation restrictions and `tests/property-rules.spec.ts` the groundwork for the property rules. `tests/block-guard.spec.ts` checks that a property in a block follows Umbraco's view guard; run it for every Umbraco version, its comments say what a failure means. After a rebuild of the client, restart the test site before running them: the names of the bundle's files change and the running site keeps serving the old list. To test the extension points without depending on a rule, the test site brings its own control: `test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`, plain JavaScript without a build step. It adds a text input to both Rules tabs, stored as the member `e2eMarker` (which the server does not know), and writes the effective rules of the open document into a hidden element (`data-mark="dtr-e2e-effective"`). Two probes next to it, also without a rule of the package: `hide-probe.js` is a feature that hides every property with the member `e2eHide`, on pages and in blocks, and registers a control for element types when a test asks for it; `block-guard-probe.js` puts a rule directly on the guard of an open block. All of it is for testing only and never part of the package; the package check fails when it is. The site reads it at startup, so restart the site after a change to it.
 
-The tests create their own document types and documents with unique names and delete them afterwards, so they can run repeatedly against the same site. The clean-up is automatic, and `tests/leftovers.teardown.ts` fails the run when a document type of the tests is left on the site. `tests/helpers.ts` has what they share:
+The tests create their own document types, data types, languages and documents with unique names and delete them afterwards, so they can run repeatedly against the same site. The clean-up is automatic, and `tests/leftovers.teardown.ts` fails the run when one of them is left on the site. Now and then the site stops answering while it deletes a document type (SQLite error 517, `SQLITE_BUSY_SNAPSHOT`); restart it, delete the items whose names start with `DTR E2E` and the language the tests added (never the database), and run the tests again. `tests/helpers.ts` has what they share:
 
 - The `test` to import. It reports the browser console errors of each test, fails on an uncaught error from the package's bundle, and hands the renewed login to the next test. Without that last part the server revokes the session, so every spec file that opens the backoffice uses it.
 - The API requests, made with the logged-in page. `umbracoApi` of `@umbraco/playwright-testhelpers` does not work here: it reads its token from local storage, where Umbraco 17.9 does not put it.
@@ -154,7 +164,8 @@ Rules and saving:
 - If saving the rules fails after the editor left the document type, or in a document type dialog (which closes on save), the edited rules are lost. An error that names the document type says so and stays until it is dismissed.
 - If loading the rules of a document type fails, they cannot be edited until the page is reloaded.
 - A stored record that cannot be read is logged and reads as no rules, so it restricts no creation, except for Prevent unpublish and Prevent delete: see below. Saving changed rules for that document type replaces it.
-- After "element type" is switched on for an open document type, its Rules tab stays and shows a text. A type opened as an element type has no such tab.
+- After "element type" is switched on for an open document type, its Rules tab stays and shows a text. A type opened as an element type has no such tab, unless a control for element types is registered.
+- Warnings are refreshed when the rules are loaded or saved. Saving a document type without a rule change sends no rules, so the warnings stay as they were until the type is opened again.
 
 Prevent unpublish and Prevent delete, what editors see:
 
@@ -216,6 +227,17 @@ Tests of creation restrictions:
 Content editor:
 
 - Effective rules are cached per document type while the content editor stays open. A rule changed in the Settings section, or in the document type dialog opened from the Info tab, shows only after leaving the Content section or refreshing the browser.
+- On every page, the properties appear when the effective rules of its type have arrived, also when the type has no rules. That is the first page of a type in an open content editor only, and it takes 3 seconds at most. When loading fails they appear at once. The element types of blocks work the same.
+- Document blueprints have no effective rules: rules do not apply in the blueprint editor.
+
+Blocks in the content editor (tested on Umbraco 17.9.0):
+
+- In a block grid with inline editing, Umbraco renders the first property of a block itself, without asking the property guards. A rule cannot hide it or make it read-only there; it does in the block's dialog.
+- A block in the rich text editor has no inline editor. Rules apply in its dialog.
+- A block, inline or in a dialog, shows no properties until its structure has loaded. When a composition of its element type fails to load, that takes 10 seconds, and again each time the language of the open block changes.
+- With a structure that takes longer than 10 seconds, a hidden property can show until the structure has arrived.
+- An inline block that was dragged to another place no longer follows a rule that changes: what was hidden stays hidden. Closing and opening the block does not help; leaving the Content tab and coming back does. Umbraco destroys the contexts of the moved block and does not create them again. `tests/property-rules.spec.ts` has a `test.fixme` for it.
+- When the structure or the language of an open block changes, its fields are created again; a field that has the focus loses it.
 
 API and extensions:
 
@@ -226,6 +248,10 @@ Umbraco versions:
 
 - The client tells its own save from another workspace's by an internal Umbraco field, `_workspaceEventUnique`. It must be checked again for each Umbraco version: if it is renamed, rules are no longer saved after an update. The browser console then has one error that names the field, and an editor who saves a document type with changed rules is told that the rules were not saved. The changes stay in the open document type. The E2E tests that use `saveWithRules` fail then.
 - The query that reads the pages of a document type (`ProtectedContentQuery`) uses the `IDocumentRepository.GetPage` overload with six arguments, the only one in Umbraco 17.0.0. It is obsolete in 17.4.2 and removed in 19, so it must change on the Umbraco 19 branch.
+
+## Order of the property rules
+
+Specs 6 (hide and read-only per user group), 7 (conditional display) and 8 (conditional mandatory) build on the groundwork of spec 5a. Specs 6 and 7 can be built side by side from `main`. Spec 8 comes after the condition model and evaluator of spec 7 are on `main`. All three add lines to the same files (the rules classes, their models and mapper, `en.ts`, the package check, the docs, the generated client): add your own and do not reorder. The second pull request to merge rebases and generates the client again.
 
 ## Branching
 

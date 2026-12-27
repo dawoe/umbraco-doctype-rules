@@ -2,7 +2,7 @@
 
 Parent: [overall design](2026-12-25-doctype-rules-overall-design.md). Depends on: spec 2 (foundation).
 Needed by: spec 6 (hide and read-only per user group), spec 7 (conditional display), spec 8 (conditional mandatory).
-Status: full spec, waiting for approval.
+Status: built; see [As built](#as-built).
 
 ## Intent
 
@@ -66,8 +66,8 @@ The endpoint is the place where a feature turns stored rules into what the curre
 gets one internal extension point for that: `IEffectiveRulesContributor`, with
 `void Apply(EffectiveRules effective, EffectiveRulesContext context)`, where the context gives the current user's
 group aliases and the content type with its compositions. Contributors are registered in DI and run in registration
-order. Spec 6 adds one that replaces group lists with `hidden` and `readOnly`; spec 8 adds one; spec 7 passes its
-conditions through untouched and needs none. The interface is internal: it is not part of the public contract.
+order. Spec 6 adds one that replaces group lists with `hidden` and `readOnly`; specs 7 and 8 each
+add one (see [As built](#as-built), 1). The interface is internal: it is not part of the public contract.
 
 ### Rule warnings
 
@@ -134,7 +134,7 @@ The same `target` shape is offered for the document workspace by the effective r
 logic once and gets it called for a page and for each block part.
 
 A block outside a document (a block in a media item or a member) has no effective rules context above it. The block
-rules context then does nothing.
+rules context then calls no callback; it still holds the block's properties while the structure loads (see below).
 
 ### The applier (client)
 
@@ -241,12 +241,15 @@ rule present from the start. If Umbraco fixes the list, the hold does no harm.
 **Known limits** (also in "Known limits" of specs 6 and 7):
 
 - A block shows no properties until its structure has loaded, or for 10 seconds when a part of it fails to load.
-- When open inline blocks are reordered from code, Umbraco destroys the contexts of the moved block and its rules
-  freeze until it is opened again. Umbraco's own property permissions have the same limit.
+- When a composition fails to load, every change of the block's language hides its properties for 10 seconds again.
+- With a structure that takes longer than 10 seconds, a hidden property can show until the structure arrives.
+- An inline block that was dragged no longer follows a rule that changes: what was hidden stays hidden. Umbraco
+  destroys the contexts of the moved block (`umbDestroyOnDisconnect` on the block list entry) and nothing creates them
+  again. Leaving the Content tab and coming back helps; closing and opening the block does not. Seen on 17.9.0; a
+  `test.fixme` in `property-rules.spec.ts` describes it.
 - The repair recreates the fields of the block; a field that has the focus loses it.
-- Not covered by a test yet, and added to this piece's browser tests: dragging blocks, single block, rich text
-  blocks, a page that varies by language. If one of them fails, the builder reports it;
-  it becomes a known limit or goes to the product owner.
+
+The browser tests also cover the single block, a rich text block in its dialog and a page that varies by language.
 
 ## Done when
 
@@ -298,3 +301,25 @@ Found against the code while the implementation plan was written; the plan follo
 - `removeContainers` is reserved in the applier and built by spec 6.
 - The block rules context has the alias `DocTypeRules.BlockRulesContext`.
 - A stored member named `canHide`, `hidden` or `readOnly` is dropped on save and ignored in the effective rules.
+
+## As built
+
+Where the text above differs, this section and the code are right.
+
+1. **Spec 7 needs a contributor too.** A member typed on `PropertyRules` is no longer an unknown member, so it does not
+   pass through to the effective rules. A contributor copies it to a member of `EffectivePropertyRules`, which also
+   goes in the API model and the mapper. The same goes for every typed member of a property or container section.
+2. **The wait is visible on every page.** The effective rules context holds the properties until the first answer for a
+   document type, also when the type turns out to have no rules. Nothing else about existing pages changes.
+3. **The wait covers callbacks that are registered when the rules arrive.** A feature context that is loaded lazily
+   registers later and its properties flash. Register it with the class itself.
+4. **`onApply` can run before the document's data is there**, because the request starts with the structure's owner
+   type. A feature observes values and does not read them once.
+5. **A feature name** has no dot, is not empty and is not `Loading`; the applier throws otherwise. So the uniques of two
+   features cannot overlap.
+6. **The tab condition counts registered controls**, not permitted ones: with a control for element types whose own
+   conditions are false, the tab is there and says that there are no rules. A control for element types writes
+   container or property rules only; document rules of an element type are cleared before the save.
+7. **A `PUT` asks the warning providers twice.** A provider that throws is logged and loses all its warnings.
+8. **The OpenAPI document** makes members of the property and container models optional when they are left out by
+   default, but nothing proves it until a feature adds such a member. The first one asserts it.
