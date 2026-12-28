@@ -276,6 +276,7 @@ What Umbraco calls empty for a mandatory property of that kind. Some cases to kn
 
 - For a property that varies by language, each language that is published is checked with its own values. An empty field in another language refuses nothing.
 - A property that does not vary is checked when the default language is published, and with any language while the page is not published yet.
+- **A page can be live in another language with the field empty while the rule holds**, when the trigger does not vary by language and the field does. Say that "Show button" is the same for every language, and "Button text" is not. French is published with the button off and no text. Then an editor turns the button on, fills in the English text and publishes English only. The button is now on for every language, and the French page shows it without a text. Nothing is refused, and nothing is marked. Less often, French is published on its own while the button in the draft differs from the live one: the draft counts, not what is live. To prevent both, let the trigger vary by language too, or publish all languages together after a change of the trigger.
 - In blocks, set the rule on a property of the element type. The trigger is another property of the same part of the block: content with content, settings with settings. Blocks inside blocks are checked too. A block that was not created for a language is not checked for it.
 
 ### Together with the other rules
@@ -294,28 +295,31 @@ The rule is ignored, with a warning on the Rules tab of the property, when:
 
 The last two also stop later saves of the rules of that document type until the rule is changed or removed, as for [conditional display](#when-the-property-is-shown-anyway).
 
-When the trigger is removed from the document type or the composition, the rule is removed with it, and the log has a warning. When the rules cannot be read, nothing is mandatory through this rule, publishing goes on, and the log has an error. While Umbraco is starting, nothing is mandatory through this rule either.
+When the trigger is removed from the document type or the composition, the rule is removed with it, and the log has a warning. When the rules cannot be read, nothing is mandatory through this rule, publishing goes on, and the log has an error. They are read again after 30 seconds. Rules that were read before a failure stay in force until rules, document types or data types change, for at most five minutes. While Umbraco is starting, nothing is mandatory through this rule either.
 
 Limits:
 
 - A property has one condition. "And" and "or" are not possible.
 - **Some refusals do not say which field is empty.** The editor then gets only the general message "Invalid document". It happens for:
-  - a block in a block list that all languages share, when another language than the default one is published first;
+  - a field that does not vary by language, in a block list that all languages share, when another language than the default one is published first;
   - the settings of a block in an area of a block grid;
-  - a block whose element type varies by language, on a page that does not, or inside a block that does not.
+  - a field that varies by language, in a block on a page that does not vary, or inside a block that does not;
+  - a field that does not vary by language, in a block list with a value per language, when another language than the default one is published first;
+  - tags in a block from which the last tag was removed.
 
   In the first two cases Umbraco publishes the page when the field is always mandatory. This rule is stricter.
 - In blocks, publishing from code, on a schedule or with descendants is stricter than Umbraco's own mandatory. On a page without languages, Umbraco publishes an empty mandatory field in a block there; with this rule it is refused.
 - When a block that was not created for the language comes before the block with the empty field, Umbraco marks the wrong block. It does so for its own mandatory too.
+- The marks in the editor were tried in a browser on Umbraco 17.9 only. For 17.0 to 17.8 they rest on Umbraco's source and on unit tests.
 - On Umbraco 17.0.2, an empty field that varies by language on a tab that is not open is refused without a mark. On 17.4.2 and later it is marked. The first has been read in the source, not tried.
 - For a property editor of another package that does not take part in Umbraco's validation, the publish is refused and the tab has its badge, but the field itself shows no text.
 - When the condition stops, every message on that field goes, also one about something else, such as a text that is too long. The server checks that again at the next publish. A check that only the editor of another package does in the browser is not repeated until the field is opened again.
 - When a scheduled publish is refused, Umbraco clears the date and does not try again. Only the log shows it.
 - A property that another package hides stays mandatory.
-- When another package or your own code registers its own `IPropertyValidationService` after this package does, the server no longer enforces the rule. Nothing warns about it.
+- When another package or your own code registers its own `IPropertyValidationService` after this package does, the server no longer enforces the rule. The log has a warning when Umbraco starts: "could not confirm that "mandatory when" is enforced".
 - In a media item or a member, blocks with the rule are checked by the server too, but nothing shows beforehand that the field is mandatory. This has been read in the source, not tried.
 - Nothing is marked in the blueprint editor.
-- A rule you change in the Settings section shows after leaving the Content section or a refresh when a page of that type was already open. The server uses it at once.
+- A rule you change in the Settings section shows after leaving the Content section or a refresh when a page of that type was already open. The server uses it at once; with more than one server, the others follow as soon as Umbraco tells them.
 
 ## Known limits
 

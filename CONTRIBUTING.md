@@ -279,8 +279,9 @@ Conditional display (what editors see is in the [README](README.md#conditional-d
 
 Conditional mandatory, server (what editors see is in the [README](README.md#conditional-mandatory)):
 
-- The class around Umbraco's validation is put there when the package's composer runs. A composer that registers `IPropertyValidationService` later replaces it, and the rule is then not enforced. There is no warning at start-up.
-- Rules that cannot be read make nothing mandatory: an error in the log, and Umbraco's own validation decides. The same goes when the check itself fails; what it found for other properties in that call is then lost too.
+- The class around Umbraco's validation is put there when the package's composer runs. A composer that registers `IPropertyValidationService` later replaces it, and the rule is then not enforced. The log has a warning at start-up (`MandatoryEnforcementCheck`). It says "could not confirm", because a class that creates the one it wraps only when it needs it looks the same as a replacement.
+- Rules that cannot be read make nothing mandatory: an error in the log, and Umbraco's own validation decides. They are read again after 30 seconds, so after the cause is gone it can take that long before the rule is enforced again. Rules of a type that were read before stay in force.
+- A property whose check fails is not mandatory through this rule, with an error in the log; the other properties are still judged. The blocks of one block property are checked together: when a property editor throws on one value in them, the other findings in that block property are lost too.
 - It is stricter than Umbraco's own mandatory in these cases:
   - Fields in blocks on a page without languages, when code, a schedule or a publish with descendants publishes it. Umbraco 17.0.0 publishes a page with an empty mandatory field there.
   - The settings of blocks in the areas of a block grid.
@@ -290,7 +291,7 @@ Conditional mandatory, server (what editors see is in the [README](README.md#con
   - The default language, when it is not marked as mandatory and the page is published already: the fields that do not vary are checked with it.
 - In these cases the backoffice is refused without a marked field, because Umbraco's validation looks at the field in another way or not at all:
   - The settings of a block in a grid area.
-  - A field that does not vary in a block, when another language than the default one is published first, or when the block list has a value per language.
+  - A field that does not vary by language, in a block, when another language than the default one is published first, or when the block list has a value per language.
   - A field that varies and whose value is stored without a language: in a block on a page without languages, or in a block inside a block that does not vary.
   - Tags in a block from which the last tag was removed, when they are stored as a list with one empty text.
 - When Umbraco reports only something about the whole value, such as too many blocks, the empty field in it is marked at the next attempt. The same for a second block that gets the same number in another language.
@@ -298,15 +299,19 @@ Conditional mandatory, server (what editors see is in the [README](README.md#con
 - Umbraco 17.4.2 removes values without a language from fields that vary when it publishes a shared block value per language (read in the source, not tried). A field in a nested block that was saved that way can be filled, pass the check and be missing on the website. The package cannot change that.
 - A toggle that is off in a block is refused by the validation the backoffice asks for, while the publish itself accepts it. So code and schedules publish it. It is the same for a toggle that is always mandatory.
 - Values that vary by segment are not looked at.
+- A page can be live in another language with the field empty while the rule holds, when the trigger does not vary by language and the field does: publishing one language makes the trigger live for all of them, and only the published language is checked. And a publish of one language judges the trigger in the draft, also when the live value differs. The [README](README.md#languages-and-blocks) has an example and what to do about it.
+- After a property of an element type changed from varying to invariant, a leftover value of the default language in a block can hide that the live value is empty, when only another language is published.
 - The rule is checked in the blocks of media items and members too, because Umbraco uses the same validation there. The editor shows no mark beforehand. Read in the source, not tried.
 - A new property with a default value, on a page that was made before the property existed: the editor goes by the default it shows, code and schedules by the stored value, which is empty until the page is saved.
-- On a site with at least one such rule, every validation of a page reads the effective rules of its type, also for types without the rule. Umbraco 17.0.0 copies all document types for that. Block values are parsed once more. Not measured. A site without the rule pays nothing per page.
+- On a site with at least one such rule, block values are parsed once more when a page is published. The conditions of each type are kept (`ConditionalMandatoryRules`) until rules, a document type or a data type change, and for at most five minutes. A site without the rule pays nothing per page. Measured with `MandatoryWhenTimingTests`, which runs by name only: 199 pages with three blocks each, 42 document types, SQLite, Umbraco 17.0.0, medians of nine rounds in two runs. A publish with descendants takes 618 and 635 ms without a rule and 640 and 653 ms with one. Before the conditions were kept it was 589 and 628 ms, and 670 and 743 ms.
+- What is kept can be wrong for a short time in rare cases, five minutes at most: after a transaction that changed a document type and was rolled back, when a page was validated in it; or when a page is published in the same transaction as such a change. Umbraco 17.0 itself keeps the old property editor of a data type for some minutes after it is changed, also without this package. Other servers follow when they handle Umbraco's cache instructions.
 
 Conditional mandatory, content editor:
 
+- The marks were run in a browser on Umbraco 17.9 only. For 17.0 to 17.8 they rest on Umbraco's source and on unit tests.
 - A message can show after a plain Save, because Umbraco runs its validation then too. The save is never stopped.
 - Umbraco 17.0.2 does not tell a validator which languages are published, so there the package marks a field on a tab that is not open only when it does not vary by language. A field that varies then only has the refusal, and so does an upload field that varies, also when it is on the screen (read in the source, not run). Umbraco 17.4.2 tells which languages are published, and those are judged.
-- A field that was opened from the badge of its tab says "Value cannot be empty" until it is filled, also when its editor has a text of its own.
+- A field that was opened from the badge of its tab says "Value cannot be empty" until it is filled, also when its editor has a text of its own. In a block nothing puts that message back: a tags field on another tab of a block may lose its message when its tab is opened again, until the next submit or publish (follows from the source, not tried).
 - A property editor of another package without `checkValidity` gives the refusal and the badge of the tab, but no text on the field. It is the same for Umbraco's messages from the server.
 - When the condition stops, the messages of Umbraco's editor and of the server on that exact field are removed, on a page and in both parts of a block. A message that stays would make the page impossible to publish, or a block dialog impossible to submit. What it costs:
   - A message about something else on that field, such as too long or too few items, goes too. The server gives it again at the next publish.
