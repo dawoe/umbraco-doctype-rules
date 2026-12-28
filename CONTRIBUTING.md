@@ -287,7 +287,7 @@ Umbraco versions:
 
 ## Order of the property rules
 
-Specs 6 (hide and read-only per user group), 7 (conditional display) and 8 (conditional mandatory) build on the groundwork of spec 5a. Specs 6 and 7 can be built side by side from `main`. Spec 8 comes after the condition model and evaluator of spec 7 are on `main`. All three add lines to the same files (the rules classes, their models and mapper, `en.ts`, the package check, the docs, the generated client): add your own and do not reorder. The second pull request to merge rebases and generates the client again.
+Specs 6 (hide and read-only per user group), 7 (conditional display) and 8 (conditional mandatory) build on the groundwork of spec 5a. Specs 6 and 7 are built. Spec 8 comes next and uses the condition model and evaluator of spec 7. All three add lines to the same files (the rules classes, their models and mapper, `en.ts`, the package check, the docs, the generated client): add your own and do not reorder. After a merge of two of them, generate the client again and compare the chunk names of a build with the package check.
 
 ## Branching
 
