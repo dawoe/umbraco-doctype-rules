@@ -251,6 +251,37 @@ internal sealed class ContentTypeNotificationTests : DocTypeRulesTestBase
     }
 
     /// <summary>
+    /// The same for the condition that makes a property mandatory.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Removing_a_trigger_removes_the_mandatory_condition_that_looks_at_it()
+    {
+        IContentType type = await this.CreateTypeAsync("page");
+        Guid property = Key(type, "pageFirst");
+        var stored = new PropertyRules
+        {
+            Extra = Marker(),
+            MandatoryWhen = [new RuleCondition { Trigger = Key(type, "pageSecond"), Comparison = ConditionComparison.IsNotEmpty }],
+        };
+        SaveRulesResult result = await this.Service.SaveAsync(
+            type.Key,
+            new DocTypeRuleSet { Properties = new() { [property] = stored } },
+            CancellationToken.None);
+        Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved), string.Join(' ', result.Errors));
+        Assert.That((await this.RulesAsync(type.Key)).Properties[property].MandatoryWhen, Has.Count.EqualTo(1));
+
+        await this.DeleteSecondPropertyAsync(type);
+
+        PropertyRules rules = (await this.RulesAsync(type.Key)).Properties[property];
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.MandatoryWhen, Is.Null);
+            Assert.That(rules.Extra, Does.ContainKey("marker"));
+        });
+    }
+
+    /// <summary>
     /// Deleting a trigger from a composition removes the condition on a type that uses the composition.
     /// </summary>
     /// <returns>A task.</returns>

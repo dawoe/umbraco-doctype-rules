@@ -46,7 +46,8 @@ export type EffectivePropertyRulesModel = {
     hidden?: boolean;
     readOnly?: boolean;
     showWhen?: Array<EffectiveConditionModel> | null;
-    [key: string]: unknown | boolean | null | boolean | Array<EffectiveConditionModel> | null | undefined;
+    mandatoryWhen?: Array<EffectiveConditionModel> | null;
+    [key: string]: unknown | boolean | null | boolean | Array<EffectiveConditionModel> | null | Array<EffectiveConditionModel> | null | undefined;
 };
 
 export type EffectiveRulesModel = {
@@ -77,7 +78,8 @@ export type PropertyRulesModel = {
     hideForGroups?: Array<string> | null;
     readOnlyForGroups?: Array<string> | null;
     showWhen?: Array<RuleConditionModel> | null;
-    [key: string]: unknown | Array<string> | null | Array<string> | null | Array<RuleConditionModel> | null | undefined;
+    mandatoryWhen?: Array<RuleConditionModel> | null;
+    [key: string]: unknown | Array<string> | null | Array<string> | null | Array<RuleConditionModel> | null | Array<RuleConditionModel> | null | undefined;
 };
 
 export type ProtectedTypesResponseModel = {
