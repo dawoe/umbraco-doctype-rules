@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { UmbArrayState } from '@umbraco-cms/backoffice/observable-api';
 import type { EffectiveRules } from '../rules/types.js';
 import { PropertyRuleApplier, RULES_WAIT_LIMIT_MS, type PropertyRuleApplierTarget } from './property-rule-applier.js';
+import { handleRemovedContainerRejections, markContainerRemoved } from './removed-container-rejections.js';
+
+vi.mock('./removed-container-rejections.js', () => ({
+  handleRemovedContainerRejections: vi.fn(),
+  markContainerRemoved: vi.fn(),
+}));
 
 vi.mock('@umbraco-cms/backoffice/variant', () => ({
   UmbVariantId: class {
@@ -460,5 +467,387 @@ describe('property rule applier: loading', () => {
 
     expect(view.uniques()).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+type Container = { id: string; parent: { id: string } | null; name: string; type: string };
+type ContentType = {
+  unique: string;
+  containers: Container[];
+  properties: Array<{ unique: string; alias: string; container?: { id: string } | null }>;
+};
+
+/** Umbraco's structure manager as far as the removal uses it: the state is the real one. */
+class FakeStructure {
+  #types = new UmbArrayState<ContentType>([], (type) => type.unique);
+  #load!: () => void;
+  #fail!: (reason: Error) => void;
+  #loaded = new Promise<void>((resolve, reject) => {
+    this.#load = resolve;
+    this.#fail = reject;
+  });
+  contentTypes = this.#types.asObservable();
+  getContentTypes = () => this.#types.getValue();
+  whenLoaded = () => this.#loaded;
+  removeContainer: unknown = vi.fn(async (type: string, id: string, _args?: { preventRemovingProperties?: boolean }) => {
+    await this.#loaded;
+    const containers = this.getContentTypes()
+      .find(({ unique }) => unique === type)!
+      .containers.filter((container) => container.id !== id && container.parent?.id !== id);
+    this.#types.updateOne(type, { containers });
+  });
+
+  set(...types: ContentType[]) {
+    this.#types.setValue(types);
+  }
+  load() {
+    this.#load();
+    return settle();
+  }
+  fail() {
+    this.#fail(new Error('not loaded'));
+    return settle();
+  }
+  containers() {
+    return this.getContentTypes().flatMap(({ containers }) => containers.map(({ id }) => id));
+  }
+}
+
+/** Lets everything that waits for a settled promise run. */
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve));
+
+const tab = (id: string, name = id): Container => ({ id, parent: null, name, type: 'Tab' });
+const group = (id: string, parent: string): Container => ({ id, parent: { id: parent }, name: id, type: 'Group' });
+const property = (unique: string, container?: string) => ({
+  unique,
+  alias: unique,
+  container: container ? { id: container } : null,
+});
+
+const page: ContentType = {
+  unique: 'page',
+  containers: [tab('content', 'Content'), tab('seo', 'SEO'), group('meta', 'seo')],
+  properties: [property('title', 'content'), property('robots', 'seo'), property('description', 'meta'), property('loose')],
+};
+const composition: ContentType = {
+  unique: 'composition',
+  containers: [tab('seo2', 'SEO')],
+  properties: [property('canonical', 'seo2')],
+};
+const rule = (propertyKey: string, feature = 'Groups') => `DocTypeRules.${feature}/containers.${propertyKey}`;
+
+const setupContainers = (...types: ContentType[]) => {
+  const { view, write, messages, target } = setup();
+  const structure = new FakeStructure();
+  structure.set(...types);
+  Object.assign(target, { structure });
+  const applier = new PropertyRuleApplier(target as unknown as PropertyRuleApplierTarget);
+
+  return { view, write, messages, target, structure, applier };
+};
+
+describe('property rule applier: containers', () => {
+  let error: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    error.mockRestore();
+  });
+
+  it('hides the properties at once and removes the container when the structure has loaded', async () => {
+    const { applier, view, write, structure } = setupContainers(page);
+
+    applier.removeContainers('Groups', ['content']);
+
+    expect(view.getRules()).toEqual([
+      { unique: rule('title'), permitted: false, propertyType: { unique: 'title' } },
+    ]);
+    expect(write.getRules()).toEqual([]);
+    await settle();
+    expect(structure.removeContainer).not.toHaveBeenCalled();
+
+    await structure.load();
+
+    expect(structure.removeContainer).toHaveBeenCalledTimes(1);
+    expect(structure.removeContainer).toHaveBeenCalledWith('page', 'content', { preventRemovingProperties: true });
+    expect(structure.containers()).toEqual(['seo', 'meta']);
+    expect(view.uniques()).toEqual([rule('title')]);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('removes the container of a composition from that composition', async () => {
+    const { applier, structure } = setupContainers(page, composition);
+
+    applier.removeContainers('Groups', ['seo2']);
+    await structure.load();
+
+    expect(structure.removeContainer).toHaveBeenCalledTimes(1);
+    expect(structure.removeContainer).toHaveBeenCalledWith('composition', 'seo2', { preventRemovingProperties: true });
+  });
+
+  it('hides the properties of the groups in a tab, also after the removal', async () => {
+    const { applier, view, structure } = setupContainers(page);
+
+    applier.removeContainers('Groups', ['seo']);
+    expect(view.uniques()).toEqual([rule('robots'), rule('description')]);
+
+    await structure.load();
+
+    expect(structure.containers()).toEqual(['content']);
+    expect(view.uniques()).toEqual([rule('robots'), rule('description')]);
+  });
+
+  it('removes the client messages of the properties it hides', () => {
+    const { applier, messages } = setupContainers(page);
+    messages.add('client', path('title'));
+    messages.add('client', path('robots'));
+
+    applier.removeContainers('Groups', ['content']);
+
+    expect(messages.left()).toEqual([`client ${path('robots')}`]);
+  });
+
+  it('does nothing for a container that is not there', async () => {
+    const { applier, view, structure } = setupContainers(page);
+
+    applier.removeContainers('Groups', ['unknown']);
+    await structure.load();
+
+    expect(structure.removeContainer).not.toHaveBeenCalled();
+    expect(view.uniques()).toEqual([]);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('still knows the properties of a container it removed earlier', async () => {
+    const { applier, view, structure } = setupContainers(page);
+    applier.removeContainers('Groups', ['seo']);
+    await structure.load();
+
+    // The same document type opened again: Umbraco keeps the structure, but not the guard rules.
+    applier.removeContainers('Groups', []);
+    view.clearRules();
+    applier.removeContainers('Groups', ['seo']);
+    await settle();
+
+    expect(view.uniques()).toEqual([rule('robots'), rule('description')]);
+    expect(structure.removeContainer).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes a container that comes later, and one that comes back', async () => {
+    const { applier, view, structure } = setupContainers(page);
+    applier.removeContainers('Groups', ['seo2']);
+    await structure.load();
+
+    structure.set(page, composition);
+    expect(view.uniques()).toEqual([rule('canonical')]);
+    await settle();
+    expect(structure.removeContainer).toHaveBeenCalledTimes(1);
+    expect(structure.containers()).not.toContain('seo2');
+
+    structure.set(page, composition);
+    await settle();
+
+    expect(structure.removeContainer).toHaveBeenCalledTimes(2);
+    expect(structure.containers()).not.toContain('seo2');
+    expect(view.uniques()).toEqual([rule('canonical')]);
+  });
+
+  it('calls once for several emissions before the structure has loaded', async () => {
+    const { applier, structure } = setupContainers(page);
+    applier.removeContainers('Groups', ['content']);
+
+    structure.set(page, composition);
+    structure.set(page);
+    await structure.load();
+
+    expect(structure.removeContainer).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a tab with the same name of another content type alone', async () => {
+    const { applier, view, structure } = setupContainers(page, composition);
+
+    applier.removeContainers('Groups', ['seo2']);
+    await structure.load();
+
+    expect(structure.containers()).toEqual(['content', 'seo', 'meta']);
+    expect(view.uniques()).toEqual([rule('canonical')]);
+  });
+
+  it('keeps a container that holds a property that cannot be hidden', async () => {
+    const { applier, view, structure } = setupContainers(page);
+    applier.useRules(rulesWith({ description: { canHide: false } }));
+
+    applier.removeContainers('Groups', ['content', 'seo']);
+    await structure.load();
+
+    expect(structure.removeContainer).toHaveBeenCalledTimes(1);
+    expect(structure.containers()).toEqual(['seo', 'meta']);
+    expect(view.uniques()).toEqual([rule('title')]);
+  });
+
+  it('only hides the properties when Umbraco cannot remove containers, and says so once', async () => {
+    // A module of its own: it reports once per page.
+    vi.resetModules();
+    const { PropertyRuleApplier: FreshApplier } = await import('./property-rule-applier.js');
+    const { target, view, structure } = setupContainers(page);
+    structure.removeContainer = undefined;
+    const applier = new FreshApplier(target as unknown as PropertyRuleApplierTarget);
+    const onUnsupported = vi.fn();
+
+    applier.removeContainers('Groups', ['content', 'seo'], { onUnsupported });
+    await structure.load();
+    structure.set(page, composition);
+    await settle();
+
+    expect(view.uniques()).toEqual([rule('title'), rule('robots'), rule('description')]);
+    expect(onUnsupported).toHaveBeenCalledTimes(1);
+
+    applier.removeContainers('Groups', ['content'], { onUnsupported });
+    await settle();
+    expect(onUnsupported).toHaveBeenCalledTimes(2);
+
+    applier.removeContainers('Groups', ['unknown'], { onUnsupported });
+    applier.removeContainers('Groups', [], { onUnsupported });
+    await settle();
+    expect(onUnsupported).toHaveBeenCalledTimes(2);
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['throws', () => { throw new Error('no'); }],
+    ['rejects', () => Promise.reject(new Error('no'))],
+  ])('keeps the properties hidden when the removal %s, and tries again', async (_, fail) => {
+    const { applier, view, structure } = setupContainers(page);
+    vi.mocked(structure.removeContainer as () => unknown).mockImplementationOnce(fail);
+    const onUnsupported = vi.fn();
+
+    applier.removeContainers('Groups', ['content'], { onUnsupported });
+    await structure.load();
+
+    expect(view.uniques()).toEqual([rule('title')]);
+    expect(structure.containers()).toContain('content');
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(onUnsupported).not.toHaveBeenCalled();
+    expect(markContainerRemoved).not.toHaveBeenCalled();
+
+    structure.set(page, composition);
+    await settle();
+
+    expect(structure.containers()).not.toContain('content');
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
+  it('only hides the properties of a structure that fails to load, and warns once', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { applier, view, structure } = setupContainers(page);
+
+    applier.removeContainers('Groups', ['content', 'seo']);
+    await structure.fail();
+    structure.set(page, composition);
+    await settle();
+
+    expect(view.uniques()).toEqual([rule('title'), rule('robots'), rule('description')]);
+    expect(structure.removeContainer).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Doctype Rules'), new Error('not loaded'));
+    warn.mockRestore();
+  });
+
+  it('does not warn about a structure that fails after destroy', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { applier, structure } = setupContainers(page);
+    applier.removeContainers('Groups', ['content']);
+
+    applier.destroy();
+    await structure.fail();
+
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('keeps the decisions of the same feature and of other features apart', async () => {
+    const { applier, view, structure } = setupContainers(page);
+    applier.set('Groups', [{ propertyKey: 'title', view: false }]);
+    applier.removeContainers('Groups', ['content']);
+    applier.removeContainers('Other', ['seo']);
+    await structure.load();
+
+    applier.set('Groups', []);
+    expect(view.uniques()).toEqual([rule('title'), rule('robots', 'Other'), rule('description', 'Other')]);
+
+    applier.set('Groups', [{ propertyKey: 'loose', view: false }]);
+    applier.removeContainers('Groups', []);
+    expect(view.uniques()).toEqual([
+      rule('robots', 'Other'),
+      rule('description', 'Other'),
+      'DocTypeRules.Groups.loose',
+    ]);
+  });
+
+  it('does not remove a container that is not wanted any more when the structure has loaded', async () => {
+    const { applier, structure } = setupContainers(page);
+    applier.removeContainers('Groups', ['content']);
+
+    applier.removeContainers('Groups', []);
+    await structure.load();
+
+    expect(structure.removeContainer).not.toHaveBeenCalled();
+  });
+
+  it('forgets a removed container when another document type replaced the structure', async () => {
+    const { applier, view, structure } = setupContainers(page);
+    applier.removeContainers('Groups', ['seo']);
+    await structure.load();
+
+    applier.removeContainers('Groups', []);
+    structure.set(composition);
+    // Back without its containers, so that only what was remembered could tell their properties.
+    structure.set({ ...page, containers: [] });
+    applier.removeContainers('Groups', ['seo']);
+
+    expect(view.uniques()).toEqual([]);
+  });
+
+  it('marks the container and its groups as removed', async () => {
+    const { applier, structure } = setupContainers(page);
+
+    applier.removeContainers('Groups', ['seo']);
+    expect(handleRemovedContainerRejections).not.toHaveBeenCalled();
+    await structure.load();
+
+    expect(handleRemovedContainerRejections).toHaveBeenCalled();
+    expect(vi.mocked(markContainerRemoved).mock.calls).toEqual([['seo'], ['meta']]);
+  });
+
+  it('does nothing after destroy', async () => {
+    const { applier, view, structure } = setupContainers(page);
+    applier.removeContainers('Groups', ['content']);
+
+    applier.destroy();
+    view.writes = 0;
+    const read = vi.spyOn(structure, 'getContentTypes');
+    structure.set(page, composition);
+    applier.removeContainers('Groups', ['seo']);
+    await structure.load();
+
+    expect(read).not.toHaveBeenCalled();
+    expect(view.writes).toBe(0);
+    expect(structure.removeContainer).not.toHaveBeenCalled();
+  });
+
+  it.each(['with.dot', 'with/slash', 'Loading', ''])('rejects the feature name "%s"', (feature) => {
+    const { applier } = setupContainers(page);
+
+    expect(() => applier.removeContainers(feature, ['content'])).toThrow(/feature name/);
+  });
+
+  it('set rejects a name with a slash too, which could be that of the containers of a feature', () => {
+    const { applier, view } = setupContainers(page);
+
+    expect(() => applier.set('Groups/containers', [{ propertyKey: 'title', view: false }])).toThrow(/feature name/);
+    expect(view.uniques()).toEqual([]);
   });
 });

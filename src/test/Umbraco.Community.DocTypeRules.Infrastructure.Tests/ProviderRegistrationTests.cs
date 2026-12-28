@@ -6,7 +6,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Umbraco.Cms.Core.Composing;
 using Umbraco.Cms.Core.DependencyInjection;
+using Umbraco.Cms.Core.Services.Filters;
 using Umbraco.Community.DocTypeRules.Core.Persistence;
+using Umbraco.Community.DocTypeRules.Core.Rules;
+using Umbraco.Community.DocTypeRules.Infrastructure.Conditions;
+using Umbraco.Community.DocTypeRules.Infrastructure.Groups;
 using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
 using Umbraco.Community.DocTypeRules.Persistence.Sqlite;
 using Umbraco.Community.DocTypeRules.Persistence.SqlServer;
@@ -101,6 +105,27 @@ internal sealed class ProviderRegistrationTests
         var selector = new RulesDatabaseProviderSelector([new SqliteRulesDatabaseProvider(), last]);
 
         Assert.That(selector.Select("Microsoft.Data.Sqlite"), Is.SameAs(last));
+    }
+
+    /// <summary>
+    /// The infrastructure composer registers the contributors and the warning providers of the user group rules and of conditional display, in that order.
+    /// </summary>
+    [Test]
+    public void Infrastructure_composer_registers_the_contributors_and_warning_providers()
+    {
+        var services = new ServiceCollection();
+        var builder = new Mock<IUmbracoBuilder>();
+        builder.SetupGet(b => b.Services).Returns(services);
+        builder.Setup(b => b.WithCollectionBuilder<ContentTypeFilterCollectionBuilder>()).Returns(new ContentTypeFilterCollectionBuilder());
+
+        new InfrastructureComposer().Compose(builder.Object);
+
+        Assert.That(
+            services.Where(d => d.ServiceType == typeof(IEffectiveRulesContributor)).Select(d => d.ImplementationType),
+            Is.EqualTo(new[] { typeof(GroupRulesContributor), typeof(ShowWhenContributor) }));
+        Assert.That(
+            services.Where(d => d.ServiceType == typeof(IRuleWarningProvider)).Select(d => d.ImplementationType),
+            Is.EqualTo(new[] { typeof(GroupRulesWarningProvider), typeof(ShowWhenWarningProvider) }));
     }
 
     private static void AssertComposerRegisters<TProvider>(IComposer composer)

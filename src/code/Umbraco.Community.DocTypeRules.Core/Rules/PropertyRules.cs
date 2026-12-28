@@ -11,6 +11,18 @@ namespace Umbraco.Community.DocTypeRules.Core.Rules;
 internal sealed class PropertyRules
 {
     /// <summary>
+    /// Gets or sets the aliases of the user groups that do not see the property. It tidies the screen; it is not access control.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? HideForGroups { get; set; }
+
+    /// <summary>
+    /// Gets or sets the aliases of the user groups that cannot edit the property. It tidies the screen; it is not access control.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? ReadOnlyForGroups { get; set; }
+
+    /// <summary>
     /// Gets or sets the conditions that must hold for the property to show.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -27,5 +39,8 @@ internal sealed class PropertyRules
     /// into account here, or a set holding only that member is deleted instead of saved.
     /// </summary>
     [JsonIgnore]
-    public bool IsEmpty => this.ShowWhen is null && (this.Extra is null || this.Extra.Count == 0);
+    public bool IsEmpty => (this.Extra is null || this.Extra.Count == 0)
+        && this.HideForGroups is null or { Count: 0 }
+        && this.ReadOnlyForGroups is null or { Count: 0 }
+        && this.ShowWhen is null;
 }

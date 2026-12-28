@@ -2,7 +2,7 @@
 
 import type { Client, Options as Options2, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetEffectiveRulesData, GetEffectiveRulesErrors, GetEffectiveRulesResponses, GetProtectedTypesData, GetProtectedTypesErrors, GetProtectedTypesResponses, GetRulesData, GetRulesErrors, GetRulesResponses, UpdateRulesData, UpdateRulesErrors, UpdateRulesResponses } from './types.gen';
+import type { GetEffectiveRulesData, GetEffectiveRulesErrors, GetEffectiveRulesResponses, GetProtectedTypesData, GetProtectedTypesErrors, GetProtectedTypesResponses, GetRulesData, GetRulesErrors, GetRulesResponses, GetUserGroupsData, GetUserGroupsErrors, GetUserGroupsResponses, UpdateRulesData, UpdateRulesErrors, UpdateRulesResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean> = Options2<TData, ThrowOnError> & {
     /**
@@ -70,6 +70,19 @@ export const getProtectedTypes = <ThrowOnError extends boolean = true>(options?:
             }
         ],
         url: '/umbraco/doctyperules/api/v1/protected-types',
+        ...options
+    });
+};
+
+export const getUserGroups = <ThrowOnError extends boolean = true>(options?: Options<GetUserGroupsData, ThrowOnError>) => {
+    return (options?.client ?? client).get<GetUserGroupsResponses, GetUserGroupsErrors, ThrowOnError>({
+        security: [
+            {
+                scheme: 'bearer',
+                type: 'http'
+            }
+        ],
+        url: '/umbraco/doctyperules/api/v1/user-groups',
         ...options
     });
 };

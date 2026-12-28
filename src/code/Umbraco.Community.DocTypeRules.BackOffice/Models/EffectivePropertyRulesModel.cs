@@ -18,6 +18,18 @@ internal sealed class EffectivePropertyRulesModel
     public bool? CanHide { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the property is hidden from the current user. It tidies the screen; it is not access control.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Hidden { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the current user cannot edit the property. It tidies the screen; it is not access control.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReadOnly { get; set; }
+
+    /// <summary>
     /// Gets or sets the conditions that must hold for the property to show; null when it always shows.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

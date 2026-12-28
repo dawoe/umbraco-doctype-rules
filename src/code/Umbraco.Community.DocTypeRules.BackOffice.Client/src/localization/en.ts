@@ -45,6 +45,19 @@ export default {
     creationBoundariesDescription:
       'The nearest page of one of these types above the new page marks the part of the site in which only one is allowed.',
     notAvailableMandatory: 'Not available for a mandatory property.',
+    containersUnsupported: 'Tabs and groups could not be hidden on this Umbraco version.',
+    userGroupUnknown: '{0} (unknown)',
+    userGroupsLoadFailed: 'The user groups could not be loaded.',
+    userGroupsHeadline: 'User groups',
+    hideForGroups: 'Hide for user groups',
+    readOnlyForGroups: 'Read-only for user groups',
+    hideForGroupsDescription: 'Hiding tidies the screen. It does not protect the value.',
+    readOnlyForGroupsDescription:
+      'The property is shown and cannot be changed. This tidies the screen; it does not protect the value.',
+    containersHeadline: 'Tabs and groups',
+    containersNone: 'This document type has no tabs or groups of its own.',
+    containerUnnamed: '(no name)',
+    notAvailableMandatoryContainer: 'Not available: it holds a mandatory property.',
     showWhenHeadline: 'Show only when',
     showWhenDescription:
       'The property is shown only while another property of this type has the value below. It keeps its value while hidden. This tidies the screen; it is not access control.',

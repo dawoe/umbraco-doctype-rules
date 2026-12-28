@@ -32,13 +32,15 @@ internal static class RuleModelMapper
         Properties = model.Properties
             .Where(pair => pair.Value is not null)
             .ToDictionary(pair => pair.Key, pair => new PropertyRules
-                {
-                    ShowWhen = WithoutNulls(pair.Value.ShowWhen)?.ConvertAll(c => new RuleCondition { Trigger = c.Trigger, Comparison = c.Comparison, Value = c.Value }),
-                    Extra = pair.Value.Extra,
-                }),
+            {
+                HideForGroups = pair.Value.HideForGroups,
+                ReadOnlyForGroups = pair.Value.ReadOnlyForGroups,
+                ShowWhen = WithoutNulls(pair.Value.ShowWhen)?.ConvertAll(c => new RuleCondition { Trigger = c.Trigger, Comparison = c.Comparison, Value = c.Value }),
+                Extra = pair.Value.Extra,
+            }),
         Containers = model.Containers
             .Where(pair => pair.Value is not null)
-            .ToDictionary(pair => pair.Key, pair => new ContainerRules { Extra = pair.Value.Extra }),
+            .ToDictionary(pair => pair.Key, pair => new ContainerRules { HideForGroups = pair.Value.HideForGroups, Extra = pair.Value.Extra }),
         Extra = model.Extra,
     };
 
@@ -84,12 +86,14 @@ internal static class RuleModelMapper
             pair => new EffectivePropertyRulesModel
             {
                 CanHide = pair.Value.CanHide,
+                Hidden = pair.Value.Hidden,
+                ReadOnly = pair.Value.ReadOnly,
                 ShowWhen = pair.Value.ShowWhen?.ConvertAll(ToModel),
                 Extra = pair.Value.Extra,
             }),
         Containers = rules.Containers.ToDictionary(
             pair => pair.Key,
-            pair => new EffectiveContainerRulesModel { Extra = pair.Value.Extra }),
+            pair => new EffectiveContainerRulesModel { Hidden = pair.Value.Hidden, Extra = pair.Value.Extra }),
     };
 
     private static EffectiveConditionModel ToModel(EffectiveCondition condition) => new()
@@ -117,12 +121,16 @@ internal static class RuleModelMapper
     private static Dictionary<Guid, PropertyRulesModel> ToModels(Dictionary<Guid, PropertyRules> sections) =>
         sections.ToDictionary(pair => pair.Key, pair => new PropertyRulesModel
         {
+            HideForGroups = pair.Value.HideForGroups,
+            ReadOnlyForGroups = pair.Value.ReadOnlyForGroups,
             ShowWhen = WithoutNulls(pair.Value.ShowWhen)?.ConvertAll(c => new RuleConditionModel { Trigger = c.Trigger, Comparison = c.Comparison, Value = c.Value }),
             Extra = pair.Value.Extra,
         });
 
     private static Dictionary<Guid, ContainerRulesModel> ToModels(Dictionary<Guid, ContainerRules> sections) =>
-        sections.ToDictionary(pair => pair.Key, pair => new ContainerRulesModel { Extra = pair.Value.Extra });
+        sections.ToDictionary(
+            pair => pair.Key,
+            pair => new ContainerRulesModel { HideForGroups = pair.Value.HideForGroups, Extra = pair.Value.Extra });
 
     // A list in JSON can hold null entries.
     private static List<T>? WithoutNulls<T>(List<T>? items)

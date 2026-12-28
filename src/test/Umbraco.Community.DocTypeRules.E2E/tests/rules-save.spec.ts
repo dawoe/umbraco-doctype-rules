@@ -11,6 +11,7 @@ import {
   openNewDocumentType,
   openRulesTab,
   propertyMarker,
+  protectionSwitch,
   recordRulesSaves,
   rulesTab,
   saveButton,
@@ -256,7 +257,7 @@ test('asks once before leaving with unsaved rules', async ({ page, backend }) =>
   expect((await backend.getRules(type.id)).document).toEqual({ e2eMarker: 'old' });
 });
 
-test('shows no Rules tab on an element type', async ({ page }) => {
+test('shows only the tabs and groups on the Rules tab of an element type', async ({ page }) => {
   const { name } = uniqueName('element');
   await openNewDocumentType(page, 'element');
   await nameInput(page).fill(name);
@@ -266,13 +267,18 @@ test('shows no Rules tab on an element type', async ({ page }) => {
   expect(response.status()).toBe(201);
   expect(response.request().postDataJSON().isElement).toBe(true);
 
-  // The tab would be added once the document type is loaded; its rules request shows that the package has seen it.
+  // The controls show once the rules of the document type are loaded.
   const id = response.request().postDataJSON().id;
   const rulesLoaded = page.waitForResponse((r) => r.url().includes(`/doctyperules/api/v1/document-type/${id}`));
   await openDocumentType(page, id);
   await rulesLoaded;
-  await expect(page.getByRole('tab', { name: 'Settings', exact: true }).last()).toBeVisible();
-  await expect(rulesTab(page)).toHaveCount(0);
+  await rulesTab(page).click();
+
+  await expect(page.locator('doc-type-rules-containers-editor')).toContainText(
+    'This document type has no tabs or groups of its own.',
+  );
+  await expect(protectionSwitch(page, 'unpublish')).toHaveCount(0);
+  await expect(documentMarker(page)).toHaveCount(0);
 });
 
 test('gives the content editor the effective rules, including those of compositions', async ({ page, backend }) => {

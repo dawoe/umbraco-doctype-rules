@@ -40,7 +40,12 @@ $complete = @(
     'staticwebassets/App_Plugins/DocTypeRules/rules.requests-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/icon-names-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/decorate-AbC123_-.js',
-    'staticwebassets/App_Plugins/DocTypeRules/trigger-kinds-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/containers-editor.element-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/property-groups-editor.element-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/user-group-input.element-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/rules.api-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/condition-evaluator-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/property-mandatory-AbC123_-.js',
     'logo.png',
     'readme.md'
 )
@@ -141,9 +146,23 @@ foreach ($chunk in @(
         'rules.requests',
         'icon-names',
         'decorate',
-        'trigger-kinds'
+        'condition-evaluator',
+        'property-mandatory'
     )) {
     Invoke-Case "missing shared chunk $chunk" {
+        param($root)
+        New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike "*/$chunk-AbC123_-.js" })
+    } 1 "$chunk-????????.js"
+}
+# The controls of the user group rules, and the chunks they share with the rules views.
+foreach ($chunk in @(
+        'containers-editor.element',
+        'property-groups-editor.element',
+        'user-group-input.element',
+        'not-available.element',
+        'rules.api'
+    )) {
+    Invoke-Case "missing chunk $chunk" {
         param($root)
         New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike "*/$chunk-AbC123_-.js" })
     } 1 "$chunk-????????.js"

@@ -11,6 +11,12 @@ namespace Umbraco.Community.DocTypeRules.BackOffice.Models;
 internal sealed class EffectiveContainerRulesModel
 {
     /// <summary>
+    /// Gets or sets a value indicating whether the tab or group is hidden from the current user. It tidies the screen; it is not access control.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Hidden { get; set; }
+
+    /// <summary>
     /// Gets or sets the stored members this version does not know.
     /// </summary>
     [JsonExtensionData]
