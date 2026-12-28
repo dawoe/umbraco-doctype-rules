@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EFFECTIVE_RULES_BATCH_SIZE, loadEffectiveRules, loadProtectedTypes, loadRules, saveRules } from './rules.api.js';
+import { EFFECTIVE_RULES_BATCH_SIZE, loadEffectiveRules, loadProtectedTypes, loadRules, loadUserGroups, saveRules } from './rules.api.js';
 import { emptyRuleSet, type RuleSet } from './types.js';
 
 const unique = '0b2a5a10-1111-4222-8333-944455566677';
@@ -163,5 +163,27 @@ describe('loadEffectiveRules', () => {
     const send = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
 
     expect(await loadEffectiveRules(send, keys(1))).toBeUndefined();
+  });
+});
+
+describe('loadUserGroups', () => {
+  const groups = [{ alias: 'editor', name: 'Editors' }];
+
+  it('returns the groups of the answer', async () => {
+    const send = vi.fn().mockResolvedValue({ data: { items: groups } });
+
+    expect(await loadUserGroups(send)).toEqual(groups);
+  });
+
+  it('returns undefined on an error status', async () => {
+    const send = vi.fn().mockResolvedValue({ error: apiError(500) });
+
+    expect(await loadUserGroups(send)).toBeUndefined();
+  });
+
+  it('returns undefined on a network error without throwing', async () => {
+    const send = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+
+    expect(await loadUserGroups(send)).toBeUndefined();
   });
 });

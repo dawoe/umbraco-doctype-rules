@@ -101,6 +101,8 @@ describe('entry point', () => {
       'creationBoundariesDescription',
       'notAvailableMandatory',
       'containersUnsupported',
+      'userGroupUnknown',
+      'userGroupsLoadFailed',
     ]);
     expect(en.docTypeRules.notAvailableMandatory).toBe('Not available for a mandatory property.');
   });
