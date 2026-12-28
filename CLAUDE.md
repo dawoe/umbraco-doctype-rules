@@ -82,6 +82,7 @@ npm run test:e2e
 - The root `.gitignore` has `*.e2e` (Visual Studio); a negation keeps the E2E project folder tracked. Keep it.
 - `UmbracoIntegrationTest` discovers composers but does not run them, and does not start the runtime unless `Boot = true` (so no migrations run). Derive from `DocTypeRulesTestBase`, which does both.
 - `NuGetAuditMode` is `direct`: the lock files pin Umbraco 17.0.0, whose transitive packages have advisories fixed in later 17.x releases.
+- `version.json` switches off the version variables of Nerdbank.GitVersioning (`cloudBuild.setVersionVariables`): every project wrote them to the `GITHUB_ENV` file during a parallel build, and a torn line there failed the build step after a build that succeeded ("Unable to process file command 'env'", "Invalid format '7.0.0'"). No workflow reads them. A change to this setting does not reset the git height; a change to `version` does.
 - `umbraco-package.json` carries a fixed version `17.0.0`; it is not stamped from the git version.
 - Most `@umbraco-cms/backoffice` modules do not load in Vitest (no browser). Keep logic in plain classes and mock Umbraco's modules in a test of a context; `observable-api` does load.
 - In a client context's `destroy`, call `super.destroy()` before destroying the states: it runs the `consumeContext` callbacks once more, and setting a destroyed state throws on Umbraco 17.4.
