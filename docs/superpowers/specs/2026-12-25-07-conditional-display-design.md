@@ -2,7 +2,7 @@
 
 Parent: [overall design](2026-12-25-doctype-rules-overall-design.md). Depends on: spec 2 and
 [spec 5a](2026-12-27-05a-property-rules-groundwork-design.md). Issue: #8.
-Status: full spec, waiting for approval.
+Status: approved, being built.
 
 ## Intent
 
@@ -223,3 +223,13 @@ Our.Umbraco.ConditionalDisplayers under Inspiration.
 ## Inspiration
 
 Our.Umbraco.ConditionalDisplayers. No code is copied.
+
+## Corrections from planning
+
+Found while planning; where they differ from the text above, these count.
+
+1. **The server resolves the condition, not the browser.** The spec lets the feature resolve the trigger key to an alias through the target's structure. The structure cannot give the trigger's *kind* (that needs the data type, which is loaded asynchronously), and compositions can arrive after the rules, so a hidden property could flash. Instead the contributor writes resolved conditions into the effective rules: `showWhen: [{ triggerAlias, kind, comparison, value?, variesByCulture?, triggerVariesByCulture? }]`. The first evaluation then needs nothing but the values.
+2. **"The property is shown" is decided on the server.** A condition is left out of the effective rules when the property is mandatory, the trigger is gone, the comparison no longer fits the trigger's kind or the variation no longer fits. The browser shows a property without a condition. The warnings come from the same check.
+3. **The feature needs the languages.** The groundwork's target does not say which languages a page has or which language a block is on. The feature's two contexts read that from Umbraco's own workspace contexts (`languages` of the document workspace, `variantId` of the block workspace). The target is not changed.
+4. **Boolean is the exception to "an empty value never equals anything":** an empty toggle is off, so "is off" holds for it.
+5. **A cycle through a composition cannot be saved** (a composition's rule cannot point at a property of the type that uses it), but it can exist after compositions are rearranged. The check still walks the type and its compositions.
