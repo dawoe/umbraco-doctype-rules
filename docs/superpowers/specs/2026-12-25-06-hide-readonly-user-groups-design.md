@@ -73,7 +73,7 @@ choice was for tabs and groups, for which Umbraco has no hook.
 user group aliases, left out when empty. Each member is added to its class's `IsEmpty`, its API model and
 `RuleModelMapper`.
 
-Validation on save: an alias is a non-empty string of at most 255 characters; duplicates are removed; an empty list is
+Validation on save: an alias is a non-empty string of at most 255 characters without white space at the start or end; duplicates are removed; an empty list is
 dropped. An unknown group is not refused (the group may exist on another environment). A hide rule on a property that
 cannot be hidden is not refused either (spec 5a says why).
 
