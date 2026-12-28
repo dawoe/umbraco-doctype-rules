@@ -788,7 +788,7 @@ internal sealed class ConditionalMandatoryValidationServiceTests
         var properties = new PropertyCollection([this.toggle, this.text, this.blocks]);
         this.content = new Mock<IContent>();
         this.content.SetupGet(c => c.Key).Returns(Guid.NewGuid());
-        this.content.SetupGet(c => c.ContentType).Returns(Mock.Of<ISimpleContentType>(t => t.Key == type.Key));
+        this.content.SetupGet(c => c.ContentType).Returns(Mock.Of<ISimpleContentType>(t => t.Key == type.Key && t.Variations == type.Variations));
         this.content.SetupGet(c => c.Properties).Returns(properties);
         this.content.SetupGet(c => c.AvailableCultures).Returns([English, Danish]);
         this.content

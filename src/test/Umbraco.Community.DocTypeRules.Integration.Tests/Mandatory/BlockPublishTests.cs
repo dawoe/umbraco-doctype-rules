@@ -13,12 +13,15 @@ using Umbraco.Cms.Core.Strings;
 using Umbraco.Cms.Tests.Common.Builders;
 using Umbraco.Cms.Tests.Common.Builders.Extensions;
 using Umbraco.Community.DocTypeRules.Core.Rules;
+using Umbraco.Community.DocTypeRules.Infrastructure.Tests.Mandatory;
+using Umbraco.Extensions;
 
 namespace Umbraco.Community.DocTypeRules.Integration.Tests.Mandatory;
 
 /// <summary>
-/// Tests a page in two languages with a shared block list. A block has a toggle, a text that is mandatory while the toggle
-/// is on, and a text that is always mandatory, which shows how Umbraco itself numbers the blocks.
+/// Tests pages with blocks. Unless a test says otherwise, the page has two languages and a shared block list, and a block
+/// has a toggle, a text that is mandatory while the toggle is on, and a text that is always mandatory, which shows how
+/// Umbraco itself numbers the blocks.
 /// </summary>
 [TestFixture]
 internal sealed class BlockPublishTests : DocTypeRulesTestBase
@@ -27,6 +30,7 @@ internal sealed class BlockPublishTests : DocTypeRulesTestBase
     private const string Danish = "da-DK";
 
     private ContentType element = null!;
+    private DataType blockList = null!;
     private ContentType pageType = null!;
 
     private IContentService ContentService => this.GetRequiredService<IContentService>();
@@ -43,56 +47,13 @@ internal sealed class BlockPublishTests : DocTypeRulesTestBase
                 .CreateAsync(new LanguageBuilder().WithCultureInfo(Danish).Build(), Constants.Security.SuperUserKey)).Success,
             Is.True);
 
-        IShortStringHelper shortStrings = this.GetRequiredService<IShortStringHelper>();
-        PropertyType Property(string alias, string editor, Guid dataType, ValueStorageType storage, bool mandatory = false) =>
-            new(shortStrings, editor, storage) { Alias = alias, Name = alias, DataTypeKey = dataType, Mandatory = mandatory };
-
-        this.element = new ContentType(shortStrings, -1) { Alias = "element", Name = "element", Icon = "icon-document", IsElement = true };
-        PropertyType toggle = Property("toggle", Constants.PropertyEditors.Aliases.Boolean, Constants.DataTypes.Guids.CheckboxGuid, ValueStorageType.Integer);
-        PropertyType text = Property("text", Constants.PropertyEditors.Aliases.TextBox, Constants.DataTypes.Guids.TextstringGuid, ValueStorageType.Nvarchar);
-        PropertyType always = Property("always", Constants.PropertyEditors.Aliases.TextBox, Constants.DataTypes.Guids.TextstringGuid, ValueStorageType.Nvarchar, true);
-        foreach (PropertyType property in new[] { toggle, text, always })
-        {
-            Assert.That(this.element.AddPropertyType(property, "content", "Content"), Is.True);
-        }
-
-        await this.CreateAsync(this.element);
-
-        var dataType = new DataType(
-            this.GetRequiredService<PropertyEditorCollection>()[Constants.PropertyEditors.Aliases.BlockList]!,
-            this.GetRequiredService<IConfigurationEditorJsonSerializer>())
-        {
-            Name = "blocks",
-            ConfigurationData = new Dictionary<string, object>
-            {
-                ["blocks"] = new[] { new BlockListConfiguration.BlockConfiguration { ContentElementTypeKey = this.element.Key } },
-            },
-        };
-        Assert.That((await this.GetRequiredService<IDataTypeService>().CreateAsync(dataType, Constants.Security.SuperUserKey)).Success, Is.True);
-
-        this.pageType = new ContentType(shortStrings, -1)
-        {
-            Alias = "page",
-            Name = "page",
-            Icon = "icon-document",
-            AllowedAsRoot = true,
-            Variations = ContentVariation.Culture,
-        };
-        Assert.That(
-            this.pageType.AddPropertyType(
-                Property("blocks", Constants.PropertyEditors.Aliases.BlockList, dataType.Key, ValueStorageType.Ntext),
-                "content",
-                "Content"),
-            Is.True);
-        await this.CreateAsync(this.pageType);
-
-        var rules = new DocTypeRuleSet();
-        rules.Properties[text.Key] = new PropertyRules
-        {
-            MandatoryWhen = [new() { Trigger = toggle.Key, Comparison = ConditionComparison.Equals, Value = "true" }],
-        };
-        SaveRulesResult saved = await this.GetRequiredService<IDocTypeRulesService>().SaveAsync(this.element.Key, rules, CancellationToken.None);
-        Assert.That(saved.Status, Is.EqualTo(SaveRulesStatus.Saved), string.Join(' ', saved.Errors));
+        PropertyType always = this.Property("always", Constants.PropertyEditors.Aliases.TextBox, Constants.DataTypes.Guids.TextstringGuid);
+        always.Mandatory = true;
+        this.element = await this.CreateElementTypeAsync("element", ContentVariation.Nothing, always);
+        this.blockList = await this.CreateDataTypeAsync(
+            Constants.PropertyEditors.Aliases.BlockList,
+            new BlockListConfiguration.BlockConfiguration { ContentElementTypeKey = this.element.Key });
+        this.pageType = await this.CreatePageTypeAsync("page", ContentVariation.Culture, this.blockList);
     }
 
     /// <summary>
@@ -103,28 +64,11 @@ internal sealed class BlockPublishTests : DocTypeRulesTestBase
     [Test]
     public async Task The_path_has_the_block_number_of_Umbraco()
     {
-        var model = new ContentCreateModel
-        {
-            ContentTypeKey = this.pageType.Key,
-            ParentKey = Constants.System.RootKey,
-            Variants = [new VariantModel { Culture = English, Name = "Home" }, new VariantModel { Culture = Danish, Name = "Hjem" }],
-            Properties =
-            [
-                new PropertyValueModel
-                {
-                    Alias = "blocks",
-                    Value = this.Blocks((string.Empty, string.Empty, false), ("filled", "filled", true), (string.Empty, string.Empty, true)),
-                },
-            ],
-        };
+        string[] paths = await this.ValidateAsync(
+            this.pageType,
+            this.Blocks((string.Empty, string.Empty, false), ("filled", "filled", true), (string.Empty, string.Empty, true)));
 
-        Attempt<ContentValidationResult, ContentEditingOperationStatus> answer =
-            await this.GetRequiredService<IContentEditingService>().ValidateCreateAsync(model, Constants.Security.SuperUserKey);
-
-        Assert.That(answer.Status, Is.EqualTo(ContentEditingOperationStatus.PropertyValidationError));
-        Assert.That(
-            answer.Result.ValidationErrors.Select(error => error.JsonPath),
-            Is.EquivalentTo(new[] { ".contentData[1].values[1].value", ".contentData[1].values[2].value" }));
+        Assert.That(paths, Is.EquivalentTo(new[] { ".contentData[1].values[1].value", ".contentData[1].values[2].value" }));
     }
 
     /// <summary>
@@ -158,6 +102,186 @@ internal sealed class BlockPublishTests : DocTypeRulesTestBase
             Is.EqualTo("filled"));
     }
 
+    /// <summary>
+    /// The path of a field in a block, in the value of a block in an area of a block grid, is the path Umbraco gives the
+    /// other text in the same block.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_nested_path_is_composed_like_that_of_Umbraco()
+    {
+        var outer = new ContentType(this.GetRequiredService<IShortStringHelper>(), -1) { Alias = "outer", Name = "outer", Icon = "icon-document", IsElement = true };
+        PropertyType nested = this.Property("nested", Constants.PropertyEditors.Aliases.BlockList, this.blockList.Key, ValueStorageType.Ntext);
+        Assert.That(outer.AddPropertyType(nested, "content", "Content"), Is.True);
+        await this.CreateAsync(outer);
+        DataType grid = await this.CreateDataTypeAsync(
+            Constants.PropertyEditors.Aliases.BlockGrid,
+            new BlockGridConfiguration.BlockGridBlockConfiguration { ContentElementTypeKey = outer.Key, AllowAtRoot = true, AllowInAreas = true });
+        ContentType gridPage = await this.CreatePageTypeAsync("gridPage", ContentVariation.Nothing, grid);
+
+        TestBlock empty = new(this.element, new("toggle", "1"), new("text", string.Empty), new("always", string.Empty));
+        TestBlock filled = new(this.element, new("toggle", "1"), new("text", "filled"), new("always", "filled"));
+        TestBlock inArea = new(outer, new TestBlockValue("nested", TestBlock.Value(Constants.PropertyEditors.Aliases.BlockList, filled, empty)));
+        string value = TestBlock.Value(Constants.PropertyEditors.Aliases.BlockGrid, new TestBlock(outer) { Area = [inArea] });
+
+        string[] paths = await this.ValidateAsync(gridPage, value);
+
+        const string inner = ".contentData[1].values[0].value.contentData[1].values";
+        Assert.That(paths, Is.EquivalentTo(new[] { $"{inner}[1].value", $"{inner}[2].value" }));
+    }
+
+    /// <summary>
+    /// On a page without languages, a block whose type varies by language has one value for a varying property. The
+    /// backoffice stores it without a language, exposed without one and in each mandatory language. After Umbraco has sent
+    /// it to the backoffice again, it is that of the default language.
+    /// </summary>
+    /// <param name="culture">The language of the values.</param>
+    /// <param name="exposed">The languages the block is exposed in.</param>
+    /// <param name="text">The text.</param>
+    /// <param name="valid">Whether the page can be published.</param>
+    /// <param name="marked">
+    /// Whether the validation the backoffice asks for gives a path. It does not know that the page has no languages.
+    /// </param>
+    /// <returns>A task.</returns>
+    [TestCase(null, new string?[] { null }, "", false, false)]
+    [TestCase(null, new string?[] { null, English }, "", false, false)]
+    [TestCase(English, new string?[] { English }, "", false, true)]
+    [TestCase(null, new string?[] { null }, "filled", true, false)]
+    [TestCase(null, new string?[] { null, English }, "filled", true, false)]
+    [TestCase(English, new string?[] { English }, "filled", true, false)]
+    public async Task A_varying_block_is_judged_on_a_page_without_languages(
+        string? culture,
+        string?[] exposed,
+        string text,
+        bool valid,
+        bool marked)
+    {
+        ContentType varying = await this.CreateElementTypeAsync("varying", ContentVariation.Culture);
+        DataType list = await this.CreateDataTypeAsync(
+            Constants.PropertyEditors.Aliases.BlockList,
+            new BlockListConfiguration.BlockConfiguration { ContentElementTypeKey = varying.Key });
+        ContentType invariantPage = await this.CreatePageTypeAsync("invariantPage", ContentVariation.Nothing, list);
+        string value = TestBlock.Value(
+            Constants.PropertyEditors.Aliases.BlockList,
+            new TestBlock(varying, new("toggle", "1", culture), new("text", text, culture)) { Exposed = exposed });
+
+        IContent page = new Content("Home", Constants.System.Root, this.GetRequiredService<IContentTypeService>().Get(invariantPage.Key)!);
+        page.SetValue("blocks", value);
+        Assert.That(this.ContentService.Save(page).Success, Is.True);
+        PublishResult result = this.ContentService.Publish(page, ["*"]);
+
+        Assert.Multiple(async () =>
+        {
+            Assert.That(result.Result, Is.EqualTo(valid ? PublishResultType.SuccessPublish : PublishResultType.FailedPublishContentInvalid));
+            Assert.That(await this.ValidateAsync(invariantPage, value), Is.EqualTo(marked ? new[] { ".contentData[0].values[1].value" } : []));
+        });
+    }
+
+    /// <summary>
+    /// On a page with languages, the same block type is judged per language.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_varying_block_is_judged_per_language_on_a_page_with_languages()
+    {
+        ContentType varying = await this.CreateElementTypeAsync("varying", ContentVariation.Culture);
+        DataType list = await this.CreateDataTypeAsync(
+            Constants.PropertyEditors.Aliases.BlockList,
+            new BlockListConfiguration.BlockConfiguration { ContentElementTypeKey = varying.Key });
+        ContentType type = await this.CreatePageTypeAsync("varyingPage", ContentVariation.Culture, list);
+        string value = TestBlock.Value(
+            Constants.PropertyEditors.Aliases.BlockList,
+            new TestBlock(
+                varying,
+                new("toggle", "1", English),
+                new("text", "filled", English),
+                new("toggle", "1", Danish),
+                new("text", string.Empty, Danish))
+            {
+                Exposed = [English, Danish],
+            });
+
+        IContent page = new Content("Home", Constants.System.Root, this.GetRequiredService<IContentTypeService>().Get(type.Key)!);
+        page.SetCultureName("Home", English);
+        page.SetCultureName("Hjem", Danish);
+        page.SetValue("blocks", value);
+        Assert.That(this.ContentService.Save(page).Success, Is.True);
+
+        Assert.That(this.ContentService.Publish(page, [Danish]).Result, Is.EqualTo(PublishResultType.FailedPublishContentInvalid));
+        page = this.ContentService.GetById(page.Id)!;
+        Assert.That(this.ContentService.Publish(page, [English]).Success, Is.True);
+        Assert.That(await this.ValidateAsync(type, value), Is.EqualTo(new[] { ".contentData[0].values[3].value" }));
+    }
+
+    private PropertyType Property(string alias, string editor, Guid dataType, ValueStorageType storage = ValueStorageType.Nvarchar) =>
+        new(this.GetRequiredService<IShortStringHelper>(), editor, storage) { Alias = alias, Name = alias, DataTypeKey = dataType };
+
+    // An element type with the toggle, the text and the rule.
+    private async Task<ContentType> CreateElementTypeAsync(string alias, ContentVariation variations, params PropertyType[] more)
+    {
+        var type = new ContentType(this.GetRequiredService<IShortStringHelper>(), -1)
+        {
+            Alias = alias,
+            Name = alias,
+            Icon = "icon-document",
+            IsElement = true,
+            Variations = variations,
+        };
+        PropertyType toggle = this.Property(
+            "toggle",
+            Constants.PropertyEditors.Aliases.Boolean,
+            Constants.DataTypes.Guids.CheckboxGuid,
+            ValueStorageType.Integer);
+        PropertyType text = this.Property("text", Constants.PropertyEditors.Aliases.TextBox, Constants.DataTypes.Guids.TextstringGuid);
+        toggle.Variations = variations;
+        text.Variations = variations;
+        foreach (PropertyType property in more.Prepend(text).Prepend(toggle))
+        {
+            Assert.That(type.AddPropertyType(property, "content", "Content"), Is.True);
+        }
+
+        await this.CreateAsync(type);
+
+        var rules = new DocTypeRuleSet();
+        rules.Properties[text.Key] = new PropertyRules
+        {
+            MandatoryWhen = [new() { Trigger = toggle.Key, Comparison = ConditionComparison.Equals, Value = "true" }],
+        };
+        SaveRulesResult saved = await this.GetRequiredService<IDocTypeRulesService>().SaveAsync(type.Key, rules, CancellationToken.None);
+        Assert.That(saved.Status, Is.EqualTo(SaveRulesStatus.Saved), string.Join(' ', saved.Errors));
+        return type;
+    }
+
+    private async Task<DataType> CreateDataTypeAsync(string editor, object block)
+    {
+        var dataType = new DataType(
+            this.GetRequiredService<PropertyEditorCollection>()[editor]!,
+            this.GetRequiredService<IConfigurationEditorJsonSerializer>())
+        {
+            Name = $"{editor} {Guid.NewGuid()}",
+            ConfigurationData = new Dictionary<string, object> { ["blocks"] = new[] { block } },
+        };
+        Assert.That((await this.GetRequiredService<IDataTypeService>().CreateAsync(dataType, Constants.Security.SuperUserKey)).Success, Is.True);
+        return dataType;
+    }
+
+    private async Task<ContentType> CreatePageTypeAsync(string alias, ContentVariation variations, DataType blocks)
+    {
+        var type = new ContentType(this.GetRequiredService<IShortStringHelper>(), -1)
+        {
+            Alias = alias,
+            Name = alias,
+            Icon = "icon-document",
+            AllowedAsRoot = true,
+            Variations = variations,
+        };
+        Assert.That(
+            type.AddPropertyType(this.Property("blocks", blocks.EditorAlias, blocks.Key, ValueStorageType.Ntext), "content", "Content"),
+            Is.True);
+        await this.CreateAsync(type);
+        return type;
+    }
+
     private async Task CreateAsync(ContentType type)
     {
         Attempt<ContentTypeOperationStatus> created =
@@ -165,28 +289,32 @@ internal sealed class BlockPublishTests : DocTypeRulesTestBase
         Assert.That(created.Success, Is.True, created.Result.ToString());
     }
 
-    private string Blocks(params (string Text, string Always, bool Exposed)[] blocks)
+    // The paths of the validation the backoffice asks for.
+    private async Task<string[]> ValidateAsync(ContentType type, string blocks)
     {
-        var keyed = blocks.Select(block => (Key: Guid.NewGuid(), block.Text, block.Always, block.Exposed)).ToArray();
-        return JsonSerializer.Serialize(new
+        var model = new ContentCreateModel
         {
-            layout = new Dictionary<string, object>
-            {
-                [Constants.PropertyEditors.Aliases.BlockList] = keyed.Select(block => new { contentKey = block.Key }),
-            },
-            contentData = keyed.Select(block => new
-            {
-                key = block.Key,
-                contentTypeKey = this.element.Key,
-                values = new object[]
-                {
-                    new { alias = "toggle", value = "1" },
-                    new { alias = "text", value = block.Text },
-                    new { alias = "always", value = block.Always },
-                },
-            }),
-            settingsData = Array.Empty<object>(),
-            expose = keyed.Where(block => block.Exposed).Select(block => new { contentKey = block.Key, culture = (string?)null, segment = (string?)null }),
-        });
+            ContentTypeKey = type.Key,
+            ParentKey = Constants.System.RootKey,
+            Variants = type.VariesByCulture()
+                ? [new VariantModel { Culture = English, Name = "Home" }, new VariantModel { Culture = Danish, Name = "Hjem" }]
+                : [new VariantModel { Name = "Home" }],
+            Properties = [new PropertyValueModel { Alias = "blocks", Value = blocks }],
+        };
+
+        Attempt<ContentValidationResult, ContentEditingOperationStatus> answer =
+            await this.GetRequiredService<IContentEditingService>().ValidateCreateAsync(model, Constants.Security.SuperUserKey);
+
+        Assert.That(answer.Status, Is.AnyOf(ContentEditingOperationStatus.Success, ContentEditingOperationStatus.PropertyValidationError));
+        return [.. answer.Result.ValidationErrors.Select(error => error.JsonPath)];
     }
+
+    private string Blocks(params (string Text, string Always, bool Exposed)[] blocks) => TestBlock.Value(
+        Constants.PropertyEditors.Aliases.BlockList,
+        [
+            .. blocks.Select(block => new TestBlock(this.element, new("toggle", "1"), new("text", block.Text), new("always", block.Always))
+            {
+                Exposed = block.Exposed ? [null] : [],
+            }),
+        ]);
 }

@@ -256,7 +256,8 @@ internal sealed class ConditionalMandatoryValidationService : IPropertyValidatio
                 propertyType.PropertyEditorAlias,
                 property.GetValue(judged.Culture, null, false),
                 judged.Context,
-                judgeInvariant));
+                judgeInvariant,
+                content.ContentType.VariesByCulture()));
     }
 
     // The values that Umbraco's IsPropertyDataValid looks at for the impact, each with the context it uses, and the

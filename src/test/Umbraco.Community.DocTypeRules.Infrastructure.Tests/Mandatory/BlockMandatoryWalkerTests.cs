@@ -244,6 +244,89 @@ internal sealed class BlockMandatoryWalkerTests
     }
 
     /// <summary>
+    /// On a page without languages, the value of a varying property is the one the website shows: without a language or in
+    /// the default language, and the last one when there are both.
+    /// </summary>
+    /// <param name="cultures">The languages of the texts, the first of which is empty and the others filled.</param>
+    /// <param name="exposed">The languages the block is exposed in.</param>
+    /// <param name="found">Whether the text is missing.</param>
+    [TestCase(new string?[] { null }, new string?[] { null }, true)]
+    [TestCase(new string?[] { null }, new string?[] { null, English }, true)]
+    [TestCase(new string?[] { English }, new string?[] { English }, true)]
+    [TestCase(new string?[] { English }, new string?[] { null }, true)]
+    [TestCase(new string?[] { English, null }, new string?[] { null }, false)]
+    [TestCase(new string?[] { null, English }, new string?[] { null }, false)]
+    [TestCase(new string?[] { null, Danish }, new string?[] { null }, true)]
+    [TestCase(new string?[] { Danish, null }, new string?[] { null }, false)]
+    [TestCase(new string?[] { null }, new string?[] { Danish }, false)]
+    public void A_page_without_languages_has_one_value(string?[] cultures, string?[] exposed, bool found)
+    {
+        ContentType varying = this.ElementType("varying", ContentVariation.Culture, ContentVariation.Culture);
+        TestBlockValue[] texts = [.. cultures.Select((culture, index) => new TestBlockValue("text", index == 0 ? string.Empty : "filled", culture))];
+        TestBlock block = new(varying, [new("toggle", true), .. texts]) { Exposed = exposed };
+
+        Assert.That(this.HasMissingWithoutLanguages(BlockList, TestBlock.Value(BlockList, block)), Is.EqualTo(found));
+        Assert.That(this.Walker().HasMissing(BlockList, TestBlock.Value(BlockList, block), PropertyValidationContext.Empty()), Is.False);
+    }
+
+    /// <summary>
+    /// On a page without languages, the trigger is read by the same rule as the text.
+    /// </summary>
+    /// <param name="first">The language of the first toggle, which is on.</param>
+    /// <param name="second">The language of the second toggle, which is off.</param>
+    /// <param name="found">Whether the text is missing.</param>
+    [TestCase(null, Danish, true)]
+    [TestCase(English, Danish, true)]
+    [TestCase(null, English, false)]
+    [TestCase(English, null, false)]
+    [TestCase(Danish, null, false)]
+    public void A_page_without_languages_has_one_trigger(string? first, string? second, bool found)
+    {
+        ContentType varying = this.ElementType("varying", ContentVariation.Culture, ContentVariation.Culture);
+        TestBlock block = new(varying, new("toggle", true, first), new("toggle", false, second), Empty);
+
+        Assert.That(this.HasMissingWithoutLanguages(BlockList, TestBlock.Value(BlockList, block)), Is.EqualTo(found));
+    }
+
+    /// <summary>
+    /// On a page without languages, varying settings, blocks in an area and blocks in blocks are judged too.
+    /// </summary>
+    /// <param name="place">Where the empty text is.</param>
+    [Test]
+    public void A_page_without_languages_is_judged_at_every_depth([Values("settings", "area", "nested", "nested in default")] string place)
+    {
+        ContentType varying = this.ElementType("varying", ContentVariation.Culture, ContentVariation.Culture);
+        TestBlock empty = new(varying, On, Empty);
+        TestBlock block = place switch
+        {
+            "settings" => new(varying, On, Filled) { Settings = empty },
+            "area" => new(varying, On, Filled) { Area = [empty] },
+            _ => new(varying, On, Filled, new("nested", TestBlock.Value(BlockList, empty), place == "nested" ? null : English)),
+        };
+
+        Assert.That(this.HasMissingWithoutLanguages(BlockGrid, TestBlock.Value(BlockGrid, block)), Is.True);
+    }
+
+    /// <summary>
+    /// A nested value the website does not show on a page without languages does not count.
+    /// </summary>
+    [Test]
+    public void A_nested_value_of_another_language_does_not_count_without_languages()
+    {
+        ContentType varying = this.ElementType("varying", ContentVariation.Culture, ContentVariation.Culture);
+        string nested = TestBlock.Value(BlockList, new TestBlock(varying, On, Empty));
+
+        Assert.That(
+            this.HasMissingWithoutLanguages(BlockList, TestBlock.Value(BlockList, new TestBlock(varying, new TestBlockValue("nested", nested, Danish)))),
+            Is.False);
+        Assert.That(
+            this.HasMissingWithoutLanguages(
+                BlockList,
+                TestBlock.Value(BlockList, new TestBlock(varying, new("nested", nested, English), new("nested", null)))),
+            Is.False);
+    }
+
+    /// <summary>
     /// Umbraco validates an invariant property in a block only with the default language, or when every language may edit
     /// it. When the whole page is published it counts.
     /// </summary>
@@ -450,6 +533,9 @@ internal sealed class BlockMandatoryWalkerTests
 
     private string[] Paths(string editor, object? value, PropertyValidationContext? context = null) =>
         [.. this.Find(editor, value, context).Select(finding => finding.JsonPath)];
+
+    private bool HasMissingWithoutLanguages(string editor, string value) =>
+        this.Walker().HasMissing(editor, value, PropertyValidationContext.Empty(), hasLanguages: false);
 
     private void AssertNothing(string editor, object? value)
     {

@@ -10,6 +10,10 @@
     <None Update="appsettings.Tests.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="../Umbraco.Community.DocTypeRules.Infrastructure.Tests/Mandatory/TestBlock*.cs" LinkBase="Mandatory" />
+  </ItemGroup>
+
   <!--
     UmbracoTestServerTestBase uses WebApplicationFactory<UmbracoTestServerTestBase>, which requires a deps.json named
     after the assembly of that type (Umbraco.Tests.Integration) next to the test assembly. The test project's own
