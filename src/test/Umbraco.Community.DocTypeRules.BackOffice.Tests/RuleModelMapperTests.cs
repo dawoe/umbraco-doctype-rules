@@ -179,4 +179,36 @@ internal sealed class RuleModelMapperTests
             warnings.Select(w => (w.Code, w.Message, w.PropertyKey, w.ContainerKey)),
             Is.EqualTo(new (string, string, Guid?, Guid?)[] { ("one", "One.", property, null), ("two", "Two.", null, container) }));
     }
+
+    /// <summary>
+    /// The conditions of a property are kept from request to response; none stays none.
+    /// </summary>
+    /// <param name="hasConditions">Whether the property has conditions.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ShowWhen_maps_in_both_directions(bool hasConditions)
+    {
+        var property = Guid.NewGuid();
+        var trigger = Guid.NewGuid();
+        List<RuleConditionModel>? showWhen = hasConditions
+            ?
+            [
+                new() { Trigger = trigger, Comparison = ConditionComparison.NotContains, Value = "abc" },
+                new() { Trigger = trigger, Comparison = ConditionComparison.IsNotEmpty },
+            ]
+            : null;
+        var model = new RuleSetModel { Properties = new() { [property] = new() { ShowWhen = showWhen } } };
+
+        DocTypeRuleSet rules = RuleModelMapper.ToRules(model);
+        PropertyRulesModel response = RuleModelMapper.ToResponse(rules, []).Rules.Properties[property];
+
+        (Guid, ConditionComparison, string?)[]? expected = hasConditions
+            ? [(trigger, ConditionComparison.NotContains, "abc"), (trigger, ConditionComparison.IsNotEmpty, null)]
+            : null;
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.Properties[property].ShowWhen?.Select(c => (c.Trigger, c.Comparison, c.Value)), Is.EqualTo(expected));
+            Assert.That(response.ShowWhen?.Select(c => (c.Trigger, c.Comparison, c.Value)), Is.EqualTo(expected));
+        });
+    }
 }

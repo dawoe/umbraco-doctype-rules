@@ -11,6 +11,12 @@ namespace Umbraco.Community.DocTypeRules.Core.Rules;
 internal sealed class PropertyRules
 {
     /// <summary>
+    /// Gets or sets the conditions that must hold for the property to show.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RuleCondition>? ShowWhen { get; set; }
+
+    /// <summary>
     /// Gets or sets the members this version does not know.
     /// </summary>
     [JsonExtensionData]
@@ -21,5 +27,5 @@ internal sealed class PropertyRules
     /// into account here, or a set holding only that member is deleted instead of saved.
     /// </summary>
     [JsonIgnore]
-    public bool IsEmpty => this.Extra is null || this.Extra.Count == 0;
+    public bool IsEmpty => this.ShowWhen is null && (this.Extra is null || this.Extra.Count == 0);
 }

@@ -1,5 +1,6 @@
 // Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Umbraco.Community.DocTypeRules.Core.Rules;
@@ -316,6 +317,61 @@ internal sealed class RuleSetSerializerTests
         {
             Assert.That(this.serializer.TryDeserialize(json, out DocTypeRuleSet? rules, out _), Is.False);
             Assert.That(rules, Is.Null);
+        });
+    }
+
+    /// <summary>
+    /// The conditions of a property survive a round trip as a typed member.
+    /// </summary>
+    [Test]
+    public void ShowWhen_round_trips()
+    {
+        const string json = """{"schemaVersion":1,"document":{},"properties":{"0f8fad5b-d9cb-469f-a165-70867728950e":{"showWhen":[{"trigger":"7c9e6679-7425-40de-944b-e07fc1f90ae7","comparison":"equals","value":"abc"}]}},"containers":{}}""";
+
+        DocTypeRuleSet set = this.serializer.Deserialize(json, Guid.NewGuid());
+
+        PropertyRules rules = set.Properties[new Guid(PropertyKey)];
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.ShowWhen, Has.Count.EqualTo(1));
+            Assert.That(rules.ShowWhen![0].Trigger, Is.EqualTo(new Guid("7c9e6679-7425-40de-944b-e07fc1f90ae7")));
+            Assert.That(rules.ShowWhen[0].Comparison, Is.EqualTo(ConditionComparison.Equals));
+            Assert.That(rules.ShowWhen[0].Value, Is.EqualTo("abc"));
+            Assert.That(rules.Extra, Is.Null);
+            Assert.That(this.serializer.Serialize(set), Is.EqualTo(json));
+        });
+    }
+
+    /// <summary>
+    /// A condition is data.
+    /// </summary>
+    [Test]
+    public void ShowWhen_makes_the_section_not_empty()
+    {
+        var rules = new PropertyRules
+        {
+            ShowWhen = [new RuleCondition { Trigger = Guid.NewGuid(), Comparison = ConditionComparison.IsEmpty }],
+        };
+
+        Assert.That(rules.IsEmpty, Is.False);
+    }
+
+    /// <summary>
+    /// A condition that cannot be read makes the stored value unreadable, never another condition.
+    /// </summary>
+    /// <param name="condition">The stored condition.</param>
+    [TestCase("""{"trigger":"7c9e6679-7425-40de-944b-e07fc1f90ae7","comparison":"sometimes"}""")]
+    [TestCase("""{"trigger":"7c9e6679-7425-40de-944b-e07fc1f90ae7","comparison":0}""")]
+    [TestCase("""{"comparison":"equals","value":"abc"}""")]
+    public void An_unreadable_condition_makes_the_row_unreadable(string condition)
+    {
+        string json = "{\"properties\":{\"" + PropertyKey + "\":{\"showWhen\":[" + condition + "]}}}";
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(this.serializer.TryDeserialize(json, out DocTypeRuleSet? rules, out Exception? error), Is.False);
+            Assert.That(rules, Is.Null);
+            Assert.That(error, Is.InstanceOf<JsonException>());
         });
     }
 

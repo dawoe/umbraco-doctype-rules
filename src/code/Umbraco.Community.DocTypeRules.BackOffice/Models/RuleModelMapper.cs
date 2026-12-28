@@ -30,7 +30,11 @@ internal static class RuleModelMapper
         },
         Properties = model.Properties
             .Where(pair => pair.Value is not null)
-            .ToDictionary(pair => pair.Key, pair => new PropertyRules { Extra = pair.Value.Extra }),
+            .ToDictionary(pair => pair.Key, pair => new PropertyRules
+                {
+                    ShowWhen = pair.Value.ShowWhen?.ConvertAll(c => new RuleCondition { Trigger = c.Trigger, Comparison = c.Comparison, Value = c.Value }),
+                    Extra = pair.Value.Extra,
+                }),
         Containers = model.Containers
             .Where(pair => pair.Value is not null)
             .ToDictionary(pair => pair.Key, pair => new ContainerRules { Extra = pair.Value.Extra }),
@@ -95,7 +99,11 @@ internal static class RuleModelMapper
     };
 
     private static Dictionary<Guid, PropertyRulesModel> ToModels(Dictionary<Guid, PropertyRules> sections) =>
-        sections.ToDictionary(pair => pair.Key, pair => new PropertyRulesModel { Extra = pair.Value.Extra });
+        sections.ToDictionary(pair => pair.Key, pair => new PropertyRulesModel
+        {
+            ShowWhen = pair.Value.ShowWhen?.ConvertAll(c => new RuleConditionModel { Trigger = c.Trigger, Comparison = c.Comparison, Value = c.Value }),
+            Extra = pair.Value.Extra,
+        });
 
     private static Dictionary<Guid, ContainerRulesModel> ToModels(Dictionary<Guid, ContainerRules> sections) =>
         sections.ToDictionary(pair => pair.Key, pair => new ContainerRulesModel { Extra = pair.Value.Extra });

@@ -11,6 +11,12 @@ namespace Umbraco.Community.DocTypeRules.BackOffice.Models;
 internal sealed class PropertyRulesModel
 {
     /// <summary>
+    /// Gets or sets the conditions that must hold for the property to show.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RuleConditionModel>? ShowWhen { get; set; }
+
+    /// <summary>
     /// Gets or sets the members this version does not know; they are stored and returned unchanged.
     /// </summary>
     [JsonExtensionData]
