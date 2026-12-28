@@ -3,9 +3,14 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Umbraco.Cms.Core.Cache.PropertyEditors;
+using Umbraco.Cms.Core.Configuration.Models;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.Validation;
 using Umbraco.Cms.Core.PropertyEditors;
+using Umbraco.Cms.Core.PropertyEditors.Validation;
+using Umbraco.Cms.Core.Serialization;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Community.DocTypeRules.Core.Conditions;
 using Umbraco.Community.DocTypeRules.Core.Rules;
@@ -17,7 +22,7 @@ namespace Umbraco.Community.DocTypeRules.Infrastructure.Mandatory;
 
 /// <summary>
 /// Umbraco's property validation, which every publish goes through, with the "mandatory when" rules added: a page is not
-/// valid while a property is empty that a rule makes mandatory.
+/// valid while a property is empty that a rule makes mandatory, on the page itself or in a block.
 /// </summary>
 internal sealed class ConditionalMandatoryValidationService : IPropertyValidationService
 {
@@ -104,23 +109,128 @@ internal sealed class ConditionalMandatoryValidationService : IPropertyValidatio
     public IEnumerable<ValidationResult> ValidatePropertyValue(
         IPropertyType propertyType,
         object? postedValue,
-        PropertyValidationContext validationContext) =>
-        this.inner.ValidatePropertyValue(propertyType, postedValue, validationContext);
+        PropertyValidationContext validationContext)
+    {
+        IEnumerable<ValidationResult> found = this.inner.ValidatePropertyValue(propertyType, postedValue, validationContext);
+        if (!BlockMandatoryWalker.IsBlockEditor(propertyType.PropertyEditorAlias))
+        {
+            return found;
+        }
+
+        // Outside the try: an exception of Umbraco's own validation is not ours to hide.
+        ValidationResult[] results = [.. found];
+        try
+        {
+            return this.FindInBlocks(propertyType, postedValue, validationContext, results) is { } missing
+                ? [.. results, missing]
+                : results;
+        }
+        catch (Exception ex)
+        {
+            this.services.GetRequiredService<ILogger<ConditionalMandatoryValidationService>>().LogError(
+                ex,
+                "Doctype Rules: checking \"mandatory when\" failed for the blocks in property {PropertyAlias} ({PropertyTypeKey}); Umbraco's own validation decides.",
+                propertyType.Alias,
+                propertyType.Key);
+            return results;
+        }
+    }
+
+    // The paths Umbraco's controller would add to its answer (JsonPathValidator is internal): those with a message.
+    private static HashSet<string> ReportedPaths(IEnumerable<ValidationResult> results)
+    {
+        HashSet<string> paths = [];
+        foreach (ValidationResult result in results)
+        {
+            Collect(result, string.Empty);
+        }
+
+        return paths;
+
+        void Collect(ValidationResult result, string path)
+        {
+            if (result is not INestedValidationResults nested)
+            {
+                return;
+            }
+
+            if (result is IJsonPathValidationResult { JsonPath: var own })
+            {
+                path = path.Length == 0 ? own : $"{path}.{own}";
+            }
+
+            if (nested.ValidationResults.Any(child => !string.IsNullOrWhiteSpace(child.ErrorMessage)))
+            {
+                paths.Add(path);
+            }
+
+            foreach (ValidationResult child in nested.ValidationResults)
+            {
+                Collect(child, path);
+            }
+        }
+    }
+
+    private NestedValidationResults? FindInBlocks(
+        IPropertyType propertyType,
+        object? value,
+        PropertyValidationContext context,
+        ValidationResult[] results)
+    {
+        if (!this.rules.Value.IsAnyStored())
+        {
+            return null;
+        }
+
+        // Umbraco drops a message about the value itself, such as too many blocks, once there is a path beside it
+        // (ContentValidationServiceBase.ValidateProperty). The value is refused already, so its message stays.
+        HashSet<string> reported = ReportedPaths(results);
+        if (results.Length > 0 && reported.Count == 0)
+        {
+            return null;
+        }
+
+        IReadOnlyList<BlockFinding> findings = this.CreateWalker(new MandatoryRulesLookup(this.rules.Value))
+            .Find(propertyType.PropertyEditorAlias, value, context, reported);
+        if (findings.Count == 0)
+        {
+            return null;
+        }
+
+        var missing = new NestedValidationResults();
+        foreach (BlockFinding finding in findings)
+        {
+            var atPath = new NestedJsonPathValidationResults(finding.JsonPath);
+            foreach (ValidationResult result in finding.Results)
+            {
+                atPath.ValidationResults.Add(result);
+            }
+
+            missing.ValidationResults.Add(atPath);
+        }
+
+        return missing;
+    }
 
     private IProperty[] FindMissing(IContent content, IProperty[] alreadyInvalid, CultureImpact impact)
     {
-        IReadOnlyDictionary<Guid, EffectivePropertyRules> found = this.rules.Value.Get(content.ContentType.Key);
-        if (found.Count == 0)
+        if (!this.rules.Value.IsAnyStored())
         {
             return [];
         }
 
+        var lookup = new MandatoryRulesLookup(this.rules.Value);
+        IReadOnlyDictionary<Guid, EffectivePropertyRules> found = lookup.Get(content.ContentType.Key);
+        var walker = new Lazy<BlockMandatoryWalker>(() => this.CreateWalker(lookup));
         return
         [
             .. content.Properties.Where(property =>
-                found.TryGetValue(property.PropertyType.Key, out EffectivePropertyRules? propertyRules)
-                && !alreadyInvalid.Contains(property)
-                && this.IsMissing(content, property, propertyRules, impact)),
+                !alreadyInvalid.Contains(property)
+                && ((found.TryGetValue(property.PropertyType.Key, out EffectivePropertyRules? propertyRules)
+                        && this.IsMissing(content, property, propertyRules, impact))
+                    || (BlockMandatoryWalker.IsBlockEditor(property.PropertyType.PropertyEditorAlias)
+                        && !lookup.HasFailed
+                        && this.IsMissingInBlocks(content, property, walker.Value, impact)))),
         ];
     }
 
@@ -131,6 +241,22 @@ internal sealed class ConditionalMandatoryValidationService : IPropertyValidatio
         return this.ValuesToJudge(content, property.PropertyType, varies, impact).Any(judged =>
             ConditionalMandatory.IsMandatory(propertyRules, judged.Culture, (alias, culture) => content.GetValue(alias, culture, null, false))
             && this.valueCheck.Value.Missing(property.PropertyType, property.GetValue(judged.Culture, null, false), judged.Context).Count > 0);
+    }
+
+    private bool IsMissingInBlocks(IContent content, IProperty property, BlockMandatoryWalker walker, CultureImpact impact)
+    {
+        IPropertyType propertyType = property.PropertyType;
+        bool varies = propertyType.VariesByCulture();
+
+        // Umbraco publishes a shared block value per language: the values in it without a language stay as they were,
+        // unless the invariant values of the page go live too.
+        bool judgeInvariant = varies || !impact.ImpactsExplicitCulture || this.JudgesInvariantValues(content, impact);
+        return this.ValuesToJudge(content, propertyType, varies, impact).Any(judged =>
+            walker.HasMissing(
+                propertyType.PropertyEditorAlias,
+                property.GetValue(judged.Culture, null, false),
+                judged.Context,
+                judgeInvariant));
     }
 
     // The values that Umbraco's IsPropertyDataValid looks at for the impact, each with the context it uses, and the
@@ -169,10 +295,12 @@ internal sealed class ConditionalMandatoryValidationService : IPropertyValidatio
             return [(null, merged)];
         }
 
-        return impact.ImpactsAlsoInvariantProperties || !content.Published || this.IsDefaultLanguage(impact.Culture)
-            ? [(null, PropertyValidationContext.Empty())]
-            : [];
+        return this.JudgesInvariantValues(content, impact) ? [(null, PropertyValidationContext.Empty())] : [];
     }
+
+    // With an explicit language: whether the values without a language are judged with it.
+    private bool JudgesInvariantValues(IContent content, CultureImpact impact) =>
+        impact.ImpactsAlsoInvariantProperties || !content.Published || this.IsDefaultLanguage(impact.Culture);
 
     // Umbraco's publish of a page passes "is mandatory" for "is default" (ContentService.StrategyCanPublish), so the impact
     // does not tell. The invariant values do go live with the default language.
@@ -186,6 +314,14 @@ internal sealed class ConditionalMandatoryValidationService : IPropertyValidatio
         this.services.GetRequiredService<IRuntimeState>(),
         this.services.GetRequiredService<RulesStartupState>(),
         this.services.GetRequiredService<ILogger<ConditionalMandatoryRules>>());
+
+    private BlockMandatoryWalker CreateWalker(MandatoryRulesLookup lookup) => new(
+        lookup,
+        this.valueCheck.Value,
+        this.services.GetRequiredService<IBlockEditorElementTypeCache>(),
+        this.services.GetRequiredService<IJsonSerializer>(),
+        this.services.GetRequiredService<ILanguageService>(),
+        this.services.GetRequiredService<IOptions<ContentSettings>>());
 
     private MandatoryValueCheck CreateValueCheck() => new(
         this.inner,

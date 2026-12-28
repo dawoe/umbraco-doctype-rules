@@ -7,11 +7,15 @@ using Microsoft.Extensions.Options;
 using Moq;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Cache;
+using Umbraco.Cms.Core.Cache.PropertyEditors;
 using Umbraco.Cms.Core.Configuration.Models;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.Validation;
 using Umbraco.Cms.Core.PropertyEditors;
+using Umbraco.Cms.Core.PropertyEditors.Validation;
+using Umbraco.Cms.Core.Serialization;
 using Umbraco.Cms.Core.Services;
+using Umbraco.Cms.Infrastructure.Serialization;
 using Umbraco.Community.DocTypeRules.Core.Conditions;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Mandatory;
@@ -22,12 +26,13 @@ using static Umbraco.Community.DocTypeRules.Infrastructure.Tests.Conditions.Cond
 namespace Umbraco.Community.DocTypeRules.Infrastructure.Tests.Mandatory;
 
 /// <summary>
-/// Tests for <see cref="ConditionalMandatoryValidationService"/>. The page has a toggle <c>toggle</c> and a text
-/// <c>text</c> that is mandatory while the toggle is on.
+/// Tests for <see cref="ConditionalMandatoryValidationService"/>. The page has a toggle <c>toggle</c>, a text
+/// <c>text</c> that is mandatory while the toggle is on, and a block list <c>blocks</c> with the same two in each block.
 /// </summary>
 [TestFixture]
 internal sealed class ConditionalMandatoryValidationServiceTests
 {
+    private const string BlockList = Constants.PropertyEditors.Aliases.BlockList;
     private const string TextEditor = "Umbraco.TextBox";
     private const string Danish = "da";
     private const string English = "en-US";
@@ -48,6 +53,10 @@ internal sealed class ConditionalMandatoryValidationServiceTests
     private EffectivePropertyRules rules = null!;
     private IProperty toggle = null!;
     private IProperty text = null!;
+    private IProperty blocks = null!;
+    private ContentType element = null!;
+    private EffectivePropertyRules elementRules = null!;
+    private Mock<IBlockEditorElementTypeCache> elementTypes = null!;
     private bool hasRules;
     private string? otherProblem;
 
@@ -100,6 +109,15 @@ internal sealed class ConditionalMandatoryValidationServiceTests
                 return string.IsNullOrEmpty(value as string) ? results.Append(new ValidationResult("missing")) : results;
             });
 
+        this.element = Type("element");
+        Add(this.element, "toggle", "Umbraco.TrueFalse");
+        IPropertyType elementText = Add(this.element, "text", TextEditor);
+        this.elementRules = new EffectivePropertyRules { MandatoryWhen = [Condition(ConditionComparison.Equals, "true")] };
+        this.elementTypes = new Mock<IBlockEditorElementTypeCache>();
+        this.elementTypes
+            .Setup(e => e.GetMany(It.IsAny<IEnumerable<Guid>>()))
+            .Returns((IEnumerable<Guid> keys) => new[] { this.element }.Where(type => keys.Contains(type.Key)));
+
         this.CreatePage(textVaries: false, toggleVaries: false);
 
         this.rulesService = new Mock<IDocTypeRulesService>();
@@ -107,6 +125,11 @@ internal sealed class ConditionalMandatoryValidationServiceTests
             .Setup(s => s.GetEffectiveAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> keys, IReadOnlyCollection<string> _, CancellationToken _) =>
             {
+                if (keys.Single() == this.element.Key)
+                {
+                    return [new EffectiveRules(this.element.Key, new DocumentRules(), new() { [elementText.Key] = this.elementRules }, [])];
+                }
+
                 Dictionary<Guid, EffectivePropertyRules> properties = this.hasRules ? new() { [this.text.PropertyType.Key] = this.rules } : [];
                 return [new EffectiveRules(keys.Single(), new DocumentRules(), properties, [])];
             });
@@ -553,6 +576,193 @@ internal sealed class ConditionalMandatoryValidationServiceTests
             Throws.InvalidOperationException.With.Message.EqualTo("Umbraco"));
     }
 
+    /// <summary>
+    /// What Umbraco finds in a block value stays first and as it is; the empty text is added with its path.
+    /// </summary>
+    [Test]
+    public void An_empty_text_in_a_block_is_added_to_the_results()
+    {
+        NestedValidationResults found = Reported("contentData[0].values[0].value", "wrong");
+        this.OriginalFinds(found);
+
+        ValidationResult[] results = this.ValidateBlocks(this.Blocks());
+
+        Assert.That(results, Has.Length.EqualTo(2));
+        Assert.That(results[0], Is.SameAs(found));
+        var added = (NestedJsonPathValidationResults)((INestedValidationResults)results[1]).ValidationResults.Single();
+        Assert.That(added.JsonPath, Is.EqualTo("contentData[0].values[1].value"));
+        Assert.That(added.ValidationResults.Select(r => r.ErrorMessage), Is.EqualTo(new[] { "missing" }));
+    }
+
+    /// <summary>
+    /// A path Umbraco reported is not reported again, but one that only leads to another path is not a report.
+    /// </summary>
+    /// <param name="deeper">Whether the report is about a value further down.</param>
+    [Test]
+    public void A_path_the_original_reported_is_not_added([Values] bool deeper)
+    {
+        NestedValidationResults found = Reported("contentData[0].values[1].value", "wrong");
+        if (deeper)
+        {
+            found = new NestedValidationResults();
+            var outer = new NestedJsonPathValidationResults("contentData[0].values[1].value");
+            outer.ValidationResults.Add(Reported("contentData[0].values[0].value", "wrong"));
+            found.ValidationResults.Add(outer);
+        }
+
+        this.OriginalFinds(found);
+
+        Assert.That(this.ValidateBlocks(this.Blocks()), Has.Length.EqualTo(deeper ? 2 : 1));
+    }
+
+    /// <summary>
+    /// Umbraco drops a message about the whole value when there is a path beside it, so nothing is added then.
+    /// </summary>
+    [Test]
+    public void A_message_about_the_whole_value_is_kept()
+    {
+        var found = new ValidationResult("too many blocks");
+        this.OriginalFinds(found);
+
+        Assert.That(this.ValidateBlocks(this.Blocks()), Is.EqualTo(new[] { found }));
+    }
+
+    /// <summary>
+    /// Nothing is added for a text box, for a filled text, and on a site without the rule.
+    /// </summary>
+    [Test]
+    public void Nothing_is_added_without_a_missing_text()
+    {
+        this.OriginalFinds();
+
+        Assert.That(this.ValidateBlocks(this.Blocks("filled")), Is.Empty);
+        Assert.That(this.Service().ValidatePropertyValue(this.text.PropertyType, this.Blocks(), PropertyValidationContext.Empty()), Is.Empty);
+
+        this.store.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new Dictionary<Guid, DocTypeRuleSet?>());
+        this.elementTypes.Invocations.Clear();
+        Assert.That(this.ValidateBlocks(this.Blocks()), Is.Empty);
+        this.blocks.SetValue(this.Blocks());
+        this.AssertValid(Impacts.ImpactInvariant());
+        this.elementTypes.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
+    /// A failing check of the blocks is logged once with the property, and Umbraco's results stand.
+    /// </summary>
+    [Test]
+    public void A_failing_check_of_blocks_leaves_the_results()
+    {
+        NestedValidationResults found = Reported("contentData[0].values[0].value", "wrong");
+        this.OriginalFinds(found);
+        this.elementTypes.Setup(e => e.GetMany(It.IsAny<IEnumerable<Guid>>())).Throws(new InvalidOperationException("broken"));
+
+        Assert.That(this.ValidateBlocks(this.Blocks()), Is.EqualTo(new[] { found }));
+        this.VerifyErrors(this.logger, Times.Once(), this.blocks.PropertyType.Key.ToString());
+    }
+
+    /// <summary>
+    /// An exception of Umbraco's validation of a block value is not hidden, also when it comes while the results are read.
+    /// </summary>
+    [Test]
+    public void An_exception_of_the_original_about_blocks_propagates()
+    {
+        static IEnumerable<ValidationResult> Broken()
+        {
+            yield return new ValidationResult("first");
+            throw new InvalidOperationException("Umbraco");
+        }
+
+        this.original
+            .Setup(o => o.ValidatePropertyValue(It.IsAny<IPropertyType>(), It.IsAny<object?>(), It.IsAny<PropertyValidationContext>()))
+            .Returns(Broken());
+
+        Assert.That(() => this.ValidateBlocks(this.Blocks()), Throws.InvalidOperationException.With.Message.EqualTo("Umbraco"));
+    }
+
+    /// <summary>
+    /// A page whose only problem is in a block cannot be published, and the block property is listed once.
+    /// </summary>
+    /// <param name="value">The text in the block.</param>
+    /// <param name="valid">Whether the page can be published.</param>
+    [TestCase("", false)]
+    [TestCase("filled", true)]
+    public void A_page_with_an_empty_text_in_a_block_is_invalid(string value, bool valid)
+    {
+        this.blocks.SetValue(this.Blocks(value));
+
+        foreach (CultureImpact impact in new[] { Impacts.ImpactInvariant(), Impacts.ImpactAll(), Impacts.ImpactExplicit(Danish, true) })
+        {
+            bool answer = this.Service().IsPropertyDataValid(this.content.Object, out IProperty[] invalid, impact);
+
+            Assert.That(answer, Is.EqualTo(valid));
+            Assert.That(invalid, valid ? Is.Empty : Is.EqualTo(new[] { this.blocks }));
+        }
+    }
+
+    /// <summary>
+    /// The invariant values in a shared block value are judged when the invariant values of the page are.
+    /// </summary>
+    /// <param name="language">The published language.</param>
+    /// <param name="published">Whether the page is published already.</param>
+    /// <param name="valid">Whether the language can be published.</param>
+    [TestCase(English, true, false)]
+    [TestCase(Danish, true, true)]
+    [TestCase(Danish, false, false)]
+    public void Invariant_values_in_blocks_are_judged_like_those_of_the_page(string language, bool published, bool valid)
+    {
+        this.content.SetupGet(c => c.Published).Returns(published);
+        CultureImpact impact = Impacts.ImpactExplicit(language, false);
+
+        this.Toggle(true);
+        Assert.That(this.Service().IsPropertyDataValid(this.content.Object, out _, impact), Is.EqualTo(valid), "page");
+
+        this.Toggle(false);
+        this.blocks.SetValue(this.Blocks());
+        Assert.That(this.Service().IsPropertyDataValid(this.content.Object, out _, impact), Is.EqualTo(valid), "block");
+    }
+
+    /// <summary>
+    /// A block value per language is judged with its own language only, whatever the default language is.
+    /// </summary>
+    [Test]
+    public void A_block_value_per_language_is_judged_with_that_language()
+    {
+        this.CreatePage(textVaries: false, toggleVaries: false, blocksVary: true);
+        this.content.SetupGet(c => c.Published).Returns(true);
+        this.blocks.SetValue(this.Blocks(), Danish);
+        this.blocks.SetValue(this.Blocks("filled"), English);
+
+        Assert.That(this.Service().IsPropertyDataValid(this.content.Object, out _, Impacts.ImpactExplicit(Danish, false)), Is.False);
+        this.AssertValid(Impacts.ImpactExplicit(English, true));
+    }
+
+    /// <summary>
+    /// Rules that cannot be read are logged once, also when the page has blocks.
+    /// </summary>
+    [Test]
+    public void Unreadable_rules_are_logged_once_for_a_page_with_blocks()
+    {
+        this.Toggle(true);
+        this.blocks.SetValue(this.Blocks());
+        this.rulesService
+            .Setup(s => s.GetEffectiveAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("no table"));
+
+        this.AssertValid(Impacts.ImpactInvariant());
+
+        this.VerifyErrors(this.rulesLogger, Times.Once());
+        this.VerifyErrors(this.logger, Times.Never());
+    }
+
+    private static NestedValidationResults Reported(string path, string message)
+    {
+        var atPath = new NestedJsonPathValidationResults(path);
+        atPath.ValidationResults.Add(new ValidationResult(message));
+        var results = new NestedValidationResults();
+        results.ValidationResults.Add(atPath);
+        return results;
+    }
+
     private static EffectiveCondition Condition(ConditionComparison comparison, string? value, string trigger = "toggle") => new()
     {
         TriggerAlias = trigger,
@@ -561,7 +771,7 @@ internal sealed class ConditionalMandatoryValidationServiceTests
         Value = value,
     };
 
-    private void CreatePage(bool textVaries, bool toggleVaries)
+    private void CreatePage(bool textVaries, bool toggleVaries, bool blocksVary = false)
     {
         static ContentVariation Variation(bool varies) => varies ? ContentVariation.Culture : ContentVariation.Nothing;
 
@@ -569,12 +779,13 @@ internal sealed class ConditionalMandatoryValidationServiceTests
         this.toggle = new Property(Add(type, "toggle", "Umbraco.TrueFalse", Variation(toggleVaries)));
         this.text = new Property(Add(type, "text", TextEditor, Variation(textVaries)));
         this.text.PropertyType.DataTypeKey = Guid.NewGuid();
+        this.blocks = new Property(Add(type, "blocks", BlockList, Variation(blocksVary)));
         EffectiveCondition condition = Condition(ConditionComparison.Equals, "true");
         condition.VariesByCulture = textVaries;
         condition.TriggerVariesByCulture = toggleVaries;
         this.rules = new EffectivePropertyRules { MandatoryWhen = [condition] };
 
-        var properties = new PropertyCollection([this.toggle, this.text]);
+        var properties = new PropertyCollection([this.toggle, this.text, this.blocks]);
         this.content = new Mock<IContent>();
         this.content.SetupGet(c => c.Key).Returns(Guid.NewGuid());
         this.content.SetupGet(c => c.ContentType).Returns(Mock.Of<ISimpleContentType>(t => t.Key == type.Key));
@@ -586,6 +797,26 @@ internal sealed class ConditionalMandatoryValidationServiceTests
                 properties.TryGetValue(alias, out IProperty? property) ? property.GetValue(culture, segment, published) : null);
     }
 
+    private string Blocks(string value = "") =>
+        TestBlock.Value(BlockList, new TestBlock(this.element, new("toggle", true), new("text", value)));
+
+    private ValidationResult[] ValidateBlocks(string value)
+    {
+        var context = new PropertyValidationContext
+        {
+            Culture = null,
+            Segment = null,
+            CulturesBeingValidated = [English],
+            SegmentsBeingValidated = [],
+        };
+        return [.. this.Service().ValidatePropertyValue(this.blocks.PropertyType, value, context)];
+    }
+
+    private void OriginalFinds(params ValidationResult[] results) =>
+        this.original
+            .Setup(o => o.ValidatePropertyValue(It.IsAny<IPropertyType>(), It.IsAny<object?>(), It.IsAny<PropertyValidationContext>()))
+            .Returns(results);
+
     private void Toggle(bool on, string? culture = null) => this.toggle.SetValue(on ? "1" : "0", culture);
 
     private void OriginalAnswers(bool valid, params IProperty[] invalid) =>
@@ -593,6 +824,11 @@ internal sealed class ConditionalMandatoryValidationServiceTests
 
     private ConditionalMandatoryValidationService Service(Func<IServiceProvider, IDocTypeRulesService>? getRules = null)
     {
+        var blockEditor = new Mock<IDataEditor>();
+        blockEditor.SetupGet(e => e.Alias).Returns(BlockList);
+        blockEditor
+            .Setup(e => e.CanMergePartialPropertyValues(It.IsAny<IPropertyType>()))
+            .Returns((IPropertyType type) => type.Variations == ContentVariation.Nothing);
         var services = new ServiceCollection();
         services.AddTransient(getRules ?? (_ => this.rulesService.Object));
         services.AddSingleton(Mock.Of<IRuntimeState>(r => r.Level == RuntimeLevel.Run && r.Reason == RuntimeLevelReason.Run));
@@ -602,7 +838,10 @@ internal sealed class ConditionalMandatoryValidationServiceTests
             new AppCaches(new ObjectCacheAppCache(), NoAppCache.Instance, new IsolatedCaches(_ => NoAppCache.Instance))));
         services.AddSingleton(this.languages.Object);
         services.AddSingleton(this.dataTypes.Object);
-        services.AddSingleton(new PropertyEditorCollection(new DataEditorCollection(() => [this.editor.Object])));
+        services.AddSingleton(new PropertyEditorCollection(new DataEditorCollection(() => [this.editor.Object, blockEditor.Object])));
+        services.AddSingleton(this.elementTypes.Object);
+        services.AddSingleton<IJsonSerializer>(new SystemTextJsonSerializer(new DefaultJsonSerializerEncoderFactory()));
+        services.AddSingleton(Options.Create(new ContentSettings()));
         services.AddSingleton(this.logger.Object);
         services.AddSingleton(this.rulesLogger.Object);
         return new ConditionalMandatoryValidationService(this.original.Object, services.BuildServiceProvider());

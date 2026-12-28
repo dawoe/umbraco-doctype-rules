@@ -32,32 +32,72 @@ internal sealed class ConditionalMandatoryRules(
     private volatile Snapshot? snapshot;
 
     /// <summary>
+    /// Answers whether any document type of the site has a stored "mandatory when" rule. Without one there is nothing to
+    /// check, not even in the blocks of a page.
+    /// </summary>
+    /// <returns>Whether there is a rule; false while Umbraco starts and when the rules cannot be read.</returns>
+    public bool IsAnyStored()
+    {
+        if (startup.IsStarting(runtimeState))
+        {
+            return false;
+        }
+
+        try
+        {
+            return this.ReadIsAnyStored();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(
+                ex,
+                "Doctype Rules: the stored rules cannot be read, so no property is mandatory through \"mandatory when\".");
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Gets the effective rules of the properties of a document type that a rule can make mandatory.
     /// </summary>
     /// <param name="contentTypeKey">The key of the document type or element type.</param>
     /// <returns>The rules by property type key; empty while Umbraco starts and when they cannot be read.</returns>
     public IReadOnlyDictionary<Guid, EffectivePropertyRules> Get(Guid contentTypeKey)
     {
+        this.TryGet(contentTypeKey, out IReadOnlyDictionary<Guid, EffectivePropertyRules> rules);
+        return rules;
+    }
+
+    /// <summary>
+    /// Does what <see cref="Get"/> does, and tells whether the rules could be read.
+    /// </summary>
+    /// <param name="contentTypeKey">The key of the document type or element type.</param>
+    /// <param name="found">The rules by property type key; empty while Umbraco starts and when they cannot be read.</param>
+    /// <returns>False when the rules cannot be read, which is logged.</returns>
+    public bool TryGet(Guid contentTypeKey, out IReadOnlyDictionary<Guid, EffectivePropertyRules> found)
+    {
+        found = FrozenDictionary<Guid, EffectivePropertyRules>.Empty;
+
         // Package migrations can publish content before the rules table is there.
         if (startup.IsStarting(runtimeState))
         {
-            return FrozenDictionary<Guid, EffectivePropertyRules>.Empty;
+            return true;
         }
 
         try
         {
-            if (!this.IsAnyStored())
+            if (!this.ReadIsAnyStored())
             {
-                return FrozenDictionary<Guid, EffectivePropertyRules>.Empty;
+                return true;
             }
 
             // Umbraco's validation is synchronous. The rules are the same for everyone, so no user groups.
             IReadOnlyList<EffectiveRules> effective =
                 service.Value.GetEffectiveAsync([contentTypeKey], [], CancellationToken.None).GetAwaiter().GetResult();
-            return effective
+            found = effective
                 .SelectMany(rules => rules.Properties)
                 .Where(pair => pair.Value.MandatoryWhen is { Count: > 0 })
                 .ToDictionary(pair => pair.Key, pair => pair.Value);
+            return true;
         }
         catch (Exception ex)
         {
@@ -65,12 +105,11 @@ internal sealed class ConditionalMandatoryRules(
                 ex,
                 "Doctype Rules: the rules of document type {DocumentTypeKey} cannot be read, so no property is mandatory through \"mandatory when\".",
                 contentTypeKey);
-            return FrozenDictionary<Guid, EffectivePropertyRules>.Empty;
+            return false;
         }
     }
 
-    // Whether any document type of the site has a stored "mandatory when" rule.
-    private bool IsAnyStored()
+    private bool ReadIsAnyStored()
     {
         // Taken before the read: a change during the read makes the next call read again.
         long generation = cache.Generation;
