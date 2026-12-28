@@ -211,4 +211,36 @@ internal sealed class RuleModelMapperTests
             Assert.That(response.ShowWhen?.Select(c => (c.Trigger, c.Comparison, c.Value)), Is.EqualTo(expected));
         });
     }
+
+    /// <summary>
+    /// A null entry in the conditions of a property is dropped in both directions; the list stays a list.
+    /// </summary>
+    /// <param name="hasCondition">Whether the list also holds a condition.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Null_conditions_are_dropped(bool hasCondition)
+    {
+        var property = Guid.NewGuid();
+        var trigger = Guid.NewGuid();
+        List<RuleConditionModel> showWhen = [null!];
+        List<RuleCondition> stored = [null!];
+        if (hasCondition)
+        {
+            showWhen.Add(new() { Trigger = trigger, Comparison = ConditionComparison.Equals, Value = "abc" });
+            stored.Add(new() { Trigger = trigger, Comparison = ConditionComparison.Equals, Value = "abc" });
+        }
+
+        var model = new RuleSetModel { Properties = new() { [property] = new() { ShowWhen = showWhen } } };
+        var set = new DocTypeRuleSet { Properties = new() { [property] = new() { ShowWhen = stored } } };
+
+        DocTypeRuleSet rules = RuleModelMapper.ToRules(model);
+        PropertyRulesModel response = RuleModelMapper.ToResponse(set, []).Rules.Properties[property];
+
+        (Guid, ConditionComparison, string?)[] expected = hasCondition ? [(trigger, ConditionComparison.Equals, "abc")] : [];
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.Properties[property].ShowWhen?.Select(c => (c.Trigger, c.Comparison, c.Value)), Is.EqualTo(expected));
+            Assert.That(response.ShowWhen?.Select(c => (c.Trigger, c.Comparison, c.Value)), Is.EqualTo(expected));
+        });
+    }
 }

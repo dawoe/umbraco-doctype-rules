@@ -32,7 +32,7 @@ internal static class RuleModelMapper
             .Where(pair => pair.Value is not null)
             .ToDictionary(pair => pair.Key, pair => new PropertyRules
                 {
-                    ShowWhen = pair.Value.ShowWhen?.ConvertAll(c => new RuleCondition { Trigger = c.Trigger, Comparison = c.Comparison, Value = c.Value }),
+                    ShowWhen = WithoutNulls(pair.Value.ShowWhen)?.ConvertAll(c => new RuleCondition { Trigger = c.Trigger, Comparison = c.Comparison, Value = c.Value }),
                     Extra = pair.Value.Extra,
                 }),
         Containers = model.Containers
@@ -101,10 +101,14 @@ internal static class RuleModelMapper
     private static Dictionary<Guid, PropertyRulesModel> ToModels(Dictionary<Guid, PropertyRules> sections) =>
         sections.ToDictionary(pair => pair.Key, pair => new PropertyRulesModel
         {
-            ShowWhen = pair.Value.ShowWhen?.ConvertAll(c => new RuleConditionModel { Trigger = c.Trigger, Comparison = c.Comparison, Value = c.Value }),
+            ShowWhen = WithoutNulls(pair.Value.ShowWhen)?.ConvertAll(c => new RuleConditionModel { Trigger = c.Trigger, Comparison = c.Comparison, Value = c.Value }),
             Extra = pair.Value.Extra,
         });
 
     private static Dictionary<Guid, ContainerRulesModel> ToModels(Dictionary<Guid, ContainerRules> sections) =>
         sections.ToDictionary(pair => pair.Key, pair => new ContainerRulesModel { Extra = pair.Value.Extra });
+
+    // A list in JSON can hold null entries.
+    private static List<T>? WithoutNulls<T>(List<T>? items)
+        where T : class => items?.FindAll(item => item is not null);
 }
