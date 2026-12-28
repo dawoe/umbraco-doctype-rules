@@ -74,6 +74,9 @@ export type ShowWhen = {
   value?: string;
 };
 
+/** The rule "Mandatory when" of a property, as it is stored: the same as "Show only when". */
+export type MandatoryWhen = ShowWhen;
+
 export interface DocumentType {
   id: string;
   name: string;
@@ -261,10 +264,24 @@ export class Backend {
     ]);
   }
 
-  /** A block grid with one kind of block, which opens in a dialog. Returns the key of the data type. */
-  async createBlockGridDataType(purpose: string, elementType: string): Promise<string> {
+  /**
+   * A block grid with one kind of block, which opens in a dialog, optionally with settings and with an area that has the
+   * given key. Returns the key of the data type.
+   */
+  async createBlockGridDataType(
+    purpose: string,
+    elementType: string,
+    { settings, area }: { settings?: string; area?: string } = {},
+  ): Promise<string> {
+    const block = {
+      contentElementTypeKey: elementType,
+      allowAtRoot: true,
+      allowInAreas: true,
+      ...(settings && { settingsElementTypeKey: settings }),
+      ...(area && { areaGridColumns: 12, areas: [{ key: area, alias: 'main', columnSpan: 12, rowSpan: 1 }] }),
+    };
     return this.#createDataType(purpose, 'Umbraco.BlockGrid', 'Umb.PropertyEditorUi.BlockGrid', [
-      { alias: 'blocks', value: [{ contentElementTypeKey: elementType, allowAtRoot: true, allowInAreas: true }] },
+      { alias: 'blocks', value: [block] },
       { alias: 'gridColumns', value: 12 },
     ]);
   }
@@ -386,6 +403,14 @@ export class Backend {
     expect(response.status(), await response.text()).toBe(200);
   }
 
+  /** The publish request as sent, for a test that expects a refusal. */
+  async publishThroughApi(document: Document, cultures: Array<string | null> = [null]) {
+    return this.page.request.put(`${MANAGEMENT_API}/document/${document.id}/publish`, {
+      headers: HEADERS,
+      data: { publishSchedules: cultures.map((culture) => ({ culture })) },
+    });
+  }
+
   async trash(document: Document): Promise<void> {
     const response = await this.page.request.put(`${MANAGEMENT_API}/document/${document.id}/move-to-recycle-bin`, {
       headers: HEADERS,
@@ -504,6 +529,12 @@ export class Backend {
   /** Stores "Show only when" for properties of a document type, by the key of the property. */
   async putShowWhen(documentTypeId: string, conditions: Record<string, ShowWhen>): Promise<void> {
     const properties = Object.entries(conditions).map(([key, condition]) => [key, { showWhen: [condition] }]);
+    await this.putRules(documentTypeId, { properties: Object.fromEntries(properties) });
+  }
+
+  /** Stores "Mandatory when" for properties of a document type, by the key of the property. */
+  async putMandatoryWhen(documentTypeId: string, conditions: Record<string, MandatoryWhen>): Promise<void> {
+    const properties = Object.entries(conditions).map(([key, condition]) => [key, { mandatoryWhen: [condition] }]);
     await this.putRules(documentTypeId, { properties: Object.fromEntries(properties) });
   }
 
@@ -826,6 +857,14 @@ export const showWhenIncomplete = (page: Page): Locator => showWhenBox(page).get
 /** The hint that the stored rule no longer fits its trigger. */
 export const showWhenStale = (page: Page): Locator => showWhenBox(page).getByTestId('dtr-show-when-stale');
 export const showWhenRemove = (page: Page): Locator => showWhenBox(page).getByTestId('dtr-show-when-remove');
+/** The box "Mandatory when" in the open property settings. */
+export const mandatoryWhenBox = (page: Page): Locator => page.getByTestId('dtr-mandatory-when');
+/** A dropdown of that box, or the text or number to compare with. */
+export const mandatoryWhenSelect = (page: Page, part: 'trigger' | 'comparison' | 'value'): Locator =>
+  mandatoryWhenBox(page).getByTestId(`dtr-mandatory-when-${part}`).locator('select');
+export const mandatoryWhenIncomplete = (page: Page): Locator =>
+  mandatoryWhenBox(page).getByTestId('dtr-mandatory-when-incomplete');
+export const mandatoryWhenRemove = (page: Page): Locator => mandatoryWhenBox(page).getByTestId('dtr-mandatory-when-remove');
 
 /** Umbraco's Save and preview button of the open page. */
 export const previewButton = (page: Page): Locator => page.locator('umb-save-and-preview-workspace-action');
@@ -906,10 +945,20 @@ export const notification = (page: Page, text: string): Locator =>
 export async function openDocument(page: Page, document: Document): Promise<void> {
   await page.goto(`/umbraco/section/content/workspace/document/edit/${document.id}`);
   await expect(nameInput(page)).toHaveValue(document.name);
+  // Umbraco gives the name the focus 200 ms after it is there. What a test types at that moment ends up in the name.
+  await expect(nameInput(page)).toBeFocused();
 }
 
 /** A property in the content editor, on a page or in a block. */
 export const contentProperty = (root: Page | Locator, alias: string): Locator => root.getByTestId(`property:${alias}`);
+
+/** The asterisk next to the name of a mandatory property. */
+export const mandatoryMarker = (root: Page | Locator, alias: string): Locator =>
+  contentProperty(root, alias).locator('umb-property-layout#layout').first().locator('#label[required]');
+
+/** The validation messages below the editor of a property, one element each. */
+export const validationMessages = (root: Page | Locator, alias: string): Locator =>
+  contentProperty(root, alias).locator('umb-form-validation-message #messages > div');
 
 /** How often a property was put on the page, and how many were there at the same time at most. */
 export type RecordedProperty = { attached: number; most: number };

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { UmbContentTypeModel } from '@umbraco-cms/backoffice/content-type';
 import { createObservablePart, UmbArrayState, UmbObjectState } from '@umbraco-cms/backoffice/observable-api';
 import type { ApplyEffectiveRules } from '../effective/current-document-rules.js';
@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   provide: new Map<string, (context: unknown) => void>(),
   /** The tokens the contexts are provided with. */
   provided: [] as string[],
+  /** Called while Umbraco's part of a context is being destroyed. */
+  whileDestroying: undefined as (() => void) | undefined,
 }));
 
 vi.mock('@umbraco-cms/backoffice/class-api', () => ({
@@ -46,6 +48,9 @@ vi.mock('@umbraco-cms/backoffice/class-api', () => ({
       previous?.unsubscribe();
     }
     destroy() {
+      const whileDestroying = mocks.whileDestroying;
+      mocks.whileDestroying = undefined;
+      whileDestroying?.();
       this.#consumers.forEach((callback) => callback(undefined));
       this.#observers.forEach((observer) => observer.unsubscribe());
     }
@@ -217,6 +222,33 @@ describe.each([
 
     expect(rulesContext.callbacks.size).toBe(0);
     expect(heard).toEqual([false]);
+  });
+
+  // Umbraco does so when a condition of the context turns bad because of the first one. On 17.9 a state throws when it
+  // is set after it was destroyed; that of 17.0.2, which runs here, does not.
+  it('can be destroyed again while it is being destroyed', () => {
+    const { setValue } = UmbObjectState.prototype;
+    const state = vi.spyOn(UmbObjectState.prototype, 'setValue').mockImplementation(function (
+      this: UmbObjectState<unknown>,
+      value: unknown,
+    ) {
+      if (!(this as unknown as { _subject?: unknown })._subject) {
+        throw new Error('_subject is undefined');
+      }
+      setValue.call(this, value);
+    });
+    onTestFinished(() => state.mockRestore());
+    provideWorkspace();
+    const rulesContext = new FakeRulesContext();
+    mocks.contexts.set(token, rulesContext);
+    const context = new Context({} as never);
+    rulesContext.run(new FakeTarget(part, ['da']));
+    const again = vi.fn(() => context.destroy());
+    mocks.whileDestroying = again;
+
+    expect(() => context.destroy()).not.toThrow();
+
+    expect(again).toHaveBeenCalledOnce();
   });
 
   it('answers no for a property of something else, such as a data set inside a property', () => {

@@ -50,6 +50,7 @@ export class MandatoryWhenFeature {
   #mandatory = new UmbObjectState<Record<RulesTargetPart, string[]>>({ document: [], content: [], settings: [] });
   /** The properties that are on the screen, with how often. */
   #rendered = new Map<string, number>();
+  #isDestroyed = false;
 
   /**
    * `cultures`: for a page every language it can have; for a block the one language it is on, or none when it is
@@ -104,6 +105,11 @@ export class MandatoryWhenFeature {
 
   /** Takes everything back and follows nothing any more; `apply` can start again. */
   stop(): void {
+    // Umbraco can destroy the context again while it is being destroyed, and on 17.9 a destroyed state cannot be set.
+    if (this.#isDestroyed) {
+      return;
+    }
+
     this.#followed.forEach((followed) => {
       followed.stop();
       followed.mandatory = [];
@@ -116,6 +122,7 @@ export class MandatoryWhenFeature {
 
   destroy(): void {
     this.stop();
+    this.#isDestroyed = true;
     this.#mandatory.destroy();
   }
 
