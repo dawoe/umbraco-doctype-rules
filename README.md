@@ -4,9 +4,9 @@
 
 Editor guardrails you configure on the document type itself, for the Umbraco backoffice. NuGet id: `Umbraco.Community.DocTypeRules`.
 
-> **Status: in development. Three rules work: [Prevent unpublish and Prevent delete](#prevent-unpublish-and-prevent-delete), [Hide preview button and Hide links](#hide-preview-button-and-hide-links), and [Creation restrictions](#creation-restrictions).** The other rules below are planned. There is no stable release.
+> **Status: in development. Four rules work: [Prevent unpublish and Prevent delete](#prevent-unpublish-and-prevent-delete), [Hide preview button and Hide links](#hide-preview-button-and-hide-links), [Creation restrictions](#creation-restrictions), and [Hide and read-only per user group](#hide-and-read-only-per-user-group).** The other rules below are planned. There is no stable release.
 >
-> Installing the package gives you a **Rules** tab on document types and in the settings of their properties, and the package's own database table and API. The tab on a document type has the settings of those rules; the tab of a property is still empty. Nothing changes for editors until you switch a rule on. Other packages can add controls to these tabs, see [Extending Doctype Rules](docs/extending.md).
+> Installing the package gives you a **Rules** tab on document types and in the settings of their properties, and the package's own database table and API. The tabs on a document type and on its properties have the settings of those rules. Nothing changes for editors until you switch a rule on. Other packages can add controls to these tabs, see [Extending Doctype Rules](docs/extending.md).
 
 ## Prevent unpublish and Prevent delete
 
@@ -141,6 +141,43 @@ Limits:
 - When the rules can be read but counting the pages fails, for example because of a database error, the create dialog still offers the type, and the log has an error. Creating, copying, moving or restoring a page counts again, and fails when that count fails too.
 - Code that suppresses Umbraco's notifications, and direct changes to the database, are not stopped.
 
+## Hide and read-only per user group
+
+**This is a tidy-screen feature, not access control.** A hidden or read-only value is still sent to the browser, saved with the page and reachable through the Management API. Nothing is enforced on the server.
+
+Some fields are only for some people: SEO fields for the marketing group, settings for developers, a legal text that an editor may read but not change. Say per property, tab or group for which user groups it is hidden, and per property for which user groups it is read-only.
+
+The settings are on the **Rules** tabs, in the Settings section:
+
+- **A property:** open its settings and go to the **Rules** tab. The box **User groups** has **Hide for user groups** and **Read-only for user groups**.
+- **A tab or group:** the **Rules** tab of the document type has the box **Tabs and groups**. Each of the type's own tabs and groups has **Hide for user groups**. A tab or group of a composition is set on the composition.
+
+Save the document type. Element types have these settings too, so the rules also work inside blocks. Whoever edits document types can pick user groups, also without access to the Users section.
+
+### What editors get
+
+- A rule applies when at least one of the user's groups is chosen. A user in several groups gets the most restrictive result. Hidden wins over read-only.
+- **There is no bypass.** Administrators are a user group like any other.
+- A hidden property is not shown. Its value stays in the page and is saved unchanged.
+- A read-only property is shown and cannot be edited, the way Umbraco shows a property that a user may not write.
+- A hidden tab or group is not shown, with everything in it. A hidden tab takes its groups with it.
+- **A mandatory property cannot be hidden**, and neither can a tab or group that holds one. The setting is switched off there. It can be read-only. A property with a validation pattern can be hidden.
+- A rule on a property of a composition applies wherever the composition is used. A rule on a tab or group applies to the type it is set on: when another type adds properties to a tab of the same name, those stay, and so does the tab.
+- Umbraco's own property permissions keep working. Both can deny; neither allows what the other denies.
+- Groups are stored by their alias, so a rule can move to another environment. A rule that names a group that does not exist does nothing for that group, and the Rules tab shows a warning. So does a hide rule that is ignored because of a mandatory property.
+- When the rules cannot be loaded, nothing is hidden and nothing is read-only.
+
+### Limits
+
+- Not access control.
+- A property that is hidden for a user is still validated, by its validation pattern and by its property editor's own rules, such as a maximum length. A value that someone else entered and that breaks them stops this user's publish, without a visible field.
+- A changed rule shows after leaving the Content section or a browser refresh. A change to the user groups of a user shows after a refresh. The list of user groups on the Rules tabs is also read once per browser page: a new group shows after a refresh.
+- After a tab or group was hidden, a change to the document type does not reach a page that is already open. Open the page again.
+- A document type whose tabs and groups are all hidden for a user gives an empty Content view.
+- Removing tabs and groups uses an Umbraco method that is not a documented extension point. When it does not exist, the fields are still hidden, the empty tab or group stays, and the editor is told once per browser session: "Tabs and groups could not be hidden on this Umbraco version." This has been tried in a browser on Umbraco 17.9.0 only.
+- Blueprints: rules do not apply in the blueprint editor.
+- In blocks: the first property of a block in a block grid with inline editing, and a rich text block outside its dialog, do not follow the rules. An inline block that was dragged does not follow a rule that changes until you leave the Content tab and come back. See [CONTRIBUTING.md](CONTRIBUTING.md#known-limits).
+
 ## Known limits
 
 - On the first page of each document type in an open content editor, the properties appear when the rules have arrived, after 3 seconds at most. A block shows its properties when its structure has loaded, after 10 seconds at most when a part of it fails to load. This applies with or without rules.
@@ -153,7 +190,6 @@ All rules are set on the document type (or on one of its properties) and saved w
 
 | Rule | What it does |
 |---|---|
-| Hide and read-only per user group | Hides a property, tab or group, or makes a property read-only, for chosen user groups. Keeps the editing screen tidy; it is not access control. |
 | Conditional display | Shows a property only when another property has a certain value, also inside blocks. |
 | Conditional mandatory | Makes a property mandatory only when another property has a certain value, also inside blocks. |
 
@@ -181,6 +217,8 @@ Doctype Rules brings ideas from these packages together in one place:
 - [Clip.Umbraco](https://www.nuget.org/packages/Clip.Umbraco) (maximum item count per document type)
 - [Umbraco.Community.AdminOnly](https://www.nuget.org/packages/Umbraco.Community.AdminOnly) (hiding tabs and properties from non-admins)
 - [Our.Umbraco.ConditionalDisplayers](https://www.nuget.org/packages/Our.Umbraco.ConditionalDisplayers) (showing properties based on other values)
+
+Inspiration for [Hide and read-only per user group](#hide-and-read-only-per-user-group): [Umbraco.Community.PropertyVisibility](https://www.nuget.org/packages/Umbraco.Community.PropertyVisibility) (removing tabs and groups from the editor). No code is copied.
 
 ## License
 

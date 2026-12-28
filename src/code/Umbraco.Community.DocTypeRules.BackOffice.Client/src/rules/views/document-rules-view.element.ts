@@ -8,7 +8,7 @@ import { UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT } from '../rules-workspace.context-
 import type { RuleWarning } from '../types.js';
 import './not-available.element.js';
 import { renderRulesView } from './render-rules-view.js';
-import { renderWarnings } from './render-warnings.js';
+import { renderWarnings, warningStyles } from './render-warnings.js';
 import { rulesViewState } from './rules-view-state.js';
 
 /**
@@ -70,12 +70,15 @@ export class DocTypeRulesDocumentRulesViewElement extends UmbLitElement implemen
     );
   }
 
-  static override styles = css`
-    :host {
-      display: block;
-      padding: var(--uui-size-layout-1);
-    }
-  `;
+  static override styles = [
+    css`
+      :host {
+        display: block;
+        padding: var(--uui-size-layout-1);
+      }
+    `,
+    warningStyles,
+  ];
 }
 
 export default DocTypeRulesDocumentRulesViewElement;

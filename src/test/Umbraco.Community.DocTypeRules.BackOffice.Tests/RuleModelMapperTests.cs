@@ -163,6 +163,62 @@ internal sealed class RuleModelMapperTests
     }
 
     /// <summary>
+    /// What is hidden and read-only is carried to the effective model, and left out when off.
+    /// </summary>
+    [Test]
+    public void Hidden_and_read_only_map_to_the_effective_model()
+    {
+        var on = Guid.NewGuid();
+        var off = Guid.NewGuid();
+        var rules = new EffectiveRules(
+            Guid.NewGuid(),
+            new DocumentRules(),
+            new() { [on] = new() { Hidden = true, ReadOnly = true }, [off] = new() },
+            new() { [on] = new() { Hidden = true }, [off] = new() });
+
+        EffectiveRulesModel model = RuleModelMapper.ToModel(rules);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(JsonSerializer.Serialize(model.Properties[on]), Is.EqualTo("""{"Hidden":true,"ReadOnly":true}"""));
+            Assert.That(JsonSerializer.Serialize(model.Containers[on]), Is.EqualTo("""{"Hidden":true}"""));
+            Assert.That(JsonSerializer.Serialize(model.Properties[off]), Is.EqualTo("{}"));
+            Assert.That(JsonSerializer.Serialize(model.Containers[off]), Is.EqualTo("{}"));
+        });
+    }
+
+    /// <summary>
+    /// The user group lists are kept from request to response.
+    /// </summary>
+    [Test]
+    public void User_group_lists_map_in_both_directions()
+    {
+        var property = Guid.NewGuid();
+        var container = Guid.NewGuid();
+        List<string> hide = ["editor"];
+        List<string> readOnly = ["writer"];
+        List<string> containerHide = ["translator"];
+        var model = new RuleSetModel
+        {
+            Properties = { [property] = new() { HideForGroups = hide, ReadOnlyForGroups = readOnly } },
+            Containers = { [container] = new() { HideForGroups = containerHide } },
+        };
+
+        DocTypeRuleSet rules = RuleModelMapper.ToRules(model);
+        RuleSetModel response = RuleModelMapper.ToResponse(rules, []).Rules;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.Properties[property].HideForGroups, Is.EqualTo(hide));
+            Assert.That(rules.Properties[property].ReadOnlyForGroups, Is.EqualTo(readOnly));
+            Assert.That(rules.Containers[container].HideForGroups, Is.EqualTo(containerHide));
+            Assert.That(response.Properties[property].HideForGroups, Is.EqualTo(hide));
+            Assert.That(response.Properties[property].ReadOnlyForGroups, Is.EqualTo(readOnly));
+            Assert.That(response.Containers[container].HideForGroups, Is.EqualTo(containerHide));
+        });
+    }
+
+    /// <summary>
     /// A warning keeps the property or the container it is about.
     /// </summary>
     [Test]

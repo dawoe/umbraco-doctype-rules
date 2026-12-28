@@ -2,7 +2,7 @@
 
 Parent: [overall design](2026-12-25-doctype-rules-overall-design.md). Depends on: spec 2 and
 [spec 5a](2026-12-27-05a-property-rules-groundwork-design.md). Issue: #7.
-Status: full spec, waiting for approval.
+Status: built; see [As built](#as-built).
 
 ## Intent
 
@@ -73,7 +73,7 @@ choice was for tabs and groups, for which Umbraco has no hook.
 user group aliases, left out when empty. Each member is added to its class's `IsEmpty`, its API model and
 `RuleModelMapper`.
 
-Validation on save: an alias is a non-empty string of at most 255 characters; duplicates are removed; an empty list is
+Validation on save: an alias is a non-empty string of at most 255 characters without white space at the start or end; duplicates are removed; an empty list is
 dropped. An unknown group is not refused (the group may exist on another environment). A hide rule on a property that
 cannot be hidden is not refused either (spec 5a says why).
 
@@ -206,3 +206,17 @@ the new members, the warnings and `GET /user-groups`. `CLAUDE.md` and `CONTRIBUT
 
 Umbraco.Community.AdminOnly (hiding for non-administrators) and Umbraco.Community.PropertyVisibility (removing tabs
 and groups from the workspace structure). No code is copied.
+
+## As built
+
+Where the text above differs, this section and the code are right.
+
+1. **No `GroupRulesFeature` class.** `GroupRulesDocumentContext` and `GroupRulesBlockContext` in `src/groups` register on
+   `onApply` and call `applyGroupRules`.
+2. **The "Tabs and groups" control** reads the structure from the document type workspace context. The label of a row is
+   the name of the tab or group, with "Hide for user groups" below it.
+3. **An unsaved tab or group** needs no change to the rules draft: its rule is stored under the key the client gave it.
+4. **Test users** are deleted through a test-only endpoint of the test site, because Umbraco refuses to delete a user who
+   has logged in.
+5. **One more known limit:** a control on a Rules tab can show an old selection when the rules are loaded again while it
+   is on screen (a save of the same type in another workspace).

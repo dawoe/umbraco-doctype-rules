@@ -3,6 +3,7 @@ import type {
   ProtectedTypesResponseModel,
   RulesResponseModel,
   UpdateRulesRequestModel,
+  UserGroupsResponseModel,
 } from '../api/index.js';
 import type { EffectiveRules, LoadResult, ProtectedTypes, RuleSet, SaveResult } from './types.js';
 
@@ -22,6 +23,10 @@ export type SaveRulesSend = (unique: string, body: UpdateRulesRequestModel) => P
 export type LoadEffectiveRulesSend = (uniques: string[]) => Promise<RulesApiResponse<EffectiveRulesResponseModel>>;
 
 export type LoadProtectedTypesSend = () => Promise<RulesApiResponse<ProtectedTypesResponseModel>>;
+
+export type LoadUserGroupsSend = () => Promise<RulesApiResponse<UserGroupsResponseModel>>;
+
+export type UserGroup = { alias: string; name: string };
 
 /** The most keys the effective rules endpoint accepts in one request. */
 export const EFFECTIVE_RULES_BATCH_SIZE = 40;
@@ -82,6 +87,13 @@ export async function loadProtectedTypes(send: LoadProtectedTypesSend): Promise<
   return error || !data
     ? undefined
     : { preventUnpublish: new Set(data.preventUnpublish), preventDelete: new Set(data.preventDelete) };
+}
+
+/** Loads the user groups a rule can name. Returns `undefined` when that fails. It never throws. */
+export async function loadUserGroups(send: LoadUserGroupsSend): Promise<UserGroup[] | undefined> {
+  const { data, error } = await answerOf(send);
+
+  return error || !data ? undefined : data.items;
 }
 
 /** A rejected request (for example a network failure) becomes an answer with an error. */

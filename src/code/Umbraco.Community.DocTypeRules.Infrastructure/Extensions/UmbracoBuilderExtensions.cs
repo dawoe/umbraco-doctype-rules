@@ -9,6 +9,7 @@ using Umbraco.Community.DocTypeRules.Core.Creation;
 using Umbraco.Community.DocTypeRules.Core.Protection;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Creation;
+using Umbraco.Community.DocTypeRules.Infrastructure.Groups;
 using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
 using Umbraco.Community.DocTypeRules.Infrastructure.Protection;
 using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
@@ -33,6 +34,7 @@ internal static class UmbracoBuilderExtensions
         AddRulesService(builder);
         AddProtection(builder);
         AddCreation(builder);
+        AddGroupRules(builder);
         return builder;
     }
 
@@ -103,6 +105,16 @@ internal static class UmbracoBuilderExtensions
         builder.AddNotificationAsyncHandler<ContentDeletingNotification, ProtectionNotificationHandler>();
         builder.AddNotificationAsyncHandler<ContentEmptyingRecycleBinNotification, ProtectionNotificationHandler>();
         builder.AddNotificationAsyncHandler<ContentTypeDeletingNotification, ProtectionNotificationHandler>();
+    }
+
+    /// <summary>
+    /// Registers what resolves the user group rules for the current user, and what warns about those that do less than they seem to.
+    /// </summary>
+    /// <param name="builder">The Umbraco builder.</param>
+    private static void AddGroupRules(IUmbracoBuilder builder)
+    {
+        builder.Services.AddSingleton<IEffectiveRulesContributor, GroupRulesContributor>();
+        builder.Services.AddSingleton<IRuleWarningProvider, GroupRulesWarningProvider>();
     }
 
     /// <summary>

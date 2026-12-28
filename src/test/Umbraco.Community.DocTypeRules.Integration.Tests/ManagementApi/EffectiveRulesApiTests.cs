@@ -195,9 +195,88 @@ internal sealed class EffectiveRulesApiTests : RulesApiTestBase<GetEffectiveRule
         Assert.That(json["detail"]!.GetValue<string>(), Does.Contain("40"));
     }
 
+    /// <summary>
+    /// The user group lists give each user their own answer, and are not sent to the content editor.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task UsersInDifferentGroups_GetDifferentRules()
+    {
+        IContentType composition = await this.CreateTypeAsync("dtrGroupComposition");
+        IContentType type = await this.CreateTypeAsync("dtrGroupComposed", composition);
+        await this.HideForGroupAsync(composition, "dtrGroupListed");
+        await this.HideForGroupAsync(type, "dtrGroupListed", readOnly: true);
+        string property = type.PropertyTypes.Single().Key.ToString();
+        string composed = composition.PropertyTypes.Single().Key.ToString();
+        string group = type.PropertyGroups.Single().Key.ToString();
+
+        await this.SignInAsync("dtrGroupListed");
+        JsonNode listed = await this.ReadItemAsync(type);
+        await this.SignInAsync("dtrGroupOther");
+        JsonNode other = await this.ReadItemAsync(type);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(listed["properties"]![property]!["hidden"]!.GetValue<bool>(), Is.True);
+            Assert.That(listed["properties"]![property]!["readOnly"]!.GetValue<bool>(), Is.True);
+            Assert.That(listed["properties"]![composed]!["hidden"]!.GetValue<bool>(), Is.True);
+            Assert.That(listed["containers"]![group]!["hidden"]!.GetValue<bool>(), Is.True);
+            Assert.That(other["properties"]![property]!.AsObject(), Is.Empty);
+            Assert.That(other["properties"]![composed]!.AsObject(), Is.Empty);
+            Assert.That(other["containers"]![group]!.AsObject(), Is.Empty);
+            Assert.That(listed.ToJsonString() + other.ToJsonString(), Does.Not.Contain("ForGroups"));
+        });
+    }
+
+    /// <summary>
+    /// A mandatory property is not hidden by its user group list, and neither is its group.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task MandatoryPropertyWithAHideList_IsNotHidden()
+    {
+        IContentType type = await this.CreateTypeAsync("dtrGroupMandatory");
+        IPropertyType property = type.PropertyTypes.Single();
+        property.Mandatory = true;
+        var update = await this.GetRequiredService<IContentTypeService>().UpdateAsync(type, Constants.Security.SuperUserKey);
+        Assert.That(update.Success, Is.True, update.Result.ToString());
+        await this.HideForGroupAsync(type, "dtrGroupMandatoryUser");
+        await this.SignInAsync("dtrGroupMandatoryUser");
+
+        JsonNode item = await this.ReadItemAsync(type);
+
+        var expected = new JsonObject { [property.Key.ToString()] = new JsonObject { ["canHide"] = false } };
+        Assert.Multiple(() =>
+        {
+            Assert.That(JsonNode.DeepEquals(item["properties"], expected), Is.True, item.ToJsonString());
+            Assert.That(item["containers"]![type.PropertyGroups.Single().Key.ToString()]!.AsObject(), Is.Empty);
+        });
+    }
+
     private static string Query(params Guid[] keys) => "/effective?" + string.Join('&', keys.Select(k => $"key={k}"));
 
     private Task SignInAsync(string groupAlias) => this.AuthenticateInNewGroupAsync(Constants.Applications.Content, groupAlias);
+
+    private async Task HideForGroupAsync(IContentType type, string groupAlias, bool readOnly = false)
+    {
+        var rules = new DocTypeRuleSet
+        {
+            Properties = type.PropertyTypes.ToDictionary(
+                p => p.Key,
+                _ => new PropertyRules { HideForGroups = [groupAlias], ReadOnlyForGroups = readOnly ? [groupAlias] : null }),
+            Containers = type.PropertyGroups.ToDictionary(g => g.Key, _ => new ContainerRules { HideForGroups = [groupAlias] }),
+        };
+
+        SaveRulesResult result = await this.GetRequiredService<IDocTypeRulesService>().SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved), string.Join(' ', result.Errors));
+    }
+
+    private async Task<JsonNode> ReadItemAsync(IContentType type)
+    {
+        using HttpResponseMessage response = await this.GetAsync(Query(type.Key));
+        return (await ReadJsonAsync(response, HttpStatusCode.OK))["items"]!.AsArray().Single()!;
+    }
 
     private async Task SaveRulesAsync(IContentType type)
     {
