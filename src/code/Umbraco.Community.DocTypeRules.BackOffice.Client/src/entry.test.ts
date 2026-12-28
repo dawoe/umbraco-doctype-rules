@@ -7,6 +7,7 @@ import { manifests } from './manifests.js';
 vi.mock('./effective/block-rules.context.js', () => ({ DocTypeRulesBlockRulesContext: class {} }));
 vi.mock('./effective/effective-rules.context.js', () => ({ DocTypeRulesEffectiveRulesContext: class {} }));
 vi.mock('./groups/group-rules.context.js', () => ({ GroupRulesDocumentContext: class {}, GroupRulesBlockContext: class {} }));
+vi.mock('./show-when/show-when.context.js', () => ({ DocTypeRulesShowWhenBlockContext: class {}, DocTypeRulesShowWhenDocumentContext: class {} }));
 
 describe('entry point', () => {
   it('registers every package manifest on init', () => {
@@ -112,6 +113,26 @@ describe('entry point', () => {
       'containersNone',
       'containerUnnamed',
       'notAvailableMandatoryContainer',
+      'showWhenHeadline',
+      'showWhenDescription',
+      'showWhenProperty',
+      'showWhenNone',
+      'showWhenIs',
+      'showWhenValue',
+      'showWhenRemove',
+      'showWhenNoLongerOption',
+      'showWhenNotAvailable',
+      'showWhenOn',
+      'showWhenOff',
+      'showWhenEquals',
+      'showWhenNotEquals',
+      'showWhenContains',
+      'showWhenNotContains',
+      'showWhenIsEmpty',
+      'showWhenIsNotEmpty',
+      'showWhenIncomplete',
+      'showWhenIncompleteNew',
+      'showWhenStale',
     ]);
     expect(en.docTypeRules.notAvailableMandatory).toBe('Not available for a mandatory property.');
   });

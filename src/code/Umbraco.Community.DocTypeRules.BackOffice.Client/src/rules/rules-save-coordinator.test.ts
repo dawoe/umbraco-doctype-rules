@@ -361,6 +361,39 @@ describe('RulesSaveCoordinator', () => {
     expect(save).toHaveBeenCalledWith(unique, { ...emptyRuleSet(), properties: { p1: { x: true } } });
   });
 
+  describe('after the trigger of a condition was deleted', () => {
+    const dependent = { unique: 'p1', alias: 'dependent' };
+    const conditional = { p1: { showWhen: [{ trigger: 'trigger', comparison: 'isEmpty' }] } };
+    const withDeletedTrigger = () => {
+      const all = setup({ properties: [dependent], containerUniques: [], isElement: false });
+      all.draft.load({ ...emptyRuleSet(), properties: conditional });
+      all.draft.noteAliases([dependent, { unique: 'trigger', alias: 'trigger' }]);
+      return all;
+    };
+
+    it('sends nothing, as the server removed the condition itself, and a later edit goes without it', async () => {
+      const { coordinator, draft, save } = withDeletedTrigger();
+
+      await coordinator.onUpdated(unique);
+      expect(save).not.toHaveBeenCalled();
+
+      draft.setDocument({ a: 1 });
+      await coordinator.onUpdated(unique);
+
+      expect(save.mock.calls).toEqual([[unique, { ...emptyRuleSet(), document: { a: 1 } }]]);
+      expect(draft.isDirty()).toBe(false);
+    });
+
+    it('sends an edit of the same save without the condition', async () => {
+      const { coordinator, draft, save } = withDeletedTrigger();
+      draft.setDocument({ a: 1 });
+
+      await coordinator.onUpdated(unique);
+
+      expect(save.mock.calls).toEqual([[unique, { ...emptyRuleSet(), document: { a: 1 } }]]);
+    });
+  });
+
   it('drops nothing when the structure is not known', async () => {
     const draftOnly = setup();
     const coordinator = new RulesSaveCoordinator({

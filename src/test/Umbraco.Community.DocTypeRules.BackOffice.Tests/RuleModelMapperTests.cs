@@ -2,6 +2,7 @@
 
 using System.Text.Json;
 using Umbraco.Community.DocTypeRules.BackOffice.Models;
+using Umbraco.Community.DocTypeRules.Core.Conditions;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 
 namespace Umbraco.Community.DocTypeRules.BackOffice.Tests;
@@ -234,5 +235,121 @@ internal sealed class RuleModelMapperTests
         Assert.That(
             warnings.Select(w => (w.Code, w.Message, w.PropertyKey, w.ContainerKey)),
             Is.EqualTo(new (string, string, Guid?, Guid?)[] { ("one", "One.", property, null), ("two", "Two.", null, container) }));
+    }
+
+    /// <summary>
+    /// The conditions of a property are kept from request to response; none stays none.
+    /// </summary>
+    /// <param name="hasConditions">Whether the property has conditions.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ShowWhen_maps_in_both_directions(bool hasConditions)
+    {
+        var property = Guid.NewGuid();
+        var trigger = Guid.NewGuid();
+        List<RuleConditionModel>? showWhen = hasConditions
+            ?
+            [
+                new() { Trigger = trigger, Comparison = ConditionComparison.NotContains, Value = "abc" },
+                new() { Trigger = trigger, Comparison = ConditionComparison.IsNotEmpty },
+            ]
+            : null;
+        var model = new RuleSetModel { Properties = new() { [property] = new() { ShowWhen = showWhen } } };
+
+        DocTypeRuleSet rules = RuleModelMapper.ToRules(model);
+        PropertyRulesModel response = RuleModelMapper.ToResponse(rules, []).Rules.Properties[property];
+
+        (Guid, ConditionComparison, string?)[]? expected = hasConditions
+            ? [(trigger, ConditionComparison.NotContains, "abc"), (trigger, ConditionComparison.IsNotEmpty, null)]
+            : null;
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.Properties[property].ShowWhen?.Select(c => (c.Trigger, c.Comparison, c.Value)), Is.EqualTo(expected));
+            Assert.That(response.ShowWhen?.Select(c => (c.Trigger, c.Comparison, c.Value)), Is.EqualTo(expected));
+        });
+    }
+
+    /// <summary>
+    /// A null entry in the conditions of a property is dropped in both directions; the list stays a list.
+    /// </summary>
+    /// <param name="hasCondition">Whether the list also holds a condition.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Null_conditions_are_dropped(bool hasCondition)
+    {
+        var property = Guid.NewGuid();
+        var trigger = Guid.NewGuid();
+        List<RuleConditionModel> showWhen = [null!];
+        List<RuleCondition> stored = [null!];
+        if (hasCondition)
+        {
+            showWhen.Add(new() { Trigger = trigger, Comparison = ConditionComparison.Equals, Value = "abc" });
+            stored.Add(new() { Trigger = trigger, Comparison = ConditionComparison.Equals, Value = "abc" });
+        }
+
+        var model = new RuleSetModel { Properties = new() { [property] = new() { ShowWhen = showWhen } } };
+        var set = new DocTypeRuleSet { Properties = new() { [property] = new() { ShowWhen = stored } } };
+
+        DocTypeRuleSet rules = RuleModelMapper.ToRules(model);
+        PropertyRulesModel response = RuleModelMapper.ToResponse(set, []).Rules.Properties[property];
+
+        (Guid, ConditionComparison, string?)[] expected = hasCondition ? [(trigger, ConditionComparison.Equals, "abc")] : [];
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.Properties[property].ShowWhen?.Select(c => (c.Trigger, c.Comparison, c.Value)), Is.EqualTo(expected));
+            Assert.That(response.ShowWhen?.Select(c => (c.Trigger, c.Comparison, c.Value)), Is.EqualTo(expected));
+        });
+    }
+
+    /// <summary>
+    /// The resolved conditions of the effective rules map member for member; none stays none.
+    /// </summary>
+    [Test]
+    public void Effective_ShowWhen_maps_member_for_member()
+    {
+        var conditional = Guid.NewGuid();
+        var plain = Guid.NewGuid();
+        var rules = new EffectiveRules(
+            Guid.NewGuid(),
+            new DocumentRules(),
+            new()
+            {
+                [conditional] = new()
+                {
+                    ShowWhen =
+                    [
+                        new()
+                        {
+                            TriggerAlias = "a",
+                            Kind = TriggerKind.Number,
+                            Comparison = ConditionComparison.NotEquals,
+                            Value = "1",
+                            VariesByCulture = true,
+                        },
+                        new()
+                        {
+                            TriggerAlias = "b",
+                            Kind = TriggerKind.Other,
+                            Comparison = ConditionComparison.IsEmpty,
+                            TriggerVariesByCulture = true,
+                        },
+                    ],
+                },
+                [plain] = new(),
+            },
+            []);
+
+        EffectiveRulesModel model = RuleModelMapper.ToModel(rules);
+
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                JsonSerializer.Serialize(model.Properties[conditional], web),
+                Is.EqualTo(
+                    """{"showWhen":[{"triggerAlias":"a","kind":"number","comparison":"notEquals","value":"1","variesByCulture":true},"""
+                    + """{"triggerAlias":"b","kind":"other","comparison":"isEmpty","triggerVariesByCulture":true}]}"""));
+            Assert.That(model.Properties[plain].ShowWhen, Is.Null);
+        });
     }
 }

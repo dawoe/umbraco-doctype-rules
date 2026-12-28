@@ -67,6 +67,13 @@ export interface Rules {
   containers: Record<string, Record<string, unknown>>;
 }
 
+/** The rule "Show only when" of a property, as it is stored. */
+export type ShowWhen = {
+  trigger: string;
+  comparison: 'equals' | 'notEquals' | 'contains' | 'notContains' | 'isEmpty' | 'isNotEmpty';
+  value?: string;
+};
+
 export interface DocumentType {
   id: string;
   name: string;
@@ -228,6 +235,17 @@ export class Backend {
     ]);
   }
 
+  /** Gives a property of a stored document type another data type. */
+  async changeDataType(type: DocumentType, property: string, dataType: string): Promise<void> {
+    const url = `${MANAGEMENT_API}/document-type/${type.id}`;
+    const stored = await (await this.page.request.get(url, { headers: HEADERS })).json();
+    const properties = stored.properties.map((item: { id: string }) =>
+      item.id === property ? { ...item, dataType: { id: dataType } } : item,
+    );
+    const response = await this.page.request.put(url, { headers: HEADERS, data: { ...stored, properties } });
+    expect(response.status(), await response.text()).toBe(200);
+  }
+
   /** A block list with one kind of block, optionally with settings. Returns the key of the data type. */
   async createBlockListDataType(
     purpose: string,
@@ -270,6 +288,26 @@ export class Backend {
       { alias: 'extensions', value: ['Umb.Tiptap.RichTextEssentials', 'Umb.Tiptap.Block'] },
       { alias: 'toolbar', value: [[['Umb.Tiptap.Toolbar.BlockPicker']]] },
     ]);
+  }
+
+  /** A dropdown with one choice. Returns the key of the data type. */
+  async createDropdownDataType(purpose: string, items: string[]): Promise<string> {
+    return this.#createDataType(purpose, 'Umbraco.DropDown.Flexible', 'Umb.PropertyEditorUi.Dropdown', [
+      { alias: 'multiple', value: false },
+      { alias: 'items', value: items },
+    ]);
+  }
+
+  /** The key of a data type that the site has already, such as Umbraco's own "True/false". */
+  async findDataType(name: string): Promise<string> {
+    const response = await this.page.request.get(`${MANAGEMENT_API}/tree/data-type/root?skip=0&take=10000`, {
+      headers: HEADERS,
+    });
+    expect(response.status()).toBe(200);
+    const items: Array<{ id: string; name: string }> = (await response.json()).items;
+    const found = items.find((item) => item.name === name);
+    expect(found, `the data type "${name}"`).toBeDefined();
+    return found!.id;
   }
 
   async #createDataType(
@@ -461,6 +499,12 @@ export class Backend {
       data: { rules: { schemaVersion: 1, document: {}, properties: {}, containers: {}, ...rules } },
     });
     expect(response.status(), await response.text()).toBe(200);
+  }
+
+  /** Stores "Show only when" for properties of a document type, by the key of the property. */
+  async putShowWhen(documentTypeId: string, conditions: Record<string, ShowWhen>): Promise<void> {
+    const properties = Object.entries(conditions).map(([key, condition]) => [key, { showWhen: [condition] }]);
+    await this.putRules(documentTypeId, { properties: Object.fromEntries(properties) });
   }
 
   /** Names of the pages of the tests that are still in the content tree or the recycle bin, at their root. */
@@ -770,6 +814,18 @@ export const userGroupOption = (root: Locator, alias: string): Locator =>
   root.getByTestId(`dtr-user-group:${alias}`);
 /** The row of a tab or group in "Tabs and groups" on the Rules tab. */
 export const containerRow = (root: Page | Locator, id: string): Locator => root.getByTestId(`dtr-container:${id}`);
+/** The box "Show only when" in the open property settings. */
+export const showWhenBox = (page: Page): Locator => page.getByTestId('dtr-show-when');
+/** A dropdown of that box; `value` is one only when the trigger has options. */
+export const showWhenSelect = (page: Page, part: 'trigger' | 'comparison' | 'value'): Locator =>
+  showWhenBox(page).getByTestId(`dtr-show-when-${part}`).locator('select');
+/** The text or number to compare with, for a trigger without options. */
+export const showWhenInput = (page: Page): Locator => showWhenBox(page).getByTestId('dtr-show-when-value').locator('input');
+/** The hint that the rule in the box is not complete. */
+export const showWhenIncomplete = (page: Page): Locator => showWhenBox(page).getByTestId('dtr-show-when-incomplete');
+/** The hint that the stored rule no longer fits its trigger. */
+export const showWhenStale = (page: Page): Locator => showWhenBox(page).getByTestId('dtr-show-when-stale');
+export const showWhenRemove = (page: Page): Locator => showWhenBox(page).getByTestId('dtr-show-when-remove');
 
 /** Umbraco's Save and preview button of the open page. */
 export const previewButton = (page: Page): Locator => page.locator('umb-save-and-preview-workspace-action');

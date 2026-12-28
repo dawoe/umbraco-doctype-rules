@@ -212,7 +212,7 @@ files as the reference.
 | 5 | Creation restrictions | 2 | short |
 | 5a | Groundwork for the property rules (block rules, guard applier, warnings) | 2 | full |
 | 6 | Hide and read-only per user group (properties, tabs/groups, blocks) | 2, 5a | full |
-| 7 | Conditional display (including blocks) | 2, 5a | full |
+| 7 | Conditional display (including blocks); built | 2, 5a | full |
 | 8 | Conditional mandatory (including blocks) | 2, 5a, condition model from 7 | full |
 | 9 | uSync add-on | 2 | short |
 | 10 | Umbraco Deploy add-on | 2 | short |

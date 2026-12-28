@@ -6,4 +6,9 @@
     <ProjectReference Include="../../code/Umbraco.Community.DocTypeRules.Persistence.SqlServer/Umbraco.Community.DocTypeRules.Persistence.SqlServer.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The cases both evaluators of conditional display must agree on. -->
+    <Content Include="..\condition-cases.json" Link="condition-cases.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

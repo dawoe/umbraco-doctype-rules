@@ -1,5 +1,6 @@
 // Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Umbraco.Community.DocTypeRules.Core.Conditions;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 
 namespace Umbraco.Community.DocTypeRules.BackOffice.Models;
@@ -34,6 +35,7 @@ internal static class RuleModelMapper
             {
                 HideForGroups = pair.Value.HideForGroups,
                 ReadOnlyForGroups = pair.Value.ReadOnlyForGroups,
+                ShowWhen = WithoutNulls(pair.Value.ShowWhen)?.ConvertAll(c => new RuleCondition { Trigger = c.Trigger, Comparison = c.Comparison, Value = c.Value }),
                 Extra = pair.Value.Extra,
             }),
         Containers = model.Containers
@@ -86,11 +88,22 @@ internal static class RuleModelMapper
                 CanHide = pair.Value.CanHide,
                 Hidden = pair.Value.Hidden,
                 ReadOnly = pair.Value.ReadOnly,
+                ShowWhen = pair.Value.ShowWhen?.ConvertAll(ToModel),
                 Extra = pair.Value.Extra,
             }),
         Containers = rules.Containers.ToDictionary(
             pair => pair.Key,
             pair => new EffectiveContainerRulesModel { Hidden = pair.Value.Hidden, Extra = pair.Value.Extra }),
+    };
+
+    private static EffectiveConditionModel ToModel(EffectiveCondition condition) => new()
+    {
+        TriggerAlias = condition.TriggerAlias,
+        Kind = condition.Kind,
+        Comparison = condition.Comparison,
+        Value = condition.Value,
+        VariesByCulture = condition.VariesByCulture,
+        TriggerVariesByCulture = condition.TriggerVariesByCulture,
     };
 
     private static DocumentRulesModel ToModel(DocumentRules rules) => new()
@@ -110,6 +123,7 @@ internal static class RuleModelMapper
         {
             HideForGroups = pair.Value.HideForGroups,
             ReadOnlyForGroups = pair.Value.ReadOnlyForGroups,
+            ShowWhen = WithoutNulls(pair.Value.ShowWhen)?.ConvertAll(c => new RuleConditionModel { Trigger = c.Trigger, Comparison = c.Comparison, Value = c.Value }),
             Extra = pair.Value.Extra,
         });
 
@@ -117,4 +131,8 @@ internal static class RuleModelMapper
         sections.ToDictionary(
             pair => pair.Key,
             pair => new ContainerRulesModel { HideForGroups = pair.Value.HideForGroups, Extra = pair.Value.Extra });
+
+    // A list in JSON can hold null entries.
+    private static List<T>? WithoutNulls<T>(List<T>? items)
+        where T : class => items?.FindAll(item => item is not null);
 }

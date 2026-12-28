@@ -4,7 +4,7 @@
 
 Editor guardrails you configure on the document type itself, for the Umbraco backoffice. NuGet id: `Umbraco.Community.DocTypeRules`.
 
-> **Status: in development. Four rules work: [Prevent unpublish and Prevent delete](#prevent-unpublish-and-prevent-delete), [Hide preview button and Hide links](#hide-preview-button-and-hide-links), [Creation restrictions](#creation-restrictions), and [Hide and read-only per user group](#hide-and-read-only-per-user-group).** The other rules below are planned. There is no stable release.
+> **Status: in development. Five rules work: [Prevent unpublish and Prevent delete](#prevent-unpublish-and-prevent-delete), [Hide preview button and Hide links](#hide-preview-button-and-hide-links), [Creation restrictions](#creation-restrictions), [Hide and read-only per user group](#hide-and-read-only-per-user-group), and [Conditional display](#conditional-display).** The other rules below are planned. There is no stable release.
 >
 > Installing the package gives you a **Rules** tab on document types and in the settings of their properties, and the package's own database table and API. The tabs on a document type and on its properties have the settings of those rules. Nothing changes for editors until you switch a rule on. Other packages can add controls to these tabs, see [Extending Doctype Rules](docs/extending.md).
 
@@ -178,6 +178,70 @@ Save the document type. Element types have these settings too, so the rules also
 - Blueprints: rules do not apply in the blueprint editor.
 - In blocks: the first property of a block in a block grid with inline editing, and a rich text block outside its dialog, do not follow the rules. An inline block that was dragged does not follow a rule that changes until you leave the Content tab and come back. See [CONTRIBUTING.md](CONTRIBUTING.md#known-limits).
 
+## Conditional display
+
+Some fields only make sense after another field has a certain value: a link picker when "Show button" is on, or a set of fields per choice in a dropdown. Say so on the property, and the content editor shows it only then.
+
+Open the document type in the Settings section, open the settings of the property, go to the **Rules** tab, and find the box **Show only when**:
+
+- **Property**: the property it depends on, called the trigger below. **None** is no rule.
+- **Is**: how the value of the trigger is compared. What you can choose depends on the trigger, see the table.
+- **Value**: what it is compared with. For a dropdown or checkbox list you choose one of its options, for other triggers you type it.
+
+Submit the property settings and save the document type. A rule that is not complete is not set, and the box says so; a rule that was set before then stays. **Remove** takes the rule away.
+
+The property appears and disappears while the editor works, without a save. It follows a text field with every key, and a number field when the editor leaves it.
+
+**This tidies the screen. It is not access control.** Nothing is enforced on the server. A hidden property keeps its value: it is saved, it is published, and it can be read and changed through Umbraco's API. A site that must not show the value checks the trigger in its template.
+
+### Comparisons
+
+| Trigger | Comparisons |
+|---|---|
+| True/false | is on, is off |
+| Textbox, textarea, radio button list, email address | equals, does not equal, is empty, is not empty |
+| Integer, decimal | equals, does not equal, is empty, is not empty |
+| Dropdown, checkbox list, tags | contains, does not contain, is empty, is not empty |
+| Every other property editor, those of other packages included | is empty, is not empty |
+
+- A toggle without a value is off.
+- Text is compared without looking at upper and lower case or at spaces around it.
+- Numbers are compared as numbers: `1.0` equals `1`. `0` is a value, not empty.
+- **Contains** looks for one whole option or tag, upper and lower case included.
+- An empty trigger equals and contains nothing, so **does not equal** and **does not contain** hold for it.
+
+### Which property can be the trigger
+
+- It is on the same document type or on one of its compositions. A rule on a property of a composition is set on the composition, applies to every type that uses it, and can only look at properties of that composition and of its own compositions.
+- For a property that varies by language, each language follows its own value of the trigger. The trigger may also be one that does not vary. A property that does not vary cannot depend on one that does.
+- A property that varies by segment cannot have the rule and cannot be a trigger.
+- Its value counts, not whether it is visible. So A can show B, and B can show C. Properties that depend on each other in a circle are refused when you save, with a message that names them. The document type itself is saved then, the rules are not.
+
+It works in blocks too. Set the rule on a property of the element type. The trigger is another property of the same part of the block: content with content, settings with settings. It cannot be a property of the page or of another block.
+
+### When the property is shown anyway
+
+A rule that cannot be used is ignored, and the property is shown. The Rules tab of the property then has a warning, when:
+
+- the property is mandatory. Umbraco does not publish a page while a mandatory property is empty, so it cannot be hidden. Its box says that the rule is not available. To remove a rule that is still there, switch mandatory off first;
+- the comparison no longer fits the trigger, because its property editor changed;
+- the trigger or the property started to vary in a way that no longer fits.
+
+The last two also stop later saves: until the rule is changed or removed, the rules of that document type cannot be saved again. The document type itself is saved, and a message gives the reason. The box of the property says that its rule no longer fits, or shows the property it depends on as not available. A rule on a property that became mandatory does not stop anything.
+
+When the trigger is removed from the document type or the composition, the rule is removed with it, and the log has a warning. When the rules cannot be loaded, every property is shown.
+
+Limits:
+
+- A property has one condition. "And" and "or" are not possible.
+- Tabs and groups cannot have a condition.
+- A hidden property is still validated by its validation pattern and by its property editor, for example on a maximum length. A hidden value that breaks them stops publishing, and the editor does not see the field.
+- An inline block that was dragged to another place does not follow its trigger until the editor leaves the Content tab and comes back.
+- In a block grid with inline editing, the first property of a block cannot be hidden. In the block's dialog it can.
+- In the rich text editor, the rules apply in the dialog of a block.
+- Rules do not apply in the blueprint editor.
+- A rule you change in the Settings section shows after leaving the Content section or a refresh when a page of that type was already open.
+
 ## Known limits
 
 - On the first page of each document type in an open content editor, the properties appear when the rules have arrived, after 3 seconds at most. A block shows its properties when its structure has loaded, after 10 seconds at most when a part of it fails to load. This applies with or without rules.
@@ -190,7 +254,6 @@ All rules are set on the document type (or on one of its properties) and saved w
 
 | Rule | What it does |
 |---|---|
-| Conditional display | Shows a property only when another property has a certain value, also inside blocks. |
 | Conditional mandatory | Makes a property mandatory only when another property has a certain value, also inside blocks. |
 
 Add-ons for uSync and Umbraco Deploy, and an MCP server, are planned as separate packages. The design and the specification per rule are in [docs/superpowers/specs](docs/superpowers/specs/), starting with the [overall design](docs/superpowers/specs/2026-12-25-doctype-rules-overall-design.md).

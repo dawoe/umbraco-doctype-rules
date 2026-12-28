@@ -9,6 +9,7 @@ using Umbraco.Cms.Core.DependencyInjection;
 using Umbraco.Cms.Core.Services.Filters;
 using Umbraco.Community.DocTypeRules.Core.Persistence;
 using Umbraco.Community.DocTypeRules.Core.Rules;
+using Umbraco.Community.DocTypeRules.Infrastructure.Conditions;
 using Umbraco.Community.DocTypeRules.Infrastructure.Groups;
 using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
 using Umbraco.Community.DocTypeRules.Persistence.Sqlite;
@@ -107,10 +108,10 @@ internal sealed class ProviderRegistrationTests
     }
 
     /// <summary>
-    /// The infrastructure composer registers the contributor and the warning provider of the user group rules.
+    /// The infrastructure composer registers the contributors and the warning providers of the user group rules and of conditional display, in that order.
     /// </summary>
     [Test]
-    public void Infrastructure_composer_registers_the_group_rules()
+    public void Infrastructure_composer_registers_the_contributors_and_warning_providers()
     {
         var services = new ServiceCollection();
         var builder = new Mock<IUmbracoBuilder>();
@@ -121,10 +122,10 @@ internal sealed class ProviderRegistrationTests
 
         Assert.That(
             services.Where(d => d.ServiceType == typeof(IEffectiveRulesContributor)).Select(d => d.ImplementationType),
-            Is.EqualTo(new[] { typeof(GroupRulesContributor) }));
+            Is.EqualTo(new[] { typeof(GroupRulesContributor), typeof(ShowWhenContributor) }));
         Assert.That(
             services.Where(d => d.ServiceType == typeof(IRuleWarningProvider)).Select(d => d.ImplementationType),
-            Is.EqualTo(new[] { typeof(GroupRulesWarningProvider) }));
+            Is.EqualTo(new[] { typeof(GroupRulesWarningProvider), typeof(ShowWhenWarningProvider) }));
     }
 
     private static void AssertComposerRegisters<TProvider>(IComposer composer)

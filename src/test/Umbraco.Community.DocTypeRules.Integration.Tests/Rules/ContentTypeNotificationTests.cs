@@ -230,6 +230,48 @@ internal sealed class ContentTypeNotificationTests : DocTypeRulesTestBase
         Assert.That(await this.RecordAsync(type.Key), Is.Null);
     }
 
+    /// <summary>
+    /// Deleting the property a condition looks at removes the condition, and keeps the other rules of the property.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Removing_a_trigger_removes_the_condition_that_looks_at_it()
+    {
+        IContentType type = await this.CreateTypeAsync("page");
+        await this.SaveConditionAsync(type, Key(type, "pageFirst"), Key(type, "pageSecond"));
+
+        await this.DeleteSecondPropertyAsync(type);
+
+        PropertyRules rules = (await this.RulesAsync(type.Key)).Properties[Key(type, "pageFirst")];
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.ShowWhen, Is.Null);
+            Assert.That(rules.Extra, Does.ContainKey("marker"));
+        });
+    }
+
+    /// <summary>
+    /// Deleting a trigger from a composition removes the condition on a type that uses the composition.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Removing_a_trigger_from_a_composition_removes_the_condition_of_a_type_that_uses_it()
+    {
+        IContentType composition = await this.CreateTypeAsync("composition");
+        IContentType type = await this.CreateTypeAsync("page", composition);
+        Guid property = Key(type, "pageFirst");
+        await this.SaveConditionAsync(type, property, Key(composition, "compositionSecond"));
+
+        await this.DeleteSecondPropertyAsync(composition);
+
+        PropertyRules rules = (await this.RulesAsync(type.Key)).Properties[property];
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.ShowWhen, Is.Null);
+            Assert.That(rules.Extra, Does.ContainKey("marker"));
+        });
+    }
+
     private static Guid Key(IContentType type, string alias) => type.PropertyTypes.Single(p => p.Alias == alias).Key;
 
     private static Dictionary<string, JsonElement> Marker() => new() { ["marker"] = JsonSerializer.SerializeToElement(true) };
@@ -269,6 +311,18 @@ internal sealed class ContentTypeNotificationTests : DocTypeRulesTestBase
         Assert.That(result.Success, Is.True, result.Result.ToString());
     }
 
+    // Removing a property from a fetched type does not mark its group as changed, and Umbraco then keeps the property in
+    // the database. Setting the group's properties does, so the deletion is stored as one from the editor is.
+    private async Task DeleteSecondPropertyAsync(IContentType type)
+    {
+        type.PropertyGroups.Single(g => g.PropertyTypes!.Any(p => p.Alias == type.Alias + "Second")).PropertyTypes =
+            new PropertyTypeCollection(true);
+        await this.UpdateAsync(type);
+        Assert.That(
+            this.ContentTypeService.Get(type.Key)!.PropertyTypes.Select(p => p.Alias),
+            Is.EqualTo(new[] { type.Alias + "First" }));
+    }
+
     private async Task SaveRulesAsync(IContentType type)
     {
         var rules = new DocTypeRuleSet
@@ -282,6 +336,26 @@ internal sealed class ContentTypeNotificationTests : DocTypeRulesTestBase
 
         Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved), string.Join(' ', result.Errors));
         Assert.That(await this.RecordAsync(type.Key), Is.Not.Null);
+    }
+
+    private async Task SaveConditionAsync(IContentType type, Guid property, Guid trigger)
+    {
+        var rules = new DocTypeRuleSet
+        {
+            Properties = new()
+            {
+                [property] = new PropertyRules
+                {
+                    Extra = Marker(),
+                    ShowWhen = [new RuleCondition { Trigger = trigger, Comparison = ConditionComparison.IsNotEmpty }],
+                },
+            },
+        };
+
+        SaveRulesResult result = await this.Service.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved), string.Join(' ', result.Errors));
+        Assert.That((await this.RulesAsync(type.Key)).Properties[property].ShowWhen, Has.Count.EqualTo(1));
     }
 
     private Task<IReadOnlyDictionary<Guid, CreationRestriction>> RestrictionsAsync() =>

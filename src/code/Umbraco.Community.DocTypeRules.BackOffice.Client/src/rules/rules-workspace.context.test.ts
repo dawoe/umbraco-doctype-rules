@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../effective/block-rules.context.js', () => ({ DocTypeRulesBlockRulesContext: class {} }));
 vi.mock('../effective/effective-rules.context.js', () => ({ DocTypeRulesEffectiveRulesContext: class {} }));
 vi.mock('../groups/group-rules.context.js', () => ({ GroupRulesDocumentContext: class {}, GroupRulesBlockContext: class {} }));
+vi.mock('../show-when/show-when.context.js', () => ({ DocTypeRulesShowWhenBlockContext: class {}, DocTypeRulesShowWhenDocumentContext: class {} }));
 vi.mock('@umbraco-cms/backoffice/class-api', () => ({
   // Like Umbraco's, it hands out `undefined` once more when it is destroyed or has nothing to observe.
   UmbContextBase: class {
@@ -195,6 +196,25 @@ describe('DocTypeRulesWorkspaceContext', () => {
     updated('t1');
     await settled();
     expect(mocks.save.mock.calls).toEqual([['t1', { rules: { ...stored, document: { a: 2 } } }]]);
+  });
+
+  it('keeps a condition on a property of the document type that was open before, which can be a composition', async () => {
+    const { workspace, context, updated } = setup();
+    const showWhen = [{ trigger: 'of-composition', comparison: 'isEmpty' }];
+    const trigger = { unique: 'of-composition', alias: 'title' };
+    const dependent = { unique: 'p1', alias: 'dependent' };
+    mocks.load.mockResolvedValue({ data: { rules: { ...emptyRuleSet(), properties: { p1: { showWhen } } }, warnings: [] } });
+    workspace.open('composition');
+    workspace.switchTo('t1');
+    workspace.setOwner({ unique: 'composition', properties: [trigger] });
+    workspace.setOwner({ unique: 't1', properties: [dependent] });
+    workspace.created();
+    await settled();
+
+    updated('t1');
+    await settled();
+
+    expect(context.getProperty('p1')).toEqual({ showWhen });
   });
 
   describe('on a save without rule changes', () => {

@@ -8,6 +8,7 @@ vi.mock('./group-rules.context.js', () => ({
   GroupRulesDocumentContext: class GroupRulesDocumentContext {},
   GroupRulesBlockContext: class GroupRulesBlockContext {},
 }));
+vi.mock('../show-when/show-when.context.js', () => ({ DocTypeRulesShowWhenBlockContext: class {}, DocTypeRulesShowWhenDocumentContext: class {} }));
 vi.mock('../effective/block-rules.context.js', () => ({ DocTypeRulesBlockRulesContext: class {} }));
 vi.mock('../effective/effective-rules.context.js', () => ({ DocTypeRulesEffectiveRulesContext: class {} }));
 

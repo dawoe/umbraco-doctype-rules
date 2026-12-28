@@ -23,6 +23,12 @@ internal sealed class PropertyRules
     public List<string>? ReadOnlyForGroups { get; set; }
 
     /// <summary>
+    /// Gets or sets the conditions that must hold for the property to show.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RuleCondition>? ShowWhen { get; set; }
+
+    /// <summary>
     /// Gets or sets the members this version does not know.
     /// </summary>
     [JsonExtensionData]
@@ -35,5 +41,6 @@ internal sealed class PropertyRules
     [JsonIgnore]
     public bool IsEmpty => (this.Extra is null || this.Extra.Count == 0)
         && this.HideForGroups is null or { Count: 0 }
-        && this.ReadOnlyForGroups is null or { Count: 0 };
+        && this.ReadOnlyForGroups is null or { Count: 0 }
+        && this.ShowWhen is null;
 }

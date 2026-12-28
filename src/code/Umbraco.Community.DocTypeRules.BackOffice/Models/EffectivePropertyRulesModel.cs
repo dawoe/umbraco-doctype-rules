@@ -30,6 +30,12 @@ internal sealed class EffectivePropertyRulesModel
     public bool ReadOnly { get; set; }
 
     /// <summary>
+    /// Gets or sets the conditions that must hold for the property to show; null when it always shows.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<EffectiveConditionModel>? ShowWhen { get; set; }
+
+    /// <summary>
     /// Gets or sets the stored members this version does not know.
     /// </summary>
     [JsonExtensionData]

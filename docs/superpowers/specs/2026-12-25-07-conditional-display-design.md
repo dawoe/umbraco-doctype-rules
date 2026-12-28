@@ -2,7 +2,7 @@
 
 Parent: [overall design](2026-12-25-doctype-rules-overall-design.md). Depends on: spec 2 and
 [spec 5a](2026-12-27-05a-property-rules-groundwork-design.md). Issue: #8.
-Status: full spec, waiting for approval.
+Status: built; see [As built](#as-built).
 
 ## Intent
 
@@ -223,3 +223,46 @@ Our.Umbraco.ConditionalDisplayers under Inspiration.
 ## Inspiration
 
 Our.Umbraco.ConditionalDisplayers. No code is copied.
+
+## Corrections from planning
+
+Found while planning; where they differ from the text above, these count.
+
+1. **The server resolves the condition, not the browser.** The spec lets the feature resolve the trigger key to an alias through the target's structure. The structure cannot give the trigger's *kind* (that needs the data type, which is loaded asynchronously), and compositions can arrive after the rules, so a hidden property could flash. Instead the contributor writes resolved conditions into the effective rules: `showWhen: [{ triggerAlias, kind, comparison, value?, variesByCulture?, triggerVariesByCulture? }]`. The first evaluation then needs nothing but the values.
+2. **"The property is shown" is decided on the server.** A condition is left out of the effective rules when the property is mandatory, the trigger is gone, the comparison no longer fits the trigger's kind or the variation no longer fits. The browser shows a property without a condition. The warnings come from the same check.
+3. **The feature needs the languages.** The groundwork's target does not say which languages a page has or which language a block is on. The feature's two contexts read that from Umbraco's own workspace contexts (`languages` of the document workspace, `variantId` of the block workspace). The target is not changed.
+4. **Boolean is the exception to "an empty value never equals anything":** an empty toggle is off, so "is off" holds for it.
+5. **A cycle through a composition cannot be saved** (a composition's rule cannot point at a property of the type that uses it), but it can exist after compositions are rearranged. The check still walks the type and its compositions.
+
+## As built
+
+Where the text above differs, this section and the code are right. The five corrections from planning are built as
+written there: the server resolves the condition, the server decides when the property is shown anyway, the feature's
+contexts read the languages from Umbraco, an empty toggle is off, and the check for cycles walks the compositions.
+Also different, or not said above:
+
+1. **An incomplete edit keeps the old rule.** The box writes a condition only when it is complete. Until then the rule
+   that was stored stays, also after Submit, and the box says so under its rows; without a stored rule it says that
+   nothing is set yet. The hint can show for a moment while the data type of a newly chosen trigger loads.
+2. **`ConditionCheck.Message` has a fifth parameter,** the condition: some messages name its comparison or its value.
+3. **A condition keeps no unknown members,** unlike the sections of the rules. `null` entries in the list are dropped
+   and an empty list is stored as no rule.
+4. **`isEmpty` and `isNotEmpty` refuse any `value`,** an empty string included.
+5. **Text is compared as .NET's `OrdinalIgnoreCase` does,** one character for one character, not with the rules of the
+   invariant culture. The TypeScript evaluator follows that. The differences that are left are in CONTRIBUTING.md.
+6. **The value input of the box writes on `change`,** when the field is left. In the content editor, Umbraco's number
+   editor does the same, so a property that depends on a number follows then and not per key. A text trigger is
+   followed per key.
+7. **A changed list trigger** keeps the value only when it is among the options of the new trigger, or when that has
+   no fixed options.
+8. **The clean-up reads all document types** on each save of a document type, to find those that use it.
+9. **The C# evaluator is not called by the product yet.** It is there for spec 8 and is held equal by the shared table.
+10. **A rule that no longer fits blocks later saves.** After the trigger's property editor or a variation changed, the
+    stored rule is ignored with a warning, and the rules of that document type cannot be saved again until it is
+    changed or removed: the save is refused with the reason. A rule on a property that became mandatory is the
+    exception. When the comparison or the value no longer fits, the box shows the stored comparison and says so.
+11. **The editor drops the rule of a deleted trigger too.** After the save of the document type, the open draft removes
+    it as the server does, so a later save of other rules does not send it again.
+
+Not tested in a browser: the settings part of a block, a trigger on a composition, and a page whose rule is ignored
+because the property became mandatory. Unit and integration tests cover them.

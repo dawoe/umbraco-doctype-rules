@@ -6,5 +6,6 @@ import { manifests as iconManifests } from './icons/manifests.js';
 import { manifests as localizationManifests } from './localization/manifests.js';
 import { manifests as protectionManifests } from './protection/manifests.js';
 import { manifests as rulesManifests } from './rules/manifests.js';
+import { manifests as showWhenManifests } from './show-when/manifests.js';
 
-export const manifests: Array<UmbExtensionManifest> = [...localizationManifests, ...iconManifests, ...rulesManifests, ...effectiveManifests, ...protectionManifests, ...displayManifests, ...creationManifests, ...groupManifests];
+export const manifests: Array<UmbExtensionManifest> = [...localizationManifests, ...iconManifests, ...rulesManifests, ...effectiveManifests, ...protectionManifests, ...displayManifests, ...creationManifests, ...groupManifests, ...showWhenManifests];

@@ -31,9 +31,11 @@ $complete = @(
     'staticwebassets/App_Plugins/DocTypeRules/rules-saved.event-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/display-editor.element-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/creation-editor.element-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/show-when-editor.element-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/not-hidden-by-rules.condition-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-token-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/rules-view-state-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/not-available.element-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/element-type-controls-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/rules.requests-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/icon-names-AbC123_-.js',
@@ -41,8 +43,9 @@ $complete = @(
     'staticwebassets/App_Plugins/DocTypeRules/containers-editor.element-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/property-groups-editor.element-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/user-group-input.element-AbC123_-.js',
-    'staticwebassets/App_Plugins/DocTypeRules/not-available.element-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/rules.api-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/condition-evaluator-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/property-mandatory-AbC123_-.js',
     'logo.png',
     'readme.md'
 )
@@ -117,6 +120,10 @@ Invoke-Case 'missing creation editor chunk' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/creation-editor.element-*.js' })
 } 1 'creation-editor.element-????????.js'
+Invoke-Case 'missing show when editor chunk' {
+    param($root)
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/show-when-editor.element-*.js' })
+} 1 'show-when-editor.element-????????.js'
 Invoke-Case 'missing not hidden by rules condition chunk' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/not-hidden-by-rules.condition-*.js' })
@@ -134,10 +141,13 @@ foreach ($chunk in @(
         'rules-workspace.context-token',
         'effective-rules.context-token',
         'rules-view-state',
+        'not-available.element',
         'element-type-controls',
         'rules.requests',
         'icon-names',
-        'decorate'
+        'decorate',
+        'condition-evaluator',
+        'property-mandatory'
     )) {
     Invoke-Case "missing shared chunk $chunk" {
         param($root)

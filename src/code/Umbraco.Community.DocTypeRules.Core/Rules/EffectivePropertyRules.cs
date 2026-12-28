@@ -2,6 +2,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Umbraco.Community.DocTypeRules.Core.Conditions;
 
 namespace Umbraco.Community.DocTypeRules.Core.Rules;
 
@@ -24,6 +25,12 @@ internal sealed class EffectivePropertyRules
     /// Gets or sets a value indicating whether the current user cannot edit the property. It tidies the screen; it is not access control.
     /// </summary>
     public bool ReadOnly { get; set; }
+
+    /// <summary>
+    /// Gets or sets the conditions that must hold for the property to show; null when it always shows.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<EffectiveCondition>? ShowWhen { get; set; }
 
     /// <summary>
     /// Gets or sets the stored members this version does not know.

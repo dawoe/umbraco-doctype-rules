@@ -185,11 +185,14 @@ export class RulesDraft {
    * property that was removed and added again has its old key back after a save: a section without a property moves to
    * the property with its alias. When that one has rules too, the section edited last wins. Sections of properties,
    * tabs and groups that are gone are dropped. Property keys stored inside the rules follow their property the same way.
+   * Rules that end with the property they point at are dropped when that is gone, but only for a property the draft has
+   * seen: any other key can be of a composition.
    */
   rekey(properties: RulesProperty[], containerUniques: string[]): void {
     const present = new Set(properties.map((property) => property.unique));
     const uniqueByAlias = new Map(properties.map((property) => [property.alias, property.unique]));
     const moved = this.#movedKeys(present, uniqueByAlias);
+    const gone = new Set([...this.#aliases.keys()].filter((unique) => !present.has(unique) && !moved.has(unique)));
     const editOrder = [...this.#edited.keys()];
     const rekeyed = new Map<string, { section: RuleSection; order: number }>();
 
@@ -203,8 +206,13 @@ export class RulesDraft {
       }
     }
 
+    // The server removed them too when it saved the document type, so that alone is nothing to save.
+    this.#baseline = { ...this.#baseline, properties: this.#withoutReferences(this.#baseline.properties, gone) };
     this.#update({
-      properties: Object.fromEntries([...rekeyed].map(([unique, { section }]) => [unique, this.#follow(section, moved)])),
+      properties: this.#withoutReferences(
+        Object.fromEntries([...rekeyed].map(([unique, { section }]) => [unique, this.#follow(section, moved)])),
+        gone,
+      ),
       containers: Object.fromEntries(
         Object.entries(this.#current.containers).filter(([unique]) => containerUniques.includes(unique)),
       ),
@@ -237,6 +245,15 @@ export class RulesDraft {
     return this.#references.reduce(
       (result, reference) => (reference.read(result).some((key) => moved.has(key)) ? reference.rewrite(result, moved) : result),
       section,
+    );
+  }
+
+  #withoutReferences(sections: Record<string, RuleSection>, gone: ReadonlySet<string>): Record<string, RuleSection> {
+    const remove = (section: RuleSection) =>
+      this.#references.reduce((result, reference) => reference.remove?.(result, gone) ?? result, section);
+
+    return withoutEmpty(
+      Object.fromEntries(Object.entries(sections).map(([unique, section]) => [unique, remove(section)])),
     );
   }
 

@@ -52,9 +52,11 @@ $expectedPatterns = @(
     'staticwebassets/App_Plugins/DocTypeRules/rules-saved.event-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/display-editor.element-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/creation-editor.element-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/show-when-editor.element-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/not-hidden-by-rules.condition-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-token-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/rules-view-state-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/not-available.element-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/element-type-controls-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/rules.requests-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/icon-names-????????.js',
@@ -62,8 +64,9 @@ $expectedPatterns = @(
     'staticwebassets/App_Plugins/DocTypeRules/containers-editor.element-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/property-groups-editor.element-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/user-group-input.element-????????.js',
-    'staticwebassets/App_Plugins/DocTypeRules/not-available.element-????????.js',
-    'staticwebassets/App_Plugins/DocTypeRules/rules.api-????????.js'
+    'staticwebassets/App_Plugins/DocTypeRules/rules.api-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/condition-evaluator-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/property-mandatory-????????.js'
 )
 
 $clientPrefix = 'staticwebassets/App_Plugins/DocTypeRules/'
