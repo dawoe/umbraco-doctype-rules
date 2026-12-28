@@ -1,5 +1,6 @@
 import {
   UMB_VALIDATION_EMPTY_LOCALIZATION_KEY,
+  UMB_VALIDATION_FALSE_LOCALIZATION_KEY,
   UmbDataPathPropertyValueQuery,
   type UmbValidationContext,
   type UmbValidator,
@@ -63,15 +64,6 @@ export class MandatoryWhenValidator extends EventTarget implements UmbValidator 
     }
   }
 
-  /**
-   * Takes away what Umbraco's editor said about a value before it left the screen. Umbraco keeps that message until
-   * the editor is back, and then only some versions remove it.
-   */
-  removeEditorMessages(value: PropertyValueRef): void {
-    const messages = this.validation.messages as MandatoryWhenValidation['messages'] | undefined;
-    messages?.removeMessagesByTypeAndPath('client', pathOf(value));
-  }
-
   /** Call it after the messages are gone: Umbraco can validate again when a validator goes. */
   disconnect(): void {
     this.validation.removeValidator(this);
@@ -95,6 +87,36 @@ export class MandatoryWhenValidator extends EventTarget implements UmbValidator 
 
     return missing.length > 0 ? Promise.reject() : Promise.resolve();
   }
+}
+
+/**
+ * Takes away what Umbraco's editor said about a missing value before it left the screen. Umbraco keeps that message
+ * until the editor is back, and then only some versions remove it. A block that reports to the page takes the page's
+ * copy away too.
+ *
+ * About a value that is not empty only the texts for a missing value go: an editor can call missing what we call
+ * filled, such as a toggle that is off. Another text, such as "too long", still counts.
+ */
+export function removeEditorMandatoryMessages(
+  validation: MandatoryWhenValidation | undefined,
+  value: PropertyValueRef,
+  isEmpty: boolean,
+  mandatoryMessage: string | null | undefined,
+): void {
+  // Umbraco's context has no messages any more once it is destroyed.
+  const messages = validation?.messages as MandatoryWhenValidation['messages'] | undefined;
+  const path = pathOf(value);
+  const missingTexts = [UMB_VALIDATION_EMPTY_LOCALIZATION_KEY, UMB_VALIDATION_FALSE_LOCALIZATION_KEY, mandatoryMessage];
+
+  messages?.removeMessageByKeys(
+    messages
+      .getNotFilteredMessages()
+      .filter(
+        (message) =>
+          message.type === 'client' && message.path === path && (isEmpty || missingTexts.includes(message.body)),
+      )
+      .map(({ key }) => key),
+  );
 }
 
 /** The path Umbraco gives the editor of the value. */

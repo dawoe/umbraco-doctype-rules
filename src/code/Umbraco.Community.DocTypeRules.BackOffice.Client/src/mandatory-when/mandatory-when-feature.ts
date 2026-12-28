@@ -3,7 +3,12 @@ import { UmbObjectState } from '@umbraco-cms/backoffice/observable-api';
 import { isEmptyValue, isMandatory, type MandatoryRules } from '../conditions/mandatory.js';
 import type { EffectiveRulesTarget, RulesTargetPart } from '../effective/effective-rules-target.js';
 import type { EffectiveRules } from '../rules/types.js';
-import { MandatoryWhenValidator, type MandatoryWhenValidation, type PropertyValueRef } from './mandatory-when-validator.js';
+import {
+  MandatoryWhenValidator,
+  removeEditorMandatoryMessages,
+  type MandatoryWhenValidation,
+  type PropertyValueRef,
+} from './mandatory-when-validator.js';
 
 export { MANDATORY_MESSAGE_TYPE } from './mandatory-when-validator.js';
 
@@ -16,9 +21,12 @@ export type MandatoryWhenTarget = Pick<EffectiveRulesTarget, 'part' | 'getValue'
 type Subscription = { unsubscribe(): void };
 type ConditionalProperty = { propertyKey: string; rules: MandatoryRules };
 
-/** A property that can be mandatory: on a page once per language when it varies, in a block always once. */
+/** A property that can be mandatory: on a page once per language when it varies, in a block in the block's language. */
 type Candidate = PropertyValueRef & {
   rules: MandatoryRules;
+  /** What the document type itself says. */
+  isAlwaysMandatory: boolean;
+  mandatoryMessage: string | null | undefined;
   /** The language its conditions are judged in. */
   language: string | null;
 };
@@ -26,6 +34,8 @@ type Candidate = PropertyValueRef & {
 /** What the feature keeps per target. */
 type Followed = {
   mandatory: Candidate[];
+  /** Mandatory before and not now, by key, until Umbraco's message about it is gone. */
+  stopped: Map<string, Candidate>;
   validator?: MandatoryWhenValidator;
   stop(): void;
 };
@@ -39,7 +49,7 @@ export class MandatoryWhenFeature {
   #followed = new Map<MandatoryWhenTarget, Followed>();
   /** The mandatory properties of each part. */
   #mandatory = new UmbObjectState<Record<RulesTargetPart, string[]>>({ document: [], content: [], settings: [] });
-  /** The properties of the page that are on the screen, with how often. */
+  /** The properties that are on the screen, with how often. */
   #rendered = new Map<string, number>();
 
   /**
@@ -58,6 +68,7 @@ export class MandatoryWhenFeature {
     followed.stop();
     // The messages are about the previous document, even when the rules are the same.
     followed.mandatory = [];
+    followed.stopped.clear();
     followed.validator?.removeSolved();
 
     if (properties.length === 0) {
@@ -73,15 +84,11 @@ export class MandatoryWhenFeature {
 
   /**
    * Whether a property is mandatory now; emits at once and on every change. `culture` is the property's own, `null`
-   * when it does not vary. A property of a page counts as on the screen while it is subscribed to this.
+   * when it does not vary. A property counts as on the screen while it is subscribed to this.
    */
   mandatory(part: RulesTargetPart, alias: string, culture: string | null): Observable<boolean> {
-    const key = keyOf({ alias, culture: part === 'document' ? culture : null });
+    const key = keyIn(part, { alias, culture });
     const isMandatoryNow = this.#mandatory.asObservablePart((mandatory) => mandatory[part].includes(key));
-
-    if (part !== 'document') {
-      return isMandatoryNow;
-    }
 
     return new Observable<boolean>((subscriber) => {
       this.#rendered.set(key, (this.#rendered.get(key) ?? 0) + 1);
@@ -117,7 +124,7 @@ export class MandatoryWhenFeature {
     let followed = this.#followed.get(target);
 
     if (!followed) {
-      followed = { mandatory: [], stop: () => {} };
+      followed = { mandatory: [], stopped: new Map(), stop: () => {} };
       this.#followed.set(target, followed);
     }
 
@@ -135,20 +142,44 @@ export class MandatoryWhenFeature {
 
   #decide(target: MandatoryWhenTarget, followed: Followed, candidates: Candidate[]): void {
     const read = (alias: string, culture: string | null) => target.getValue(alias, culture);
-    const previous = new Set(followed.mandatory.map(keyOf));
-    followed.mandatory = candidates.filter(({ rules, language }) => isMandatory(rules, language, read));
-    const current = new Set(followed.mandatory.map(keyOf));
+    const previous = new Set(followed.mandatory.map((candidate) => keyIn(target.part, candidate)));
+    followed.mandatory = [];
 
-    // An editor on the screen removes its message itself, and would not add it again if it were gone.
-    candidates
-      .filter((candidate) => {
-        const key = keyOf(candidate);
-        return previous.has(key) && !current.has(key) && !this.#rendered.has(key);
-      })
-      .forEach((candidate) => followed.validator?.removeEditorMessages(candidate));
+    candidates.forEach((candidate) => {
+      const key = keyIn(target.part, candidate);
 
-    this.#publish(target.part, [...current]);
+      if (isMandatory(candidate.rules, candidate.language, read)) {
+        followed.mandatory.push(candidate);
+        followed.stopped.delete(key);
+      } else if (previous.has(key)) {
+        followed.stopped.set(key, candidate);
+      }
+    });
+
+    this.#removeStopped(target, followed);
+    this.#publish(
+      target.part,
+      followed.mandatory.map((candidate) => keyIn(target.part, candidate)),
+    );
     followed.validator?.removeSolved();
+  }
+
+  /**
+   * Umbraco keeps the message of an editor that left the screen, also after the condition stops. An editor on the
+   * screen removes it itself, and would not add it again if it were gone. It can leave before it did, when the same
+   * change hides it: then it is done here when it leaves.
+   */
+  #removeStopped(target: MandatoryWhenTarget, { stopped }: Followed): void {
+    stopped.forEach((candidate, key) => {
+      if (!this.#rendered.has(key)) {
+        stopped.delete(key);
+
+        if (!candidate.isAlwaysMandatory) {
+          const isEmpty = isEmptyValue(target.getValue(candidate.alias, candidate.culture));
+          removeEditorMandatoryMessages(target.validation, candidate, isEmpty, candidate.mandatoryMessage);
+        }
+      }
+    });
   }
 
   #publish(part: RulesTargetPart, mandatory: string[]): void {
@@ -158,7 +189,7 @@ export class MandatoryWhenFeature {
   #findMissing(target: MandatoryWhenTarget, mandatory: Candidate[]): PropertyValueRef[] {
     return mandatory.filter(
       (candidate) =>
-        !this.#rendered.has(keyOf(candidate)) && isEmptyValue(target.getValue(candidate.alias, candidate.culture)),
+        !this.#rendered.has(keyIn(target.part, candidate)) && isEmptyValue(target.getValue(candidate.alias, candidate.culture)),
     );
   }
 
@@ -169,11 +200,16 @@ export class MandatoryWhenFeature {
       this.#rendered.set(key, views);
     } else {
       this.#rendered.delete(key);
+      this.#followed.forEach((followed, target) => this.#removeStopped(target, followed));
     }
   }
 }
 
 const keyOf = ({ alias, culture }: PropertyValueRef): string => JSON.stringify([alias, culture]);
+
+/** A block is in one language, so there the alias is enough. */
+const keyIn = (part: RulesTargetPart, { alias, culture }: PropertyValueRef): string =>
+  JSON.stringify([part, alias, part === 'document' ? culture : null]);
 
 function conditionalProperties(rules: EffectiveRules | undefined): ConditionalProperty[] {
   return Object.entries(rules?.properties ?? {}).flatMap(([propertyKey, { mandatoryWhen, showWhen }]) =>
@@ -236,27 +272,36 @@ function candidatesOf(
   target: MandatoryWhenTarget,
   cultures: readonly string[],
 ): Candidate[] {
-  const aliases = new Map(
+  const types = new Map(
     target.structure
       .getContentTypes()
       .flatMap((contentType) => contentType.properties)
-      .map(({ unique, alias }) => [unique, alias]),
+      .map((property) => [property.unique, property]),
   );
 
   return properties.flatMap(({ propertyKey, rules }): Candidate[] => {
-    const alias = aliases.get(propertyKey);
+    const type = types.get(propertyKey);
 
-    if (alias === undefined) {
+    if (!type) {
       return [];
     }
 
+    const property = {
+      alias: type.alias,
+      rules,
+      isAlwaysMandatory: type.validation.mandatory,
+      mandatoryMessage: type.validation.mandatoryMessage,
+    };
+    const varies = conditionsOf(rules).some(({ variesByCulture }) => variesByCulture);
+
     if (target.part !== 'document') {
-      return [{ alias, culture: null, rules, language: cultures[0] ?? null }];
+      const language = cultures[0] ?? null;
+      return [{ ...property, culture: varies ? language : null, language }];
     }
 
-    return conditionsOf(rules).some(({ variesByCulture }) => variesByCulture)
-      ? cultures.map((culture) => ({ alias, culture, rules, language: culture }))
-      : [{ alias, culture: null, rules, language: null }];
+    return varies
+      ? cultures.map((culture) => ({ ...property, culture, language: culture }))
+      : [{ ...property, culture: null, language: null }];
   });
 }
 

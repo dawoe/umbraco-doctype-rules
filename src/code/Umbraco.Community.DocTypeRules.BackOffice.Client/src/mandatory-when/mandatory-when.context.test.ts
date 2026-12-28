@@ -105,7 +105,7 @@ class FakeTarget {
   readonly validation = undefined;
   readonly #on = new UmbArrayState<string | null>([], (culture) => culture);
   readonly #types = new UmbArrayState<Pick<UmbContentTypeModel, 'unique'>>(
-    [{ unique: 'type', properties: [{ unique: 'buttonTextKey', alias: 'buttonText' }] } as never],
+    [{ unique: 'type', properties: [{ unique: 'buttonTextKey', alias: 'buttonText', validation: { mandatory: false } }] } as never],
     (type) => type.unique,
   );
   readonly structure = {

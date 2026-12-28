@@ -15,7 +15,8 @@ vi.mock('@umbraco-cms/backoffice/validation', async () => ({
 }));
 
 type Value = { alias: string; culture: string | null; value: unknown };
-type FakeType = { unique: string; properties: Array<{ unique: string; alias: string }> };
+type FakeValidation = { mandatory: boolean; mandatoryMessage: string | null };
+type FakeType = { unique: string; properties: Array<{ unique: string; alias: string; validation: FakeValidation }> };
 
 const host = {
   addUmbController() {},
@@ -59,9 +60,13 @@ class FakeTarget {
 }
 
 // The key of a property is its alias with "Key" behind it.
-const typeWith = (aliases: string[]): FakeType => ({
+const typeWith = (aliases: string[], validation: Partial<FakeValidation> = {}): FakeType => ({
   unique: 'type',
-  properties: aliases.map((alias) => ({ unique: `${alias}Key`, alias })),
+  properties: aliases.map((alias) => ({
+    unique: `${alias}Key`,
+    alias,
+    validation: { mandatory: false, mandatoryMessage: null, ...validation },
+  })),
 });
 
 const isOn = (triggerAlias: string, more: Partial<EffectiveConditionModel> = {}): EffectiveConditionModel => ({
@@ -398,6 +403,176 @@ describe('mandatory when feature', () => {
       await isValid(target);
 
       expect(field.focusFirstInvalidElement).toHaveBeenCalled();
+    });
+  });
+
+  // Umbraco keeps the message of an editor that leaves the screen, and only that editor would remove it.
+  describe.each(['document', 'content', 'settings'] as const)('the message Umbraco left in the %s', (part) => {
+    /** The field was on the screen and refused, and its tab is closed. */
+    const left = (body = 'Empty', rules = buttonText, culture: string | null = null) => {
+      const { feature } = setup(['da']);
+      const target = new FakeTarget(part);
+      target.change('toggle', true, culture);
+      apply(feature, rules, target);
+      const field = show(feature, 'buttonText', culture, part);
+      target.validation!.messages.addMessage('client', pathOf('buttonText', culture), body);
+
+      return { feature, target, field };
+    };
+
+    it('goes when the condition stops', () => {
+      const { target, field } = left();
+      target.validation!.messages.addMessage('server', pathOf('buttonText'), 'Refused');
+      target.validation!.messages.addMessage('client', pathOf('summary'), 'Empty');
+      field.leave();
+      expect(target.messages).toHaveLength(3);
+
+      target.change('toggle', false);
+
+      expect(target.messages.map(({ type, path }) => [type, path])).toEqual([
+        ['server', pathOf('buttonText')],
+        ['client', pathOf('summary')],
+      ]);
+    });
+
+    it('goes in the language of a property that varies', () => {
+      const { target, field } = left('Empty', varyingButtonText, 'da');
+      target.validation!.messages.addMessage('client', pathOf('buttonText', 'en-US'), 'Empty');
+      field.leave();
+
+      target.change('toggle', false, 'da');
+
+      expect(target.messages.map(({ path }) => path)).toEqual([pathOf('buttonText', 'en-US')]);
+    });
+
+    it('stays while the field is on the screen, whose editor removes it', () => {
+      const { target } = left();
+
+      target.change('toggle', false);
+
+      expect(target.messages).toHaveLength(1);
+    });
+
+    it('goes when the field leaves the screen because of the same change', () => {
+      const rules = rulesWith({ buttonTextKey: { mandatoryWhen: [isOn('toggle')], showWhen: [isOn('toggle')] } });
+      const { target, field } = left('Empty', rules);
+
+      target.change('toggle', false);
+      field.leave();
+
+      expect(target.messages).toEqual([]);
+    });
+
+    it('stays when only the tab changes', () => {
+      const { target, field } = left();
+
+      field.leave();
+
+      expect(target.messages).toHaveLength(1);
+    });
+
+    it('stays when the tab changes after the condition stopped and holds again', () => {
+      const { target, field } = left();
+      target.change('toggle', false);
+      target.change('toggle', true);
+
+      field.leave();
+
+      expect(target.messages).toHaveLength(1);
+    });
+
+    it('stays when the tab changes on the next document', () => {
+      const { feature, target, field } = left();
+      target.change('toggle', false);
+      apply(feature, buttonText, target);
+
+      field.leave();
+
+      expect(target.messages).toHaveLength(1);
+    });
+
+    it('stays when it is about a filled value', () => {
+      const { target, field } = left('Too long');
+      target.change('buttonText', 'A very long text');
+      field.leave();
+
+      target.change('toggle', false);
+
+      expect(target.messages.map(({ body }) => body)).toEqual(['Too long']);
+    });
+
+    it.each(['#validation_invalidFalse', '#validation_invalidEmpty', 'Say yes'])(
+      'goes when a value that is not empty was called missing: %s',
+      (body) => {
+        const { target, field } = left(body);
+        target.types.setValue([typeWith(['buttonText'], { mandatoryMessage: 'Say yes' })]);
+        // Umbraco's toggle calls "off" missing.
+        target.change('buttonText', false);
+        field.leave();
+
+        target.change('toggle', false);
+
+        expect(target.messages).toEqual([]);
+      },
+    );
+
+    it('stays when the document type itself makes the property mandatory', () => {
+      const { target, field } = left();
+      target.types.setValue([typeWith(['buttonText'], { mandatory: true })]);
+      field.leave();
+
+      target.change('toggle', false);
+
+      expect(target.messages).toHaveLength(1);
+    });
+  });
+
+  it('a field in the settings of a block does not keep the message of its namesake in the content', () => {
+    const { feature } = setup();
+    const content = new FakeTarget('content');
+    content.change('toggle', true);
+    apply(feature, buttonText, content);
+    show(feature, 'buttonText', null, 'content').leave();
+    show(feature, 'buttonText', null, 'settings');
+    content.validation!.messages.addMessage('client', pathOf('buttonText'), 'Empty');
+
+    content.change('toggle', false);
+
+    expect(content.messages).toEqual([]);
+  });
+
+  describe.each(['content', 'settings'] as const)('the copy on the page of a message in the %s of a block', (part) => {
+    const blockPath = `$.${part}Data[?(@.key == 'block')]`;
+
+    // An inline block of Umbraco 17.4 reports at every change, a block in a dialog when it is submitted.
+    it.each([
+      ['reports at every change', (block: UmbValidationController) => block.autoReport(), () => {}],
+      ['reports when it is submitted', () => {}, (block: UmbValidationController) => block.report()],
+    ])('goes with it when the block %s', async (_, start, submit) => {
+      const { feature } = setup(['da']);
+      const page = new UmbValidationController(host);
+      const target = new FakeTarget(part);
+      const block = target.validation!;
+      block.inheritFrom(page, blockPath);
+      start(block);
+      const addValidator = vi.spyOn(block, 'addValidator');
+      page.messages.addMessage('client', '$.other', 'Too long');
+      target.change('toggle', true);
+      apply(feature, buttonText, target);
+      const { leave } = show(feature, 'buttonText', null, part);
+      block.messages.addMessage('client', pathOf('buttonText'), 'Empty');
+      submit(block);
+      leave();
+      expect(page.messages.getMessages().map(({ path }) => path)).toEqual([
+        '$.other',
+        pathOf('buttonText').replace('$', () => blockPath),
+      ]);
+
+      target.change('toggle', false);
+      submit(block);
+
+      expect(page.messages.getMessages().map(({ path }) => path)).toEqual(['$.other']);
+      expect(addValidator).not.toHaveBeenCalled();
     });
   });
 
