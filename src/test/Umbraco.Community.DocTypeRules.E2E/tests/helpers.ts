@@ -3,7 +3,16 @@
 //
 // The API requests are made here and not with `umbracoApi` of `@umbraco/playwright-testhelpers`: that reads its token
 // from local storage, where Umbraco 17.9 no longer puts it (the tokens are cookies).
-import { test as base, expect, type Locator, type Page, type Request, type Response } from '@playwright/test';
+import {
+  test as base,
+  expect,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type Request,
+  type Response,
+} from '@playwright/test';
+import { UiHelpers } from '@umbraco/playwright-testhelpers';
 import { randomUUID } from 'crypto';
 import { STORAGE_STATE } from '../playwright.config';
 
@@ -24,6 +33,8 @@ const CONTENT_LIST_VIEW = 'c0808dd3-8133-4e4b-8ce8-e2bea84a96a4';
 const LANGUAGE_SETTLE_MS = 2000;
 /** Uncaught errors from here fail the test. */
 const PACKAGE_BUNDLE = '/App_Plugins/DocTypeRules/';
+/** So does this error of Umbraco: it comes from a tab or group that the package removed. */
+const MISSING_CONTAINER = 'Could not find the declared container';
 
 export const saveFailedText = (name: string): string =>
   `The document type "${name}" was saved, but its rules were not. Save again to retry.`;
@@ -55,12 +66,26 @@ export interface DocumentType {
   properties: string[];
   /** Key of the group that has the properties. */
   group?: string;
+  /** Keys of the tabs and groups that were asked for, by name. */
+  containers: Record<string, string>;
 }
 
 /** The alias of a Textstring property, or a property with settings of its own. */
 export type PropertyDefinition =
   | string
-  | { alias: string; dataType?: string; mandatory?: boolean; variesByCulture?: boolean };
+  | {
+      alias: string;
+      dataType?: string;
+      mandatory?: boolean;
+      variesByCulture?: boolean;
+      /** A regular expression; only the server checks it. */
+      pattern?: string;
+      /** Name of the tab or group that has the property; without it, it goes in the group "Content". */
+      container?: string;
+    };
+
+/** A tab, or a group, which can be in a tab. The name is its own within the document type. */
+export type ContainerDefinition = { name: string; type: 'Tab' | 'Group'; tab?: string };
 
 export type PropertyValue = { alias: string; value: unknown; culture?: string };
 
@@ -70,6 +95,7 @@ export type BlockDefinition = BlockPartDefinition & { settings?: BlockPartDefini
 
 export interface DocumentTypeOptions {
   properties?: PropertyDefinition[];
+  containers?: ContainerDefinition[];
   isElement?: boolean;
   compositions?: string[];
   /** Keys of the document types that pages of this type may have below them. */
@@ -89,7 +115,19 @@ export interface Document {
   name: string;
 }
 
-/** Every document type, data type and document the tests make has a name that starts with this. */
+export interface UserGroup {
+  id: string;
+  alias: string;
+  name: string;
+}
+
+export interface User {
+  id: string;
+  email: string;
+  password: string;
+}
+
+/** Every document type, data type, document, language, user and user group the tests make has a name that starts with this. */
 const NAME_PREFIX = 'DTR E2E ';
 
 export function uniqueName(purpose: string): { name: string; alias: string } {
@@ -104,6 +142,8 @@ export class Backend {
   #dataTypes: string[] = [];
   #documents: string[] = [];
   #languages: string[] = [];
+  #users: string[] = [];
+  #userGroups: string[] = [];
 
   constructor(private readonly page: Page) {
     page.on('response', (response) => this.#track(response));
@@ -112,19 +152,21 @@ export class Backend {
   async createDocumentType(purpose: string, options: DocumentTypeOptions = {}): Promise<DocumentType> {
     const { name, alias } = uniqueName(purpose);
     const id = randomUUID();
-    const group = options.properties?.length ? randomUUID() : undefined;
-    const properties = (options.properties ?? [])
-      .map((property) => (typeof property === 'string' ? { alias: property } : property))
-      .map((property: Exclude<PropertyDefinition, string>, sortOrder) => ({
+    const definitions = (options.properties ?? []).map((property) =>
+      typeof property === 'string' ? { alias: property } : property,
+    );
+    const group = definitions.some(({ container }: Exclude<PropertyDefinition, string>) => !container) ? randomUUID() : undefined;
+    const containers = Object.fromEntries((options.containers ?? []).map((container) => [container.name, randomUUID()]));
+    const properties = definitions.map((property: Exclude<PropertyDefinition, string>, sortOrder) => ({
         id: randomUUID(),
-        container: { id: group },
+        container: { id: property.container ? containers[property.container] : group },
         sortOrder,
         alias: property.alias,
         name: property.alias,
         dataType: { id: property.dataType ?? TEXTSTRING },
         variesByCulture: property.variesByCulture ?? false,
         variesBySegment: false,
-        validation: { mandatory: property.mandatory ?? false },
+        validation: { mandatory: property.mandatory ?? false, regEx: property.pattern ?? null },
         appearance: { labelOnTop: false },
       }));
     const isElement = options.isElement ?? false;
@@ -141,7 +183,16 @@ export class Backend {
         variesBySegment: false,
         isElement,
         properties,
-        containers: group ? [{ id: group, name: 'Content', type: 'Group', sortOrder: 0 }] : [],
+        containers: [
+          ...(group ? [{ id: group, name: 'Content', type: 'Group', sortOrder: 0 }] : []),
+          ...(options.containers ?? []).map(({ name, type, tab }, index) => ({
+            id: containers[name],
+            name,
+            type,
+            sortOrder: index + 1,
+            parent: tab ? { id: containers[tab] } : null,
+          })),
+        ],
         allowedDocumentTypes: (options.allowedChildren ?? []).map((child, sortOrder) => ({
           documentType: { id: child },
           sortOrder,
@@ -158,7 +209,14 @@ export class Backend {
     expect(response.status(), await response.text()).toBe(201);
     this.#rememberDocumentType(id, isElement);
 
-    return { id, name, alias, properties: properties.map((property) => property.id), group };
+    return { id, name, alias, properties: properties.map((property) => property.id), group, containers };
+  }
+
+  /** A text box with a maximum length, which the browser checks. Returns the key of the data type. */
+  async createTextDataType(purpose: string, maxChars: number): Promise<string> {
+    return this.#createDataType(purpose, 'Umbraco.TextBox', 'Umb.PropertyEditorUi.TextBox', [
+      { alias: 'maxChars', value: maxChars },
+    ]);
   }
 
   /** A block list with one kind of block, optionally with settings. Returns the key of the data type. */
@@ -293,7 +351,9 @@ export class Backend {
     return this.page.request.delete(`${MANAGEMENT_API}/document/${document.id}`, { headers: HEADERS });
   }
 
-  async getDocument(document: Document): Promise<{ isTrashed: boolean; variants: Array<{ state: string }> }> {
+  async getDocument(
+    document: Document,
+  ): Promise<{ isTrashed: boolean; variants: Array<{ state: string }>; values: PropertyValue[] }> {
     const response = await this.page.request.get(`${MANAGEMENT_API}/document/${document.id}`, { headers: HEADERS });
     expect(response.status()).toBe(200);
     return response.json();
@@ -310,10 +370,69 @@ export class Backend {
     return items.filter((item) => item.documentType.id === documentType.id).map((item) => item.id);
   }
 
-  async getDocumentType(id: string): Promise<{ name: string; alias: string; isElement: boolean }> {
+  async getDocumentType(
+    id: string,
+  ): Promise<{ name: string; alias: string; isElement: boolean; containers: Array<{ id: string; name: string }> }> {
     const response = await this.page.request.get(`${MANAGEMENT_API}/document-type/${id}`, { headers: HEADERS });
     expect(response.status()).toBe(200);
     return response.json();
+  }
+
+  /** A user group with the document permissions of Umbraco's own group "Editors". */
+  async createUserGroup(purpose: string, sections = ['Umb.Section.Content', 'Umb.Section.Settings']): Promise<UserGroup> {
+    const editors = (await this.#getUserGroups()).find((group) => group.alias === 'editor');
+    expect(editors, 'the user group Editors').toBeDefined();
+    const id = randomUUID();
+    const { name, alias } = uniqueName(purpose);
+    const response = await this.page.request.post(`${MANAGEMENT_API}/user-group`, {
+      headers: HEADERS,
+      data: {
+        id,
+        name,
+        alias,
+        icon: 'icon-users',
+        sections,
+        languages: [],
+        hasAccessToAllLanguages: true,
+        documentStartNode: null,
+        documentRootAccess: true,
+        mediaStartNode: null,
+        mediaRootAccess: true,
+        fallbackPermissions: editors!.fallbackPermissions,
+        permissions: [],
+      },
+    });
+    expect(response.status(), await response.text()).toBe(201);
+    this.#userGroups.push(id);
+
+    return { id, alias, name };
+  }
+
+  /** A user who can log in. The password is only for this run: never log it. */
+  async createUser(purpose: string, groupId: string): Promise<User> {
+    const id = randomUUID();
+    const { name, alias } = uniqueName(purpose);
+    const email = `${alias}@example.com`;
+    const password = `Aa1-${randomUUID()}`;
+    const created = await this.page.request.post(`${MANAGEMENT_API}/user`, {
+      headers: HEADERS,
+      data: { id, name, email, userName: email, userGroupIds: [{ id: groupId }], kind: 'Default' },
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    this.#users.push(id);
+    const changed = await this.page.request.post(`${MANAGEMENT_API}/user/${id}/change-password`, {
+      headers: HEADERS,
+      data: { newPassword: password },
+    });
+    expect(changed.status(), 'setting the password').toBe(200);
+
+    return { id, email, password };
+  }
+
+  async #getUserGroups(): Promise<Array<UserGroup & { fallbackPermissions: string[] }>> {
+    const response = await this.page.request.get(`${MANAGEMENT_API}/user-group?skip=0&take=10000`, { headers: HEADERS });
+    expect(response.status()).toBe(200);
+    return (await response.json()).items;
   }
 
   async getRulesResponse(documentTypeId: string) {
@@ -375,6 +494,19 @@ export class Backend {
     return items.map((item) => item.name).filter((name) => name.startsWith(NAME_PREFIX));
   }
 
+  /** Names of the users of the tests that are still on the site. */
+  async getLeftoverUsers(): Promise<string[]> {
+    const response = await this.page.request.get(`${MANAGEMENT_API}/user?skip=0&take=10000`, { headers: HEADERS });
+    expect(response.status()).toBe(200);
+    const items: Array<{ name: string }> = (await response.json()).items;
+    return items.map((item) => item.name).filter((name) => name.startsWith(NAME_PREFIX));
+  }
+
+  /** Names of the user groups of the tests that are still on the site. */
+  async getLeftoverUserGroups(): Promise<string[]> {
+    return (await this.#getUserGroups()).map((group) => group.name).filter((name) => name.startsWith(NAME_PREFIX));
+  }
+
   async cleanUp(): Promise<void> {
     const failures: string[] = [];
 
@@ -401,6 +533,14 @@ export class Backend {
       await this.#delete(`language/${isoCode}`, failures);
       // Not `page.waitForTimeout`: it throws when the page is closed already, and then nothing reports the failures.
       await new Promise((resolve) => setTimeout(resolve, LANGUAGE_SETTLE_MS));
+    }
+    // Users after the pages they changed. Umbraco's own endpoint refuses a user who has logged in, so the test site has
+    // one of its own (`test-sites/Website-V17/DocTypeRulesE2E`).
+    for (const id of this.#users) {
+      await this.#delete(`dtr-e2e/user/${id}`, failures);
+    }
+    for (const id of this.#userGroups) {
+      await this.#delete(`user-group/${id}`, failures);
     }
     expect(failures, 'test data that could not be deleted').toEqual([]);
   }
@@ -571,6 +711,16 @@ export const creationMode = (page: Page): Locator =>
 export const creationBoundaries = (page: Page): Locator =>
   page.locator('doc-type-rules-creation-editor').getByTestId('dtr-creation-boundaries');
 
+/** The row of a property's "Hide for user groups" in its settings. */
+export const hideForGroups = (root: Page | Locator): Locator => root.getByTestId('dtr-hide-for-groups');
+/** The row of a property's "Read-only for user groups" in its settings. */
+export const readOnlyForGroups = (root: Page | Locator): Locator => root.getByTestId('dtr-read-only-for-groups');
+/** The checkbox of a user group in a picker; `root` is the row of the picker. Its state is on the `input` in it. */
+export const userGroupOption = (root: Locator, alias: string): Locator =>
+  root.getByTestId(`dtr-user-group:${alias}`);
+/** The row of a tab or group in "Tabs and groups" on the Rules tab. */
+export const containerRow = (root: Page | Locator, id: string): Locator => root.getByTestId(`dtr-container:${id}`);
+
 /** Umbraco's Save and preview button of the open page. */
 export const previewButton = (page: Page): Locator => page.locator('umb-save-and-preview-workspace-action');
 /** Umbraco's Links box on the Info tab of the open page. */
@@ -737,7 +887,19 @@ export async function deleteProperty(page: Page, name: string): Promise<void> {
   await expect(property).toHaveCount(0);
 }
 
-export const test = base.extend<{ backend: Backend; browserErrors: void }>({
+/** A user in a group of its own, logged in in a browser of its own. The administrator of `page` is "the other user". */
+export type Restricted = { page: Page; group: UserGroup };
+
+interface Fixtures {
+  backend: Backend;
+  /** Watches the errors of a page; `page` is watched already. */
+  browserErrors: (page: Page) => void;
+  /** Makes a user in the group and logs in, in a new browser context that is closed after the test. */
+  logInAs: (group: UserGroup) => Promise<Page>;
+  restricted: Restricted;
+}
+
+export const test = base.extend<Fixtures>({
   // The backoffice renews its tokens when it loads, and the server revokes the session when an old refresh token is
   // used again. So every test hands the newest ones to the next.
   page: async ({ page }, use) => {
@@ -760,20 +922,23 @@ export const test = base.extend<{ backend: Backend; browserErrors: void }>({
     async ({ page }, use, testInfo) => {
       const reported: string[] = [];
       const uncaughtInPackage: string[] = [];
-      page.on('console', (message) => {
-        if (message.type() === 'error') {
-          reported.push(`console: ${message.text()} (${message.location().url})`);
-        }
-      });
-      page.on('pageerror', (error) => {
-        const text = `${error.message}\n${error.stack ?? ''}`;
-        reported.push(`uncaught: ${text}`);
-        if (text.includes(PACKAGE_BUNDLE)) {
-          uncaughtInPackage.push(text);
-        }
-      });
+      const watch = (watched: Page): void => {
+        watched.on('console', (message) => {
+          if (message.type() === 'error') {
+            reported.push(`console: ${message.text()} (${message.location().url})`);
+          }
+        });
+        watched.on('pageerror', (error) => {
+          const text = `${error.message}\n${error.stack ?? ''}`;
+          reported.push(`uncaught: ${text}`);
+          if (text.includes(PACKAGE_BUNDLE) || text.includes(MISSING_CONTAINER)) {
+            uncaughtInPackage.push(text);
+          }
+        });
+      };
+      watch(page);
 
-      await use();
+      await use(watch);
 
       if (reported.length > 0) {
         console.log(`Browser errors in "${testInfo.title}":\n  ${reported.join('\n  ')}`);
@@ -783,4 +948,32 @@ export const test = base.extend<{ backend: Backend; browserErrors: void }>({
     },
     { auto: true },
   ],
+
+  logInAs: async ({ browser, backend, browserErrors }, use) => {
+    const contexts: BrowserContext[] = [];
+
+    await use(async (group) => {
+      const user = await backend.createUser('user', group.id);
+      // Without the login of the administrator, which `newContext` would take from the configuration.
+      const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+      contexts.push(context);
+      const page = await context.newPage();
+      browserErrors(page);
+      const { login } = new UiHelpers(page);
+      await page.goto('/umbraco');
+      await login.enterEmail(user.email);
+      await login.enterPassword(user.password);
+      await login.clickLoginButton();
+      await expect(page.locator('umb-backoffice-header')).toBeVisible({ timeout: 30_000 });
+      return page;
+    });
+
+    // Before the clean-up of `backend`, which deletes the user.
+    await Promise.all(contexts.map((context) => context.close()));
+  },
+
+  restricted: async ({ backend, logInAs }, use) => {
+    const group = await backend.createUserGroup('restricted');
+    await use({ page: await logInAs(group), group });
+  },
 });

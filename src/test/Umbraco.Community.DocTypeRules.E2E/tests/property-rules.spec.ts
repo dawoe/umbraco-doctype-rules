@@ -1,7 +1,7 @@
 // What rules on properties need, in a real backoffice: hiding on pages and in blocks through the package's contexts and
 // applier, properties that wait for the rules, warnings and the text for a mandatory property in the Rules views, and
-// the Rules tab of element types. The package has no property rule yet: `hide-probe.js` of the test site hides the
-// properties whose rules have the member `e2eHide`.
+// the Rules tab of element types. They do not depend on a rule of the package: `hide-probe.js` of the test site hides the
+// properties whose rules have the member `e2eHide`. `group-rules.spec.ts` covers the rules per user group.
 //
 // Something that is not there yet looks the same as something that is hidden, so every check of an absence comes after
 // another property of the same page or block is visible. `recordProperties` tells whether it was there before that.
@@ -288,7 +288,10 @@ test.describe('in the document type editor', () => {
     const settings = await openPropertySettings(page, 'title');
     await settings.getByRole('tab', { name: 'Rules' }).click();
 
-    await expect(settings.getByTestId('dtr-not-available')).toHaveText('Not available for a mandatory property.');
+    // In the control of the test site: the package's own hide picker shows it too.
+    await expect(settings.locator('dtr-e2e-property-marker').getByTestId('dtr-not-available')).toHaveText(
+      'Not available for a mandatory property.',
+    );
   });
 
   /** Opens an element type and waits until the package has seen it. */
