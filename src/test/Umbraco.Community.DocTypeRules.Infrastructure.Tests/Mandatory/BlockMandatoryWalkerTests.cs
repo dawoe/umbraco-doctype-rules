@@ -308,6 +308,35 @@ internal sealed class BlockMandatoryWalkerTests
     }
 
     /// <summary>
+    /// On a page with languages, the type of the block around it decides whether a nested block has values per language.
+    /// </summary>
+    /// <param name="outerVaries">Whether the type of the outer block varies.</param>
+    /// <param name="culture">The language of the nested values and their block.</param>
+    /// <param name="judgeInvariant">Whether the values without a language go live.</param>
+    /// <param name="found">Whether the text is missing.</param>
+    [TestCase(false, null, true, true)]
+    [TestCase(false, English, true, true)]
+    [TestCase(false, Danish, true, false)]
+    [TestCase(false, null, false, false)]
+    [TestCase(false, English, false, false)]
+    [TestCase(true, null, true, false)]
+    [TestCase(true, English, true, true)]
+    [TestCase(true, Danish, true, true)]
+    public void The_block_around_it_decides_whether_a_nested_block_has_languages(bool outerVaries, string? culture, bool judgeInvariant, bool found)
+    {
+        ContentType varying = this.ElementType("varying", ContentVariation.Culture, ContentVariation.Culture);
+
+        // The nested block value itself is shared by the languages.
+        ContentType outer = this.ElementType("outer", outerVaries ? ContentVariation.Culture : ContentVariation.Nothing);
+        TestBlock inner = new(varying, new("toggle", true, culture), new("text", string.Empty, culture)) { Exposed = [culture] };
+        string value = TestBlock.Value(
+            BlockList,
+            new TestBlock(outer, new TestBlockValue("nested", TestBlock.Value(BlockList, inner))) { Exposed = [null, English, Danish] });
+
+        Assert.That(this.Walker().HasMissing(BlockList, value, Context(null, English, Danish), judgeInvariant), Is.EqualTo(found));
+    }
+
+    /// <summary>
     /// A nested value the website does not show on a page without languages does not count.
     /// </summary>
     [Test]

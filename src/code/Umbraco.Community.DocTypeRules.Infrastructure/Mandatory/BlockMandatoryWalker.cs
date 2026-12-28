@@ -50,6 +50,7 @@ internal sealed class BlockMandatoryWalker(
         Constants.PropertyEditors.Aliases.RichText);
 
     private readonly Dictionary<Guid, (IPropertyType PropertyType, EffectivePropertyRules Rules)[]> judged = [];
+    private readonly Dictionary<Guid, bool> varying = [];
     private readonly Lazy<string> defaultLanguage = new(() => languages.GetDefaultIsoCodeAsync().GetAwaiter().GetResult());
 
     /// <summary>
@@ -105,8 +106,8 @@ internal sealed class BlockMandatoryWalker(
     /// language than the default one is published: Umbraco then keeps the published ones.
     /// </param>
     /// <param name="hasLanguages">
-    /// Whether the page has values per language. When it has none, a property that varies by language has one value in a
-    /// block: the one the website shows.
+    /// Whether what holds the value, the page or a block, varies by language. When it does not, a property that varies has
+    /// one value in a block: the one the website shows. Inside a block, the element type of that block decides.
     /// </param>
     /// <returns>Whether there is one.</returns>
     public bool HasMissing(
@@ -130,11 +131,11 @@ internal sealed class BlockMandatoryWalker(
                     nested.Value,
                     context,
                     judgeInvariant || block.Culture is not null,
-                    hasLanguages)).Any());
+                    hasLanguages && this.Varies(block.Item.ContentTypeKey))).Any());
 
     // The visits of BlockEditorValidatorBase: one per language that is validated and one for the values without a language,
-    // each with its own numbering of the blocks that are exposed for it. On a page without languages, onlyLanguage is the
-    // default language.
+    // each with its own numbering of the blocks that are exposed for it. When the page or the block that holds the value
+    // does not vary by language, onlyLanguage is the default language.
     private static IEnumerable<VisitedBlock> Visit(
         BlockData blocks,
         IReadOnlyCollection<ContentAndSettingsReference> layout,
@@ -223,6 +224,17 @@ internal sealed class BlockMandatoryWalker(
         }
     }
 
+    private bool Varies(Guid elementTypeKey)
+    {
+        if (!this.varying.TryGetValue(elementTypeKey, out bool varies))
+        {
+            varies = elementTypes.GetMany([elementTypeKey]).Any(type => type.VariesByCulture());
+            this.varying[elementTypeKey] = varies;
+        }
+
+        return varies;
+    }
+
     // The properties of an element type that have a rule. Reading the composed properties copies them, so once per type.
     private (IPropertyType PropertyType, EffectivePropertyRules Rules)[] JudgedProperties(Guid elementTypeKey)
     {
@@ -302,7 +314,8 @@ internal sealed class BlockMandatoryWalker(
         IReadOnlyCollection<ContentAndSettingsReference> Layout,
         IReadOnlyCollection<ContentAndSettingsReference> References);
 
-    // OnlyLanguage is the default language when the page has no languages and the website shows the block, or else null.
+    // OnlyLanguage is the default language when the page or the block around it does not vary by language and the website
+    // shows the block, or else null.
     private sealed record VisitedBlock(string Path, BlockItemData Item, string? Culture, string? OnlyLanguage)
     {
         // Whether the property has a value in this visit.

@@ -110,10 +110,7 @@ internal sealed class BlockPublishTests : DocTypeRulesTestBase
     [Test]
     public async Task A_nested_path_is_composed_like_that_of_Umbraco()
     {
-        var outer = new ContentType(this.GetRequiredService<IShortStringHelper>(), -1) { Alias = "outer", Name = "outer", Icon = "icon-document", IsElement = true };
-        PropertyType nested = this.Property("nested", Constants.PropertyEditors.Aliases.BlockList, this.blockList.Key, ValueStorageType.Ntext);
-        Assert.That(outer.AddPropertyType(nested, "content", "Content"), Is.True);
-        await this.CreateAsync(outer);
+        ContentType outer = await this.CreateOuterTypeAsync(this.blockList);
         DataType grid = await this.CreateDataTypeAsync(
             Constants.PropertyEditors.Aliases.BlockGrid,
             new BlockGridConfiguration.BlockGridBlockConfiguration { ContentElementTypeKey = outer.Key, AllowAtRoot = true, AllowInAreas = true });
@@ -211,6 +208,68 @@ internal sealed class BlockPublishTests : DocTypeRulesTestBase
         page = this.ContentService.GetById(page.Id)!;
         Assert.That(this.ContentService.Publish(page, [English]).Success, Is.True);
         Assert.That(await this.ValidateAsync(type, value), Is.EqualTo(new[] { ".contentData[0].values[3].value" }));
+    }
+
+    /// <summary>
+    /// A block type that varies by language, inside a block whose type does not vary: the website shows one value, also on a
+    /// page with languages. Umbraco itself validates the values of each language in the nested block, and so refuses the Danish
+    /// text too, which the website does not show.
+    /// </summary>
+    /// <param name="culture">The language of the values.</param>
+    /// <param name="text">The text.</param>
+    /// <param name="valid">Whether the page can be published.</param>
+    /// <param name="marked">Whether the validation the backoffice asks for gives a path.</param>
+    /// <returns>A task.</returns>
+    [TestCase(null, "", false, false)]
+    [TestCase(English, "", false, true)]
+    [TestCase(Danish, "", false, true)]
+    [TestCase(null, "filled", true, false)]
+    [TestCase(English, "filled", true, false)]
+    public async Task A_varying_block_in_an_invariant_block_is_judged_on_a_page_with_languages(string? culture, string text, bool valid, bool marked)
+    {
+        ContentType varying = await this.CreateElementTypeAsync("varying", ContentVariation.Culture);
+        DataType inner = await this.CreateDataTypeAsync(
+            Constants.PropertyEditors.Aliases.BlockList,
+            new BlockListConfiguration.BlockConfiguration { ContentElementTypeKey = varying.Key });
+        ContentType outer = await this.CreateOuterTypeAsync(inner);
+        DataType list = await this.CreateDataTypeAsync(
+            Constants.PropertyEditors.Aliases.BlockList,
+            new BlockListConfiguration.BlockConfiguration { ContentElementTypeKey = outer.Key });
+        ContentType type = await this.CreatePageTypeAsync("varyingPage", ContentVariation.Culture, list);
+        string nested = TestBlock.Value(
+            Constants.PropertyEditors.Aliases.BlockList,
+            new TestBlock(varying, new("toggle", "1", culture), new("text", text, culture)) { Exposed = [culture] });
+        string value = TestBlock.Value(Constants.PropertyEditors.Aliases.BlockList, new TestBlock(outer, new TestBlockValue("nested", nested)));
+
+        IContent page = new Content("Home", Constants.System.Root, this.GetRequiredService<IContentTypeService>().Get(type.Key)!);
+        page.SetCultureName("Home", English);
+        page.SetCultureName("Hjem", Danish);
+        page.SetValue("blocks", value);
+        Assert.That(this.ContentService.Save(page).Success, Is.True);
+        PublishResult result = this.ContentService.Publish(page, [English, Danish]);
+
+        string[] paths = await this.ValidateAsync(type, value);
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Result, Is.EqualTo(valid ? PublishResultType.SuccessPublishCulture : PublishResultType.FailedPublishContentInvalid));
+            Assert.That(paths, Is.EqualTo(marked ? new[] { ".contentData[0].values[0].value.contentData[0].values[1].value" } : []));
+        });
+    }
+
+    // An element type without languages that holds blocks.
+    private async Task<ContentType> CreateOuterTypeAsync(DataType blocks)
+    {
+        var outer = new ContentType(this.GetRequiredService<IShortStringHelper>(), -1)
+        {
+            Alias = "outer",
+            Name = "outer",
+            Icon = "icon-document",
+            IsElement = true,
+        };
+        PropertyType nested = this.Property("nested", Constants.PropertyEditors.Aliases.BlockList, blocks.Key, ValueStorageType.Ntext);
+        Assert.That(outer.AddPropertyType(nested, "content", "Content"), Is.True);
+        await this.CreateAsync(outer);
+        return outer;
     }
 
     private PropertyType Property(string alias, string editor, Guid dataType, ValueStorageType storage = ValueStorageType.Nvarchar) =>
