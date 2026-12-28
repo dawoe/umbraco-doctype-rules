@@ -205,7 +205,7 @@ internal sealed class EffectiveRulesApiTests : RulesApiTestBase<GetEffectiveRule
         IContentType composition = await this.CreateTypeAsync("dtrGroupComposition");
         IContentType type = await this.CreateTypeAsync("dtrGroupComposed", composition);
         await this.HideForGroupAsync(composition, "dtrGroupListed");
-        await this.HideForGroupAsync(type, "dtrGroupListed");
+        await this.HideForGroupAsync(type, "dtrGroupListed", readOnly: true);
         string property = type.PropertyTypes.Single().Key.ToString();
         string composed = composition.PropertyTypes.Single().Key.ToString();
         string group = type.PropertyGroups.Single().Key.ToString();
@@ -218,6 +218,7 @@ internal sealed class EffectiveRulesApiTests : RulesApiTestBase<GetEffectiveRule
         Assert.Multiple(() =>
         {
             Assert.That(listed["properties"]![property]!["hidden"]!.GetValue<bool>(), Is.True);
+            Assert.That(listed["properties"]![property]!["readOnly"]!.GetValue<bool>(), Is.True);
             Assert.That(listed["properties"]![composed]!["hidden"]!.GetValue<bool>(), Is.True);
             Assert.That(listed["containers"]![group]!["hidden"]!.GetValue<bool>(), Is.True);
             Assert.That(other["properties"]![property]!.AsObject(), Is.Empty);
@@ -256,11 +257,13 @@ internal sealed class EffectiveRulesApiTests : RulesApiTestBase<GetEffectiveRule
 
     private Task SignInAsync(string groupAlias) => this.AuthenticateInNewGroupAsync(Constants.Applications.Content, groupAlias);
 
-    private async Task HideForGroupAsync(IContentType type, string groupAlias)
+    private async Task HideForGroupAsync(IContentType type, string groupAlias, bool readOnly = false)
     {
         var rules = new DocTypeRuleSet
         {
-            Properties = type.PropertyTypes.ToDictionary(p => p.Key, _ => new PropertyRules { HideForGroups = [groupAlias] }),
+            Properties = type.PropertyTypes.ToDictionary(
+                p => p.Key,
+                _ => new PropertyRules { HideForGroups = [groupAlias], ReadOnlyForGroups = readOnly ? [groupAlias] : null }),
             Containers = type.PropertyGroups.ToDictionary(g => g.Key, _ => new ContainerRules { HideForGroups = [groupAlias] }),
         };
 
