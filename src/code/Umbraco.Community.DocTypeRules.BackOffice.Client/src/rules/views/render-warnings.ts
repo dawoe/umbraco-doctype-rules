@@ -4,7 +4,7 @@ import type { RuleWarning } from '../types.js';
 /** The warnings above the controls of a rules view. */
 export function renderWarnings(warnings: RuleWarning[]): TemplateResult | typeof nothing {
   return warnings.length
-    ? html`<ul data-mark="dtr-rule-warnings" role="status">
+    ? html`<ul data-mark="dtr-rule-warnings">
         ${warnings.map(
           (warning) => html`<li><uui-icon name="icon-alert" aria-hidden="true"></uui-icon>${warning.message}</li>`,
         )}
