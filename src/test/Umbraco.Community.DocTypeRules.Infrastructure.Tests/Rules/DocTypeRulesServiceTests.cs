@@ -1,6 +1,7 @@
 // Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
 using Umbraco.Cms.Core.Configuration.Models;
@@ -22,6 +23,7 @@ internal sealed class DocTypeRulesServiceTests
     private readonly Dictionary<Guid, DocTypeRuleSet> stored = [];
     private Mock<IContentTypeService> contentTypeService = null!;
     private Mock<IDocTypeRulesStore> store = null!;
+    private Mock<ILogger<DocTypeRulesService>> logger = null!;
     private DocTypeRulesService service = null!;
 
     /// <summary>
@@ -50,7 +52,8 @@ internal sealed class DocTypeRulesServiceTests
             .ReturnsAsync((IReadOnlyCollection<Guid> keys, CancellationToken _) =>
                 keys.Where(this.stored.ContainsKey).ToDictionary(key => key, key => this.stored[key]));
 
-        this.service = new DocTypeRulesService(this.contentTypeService.Object, this.store.Object);
+        this.logger = new Mock<ILogger<DocTypeRulesService>>();
+        this.service = this.CreateService();
     }
 
     /// <summary>
@@ -327,11 +330,11 @@ internal sealed class DocTypeRulesServiceTests
     }
 
     /// <summary>
-    /// Property rules come from the type and every composition, nested ones included; the other sections do not.
+    /// Property and container rules come from the type and every composition, nested ones included; document rules do not.
     /// </summary>
     /// <returns>A task.</returns>
     [Test]
-    public async Task Effective_rules_merge_the_property_rules_of_all_compositions()
+    public async Task Effective_rules_merge_the_property_and_container_rules_of_all_compositions()
     {
         TestType nested = this.Add("nested");
         TestType composition = this.Add("seo", nested);
@@ -350,7 +353,9 @@ internal sealed class DocTypeRulesServiceTests
             Assert.That(
                 effective.Properties.Keys,
                 Is.EquivalentTo(new[] { type.Property, composition.Property, other.Property, nested.Property }));
-            Assert.That(effective.Containers.Keys, Is.EquivalentTo(new[] { type.Container }));
+            Assert.That(
+                effective.Containers.Keys,
+                Is.EquivalentTo(new[] { type.Container, composition.Container, other.Container, nested.Container }));
         });
     }
 
@@ -371,7 +376,247 @@ internal sealed class DocTypeRulesServiceTests
         {
             Assert.That(effective.Document.IsEmpty, Is.True);
             Assert.That(effective.Properties.Keys, Is.EquivalentTo(new[] { composition.Property }));
-            Assert.That(effective.Containers, Is.Empty);
+            Assert.That(effective.Containers.Keys, Is.EquivalentTo(new[] { composition.Container }));
+        });
+    }
+
+    /// <summary>
+    /// When the type and a composition both hold rules for a key, those of the type are used.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Own_rules_win_over_those_of_a_composition_for_the_same_key()
+    {
+        TestType composition = this.Add("seo");
+        TestType type = this.Add("page", composition);
+        foreach ((TestType each, string source) in new[] { (type, "own"), (composition, "composition") })
+        {
+            this.stored[each.Key] = new DocTypeRuleSet
+            {
+                Properties = { [type.Property] = new() { Extra = Members(("source", source)) } },
+                Containers = { [type.Container] = new() { Extra = Members(("source", source)) } },
+            };
+        }
+
+        EffectiveRules effective = await EffectiveAsync(this.service, type);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(effective.Properties[type.Property].Extra!["source"].GetString(), Is.EqualTo("own"));
+            Assert.That(effective.Containers[type.Container].Extra!["source"].GetString(), Is.EqualTo("own"));
+        });
+    }
+
+    /// <summary>
+    /// A mandatory property cannot be hidden, whether it is the type's own or of a composition, with or without rules.
+    /// </summary>
+    /// <param name="ofComposition">Whether the property belongs to a composition.</param>
+    /// <param name="hasRules">Whether rules are stored for the property.</param>
+    /// <returns>A task.</returns>
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public async Task A_mandatory_property_has_CanHide_false(bool ofComposition, bool hasRules)
+    {
+        TestType composition = this.Add("seo");
+        TestType type = this.Add("page", composition);
+        TestType owner = ofComposition ? composition : type;
+        owner.ContentType.PropertyTypes.Single().Mandatory = true;
+        if (hasRules)
+        {
+            this.Store(owner);
+        }
+
+        EffectiveRules effective = await EffectiveAsync(this.service, type);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(effective.Properties.Keys, Is.EquivalentTo(new[] { owner.Property }));
+            Assert.That(effective.Properties[owner.Property].CanHide, Is.False);
+            Assert.That(effective.Properties[owner.Property].Extra?.ContainsKey("marker") ?? false, Is.EqualTo(hasRules));
+        });
+    }
+
+    /// <summary>
+    /// Nothing is said about a property that can be hidden: without rules it has no entry.
+    /// </summary>
+    /// <param name="hasRules">Whether rules are stored for the property.</param>
+    /// <returns>A task.</returns>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Another_property_has_no_CanHide(bool hasRules)
+    {
+        TestType type = this.Add("page");
+        if (hasRules)
+        {
+            this.Store(type);
+        }
+
+        EffectiveRules effective = await EffectiveAsync(this.service, type);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(effective.Properties.ContainsKey(type.Property), Is.EqualTo(hasRules));
+            Assert.That(effective.Properties.Values.Select(section => section.CanHide), Is.All.Null);
+        });
+    }
+
+    /// <summary>
+    /// Members this version does not know are part of the effective rules.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Unknown_members_pass_through()
+    {
+        TestType type = this.Add("page");
+        this.Store(type);
+
+        EffectiveRules effective = await EffectiveAsync(this.service, type);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(effective.Properties[type.Property].Extra!["marker"].GetBoolean(), Is.True);
+            Assert.That(effective.Containers[type.Container].Extra!["marker"].GetBoolean(), Is.True);
+        });
+    }
+
+    /// <summary>
+    /// Stored members with the name of a member that exists only in the effective rules are ignored, in any case.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Effective_only_members_are_not_taken_from_stored_rules()
+    {
+        TestType type = this.Add("page");
+        this.stored[type.Key] = WithEffectiveOnlyMembers(type);
+
+        EffectiveRules effective = await EffectiveAsync(this.service, type);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(effective.Properties[type.Property].CanHide, Is.Null);
+            Assert.That(effective.Properties[type.Property].Extra!.Keys, Is.EqualTo(new[] { "marker" }));
+            Assert.That(effective.Containers[type.Container].Extra!.Keys, Is.EqualTo(new[] { "marker" }));
+        });
+    }
+
+    /// <summary>
+    /// Members that exist only in the effective rules are not stored.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Effective_only_members_are_dropped_on_save()
+    {
+        TestType type = this.Add("page");
+        DocTypeRuleSet rules = WithEffectiveOnlyMembers(type);
+
+        SaveRulesResult result = await this.service.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved));
+            Assert.That(rules.Properties[type.Property].Extra!.Keys, Is.EqualTo(new[] { "marker" }));
+            Assert.That(rules.Containers[type.Container].Extra!.Keys, Is.EqualTo(new[] { "marker" }));
+        });
+        this.store.Verify(s => s.SaveAsync(type.Key, rules, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// Contributors run in the order they are registered in, each on the result of the one before it.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Contributors_run_in_registration_order()
+    {
+        TestType type = this.Add("page");
+        var seen = new List<int>();
+        DocTypeRulesService withContributors = this.CreateService(
+            new Contributor((effective, _) =>
+            {
+                seen.Add(effective.Properties.Count);
+                effective.Properties[type.Property] = new() { Extra = Members(("by", "first")) };
+            }),
+            new Contributor((effective, _) =>
+            {
+                seen.Add(effective.Properties.Count);
+                effective.Properties[type.Property].Extra = Members(("by", "second"));
+            }));
+
+        EffectiveRules result = await EffectiveAsync(withContributors, type);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(seen, Is.EqualTo(new[] { 0, 1 }));
+            Assert.That(result.Properties[type.Property].Extra!["by"].GetString(), Is.EqualTo("second"));
+        });
+    }
+
+    /// <summary>
+    /// A contributor knows the user's groups, the document type and what is stored on it and its compositions.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_contributor_gets_the_group_aliases_the_type_and_the_stored_sections()
+    {
+        TestType composition = this.Add("seo");
+        TestType type = this.Add("page", composition);
+        this.Store(composition);
+        this.Store(type);
+        EffectiveRulesContext? context = null;
+        DocTypeRulesService withContributor = this.CreateService(new Contributor((_, given) => context = given));
+
+        await withContributor.GetEffectiveAsync([type.Key], ["editor", "writer"], CancellationToken.None);
+
+        Assert.That(context, Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(context!.UserGroupAliases, Is.EqualTo(new[] { "editor", "writer" }));
+            Assert.That(context.ContentType, Is.SameAs(type.ContentType));
+            Assert.That(context.Properties, Has.Count.EqualTo(2));
+            Assert.That(context.Properties[type.Property], Is.SameAs(this.stored[type.Key].Properties[type.Property]));
+            Assert.That(
+                context.Properties[composition.Property],
+                Is.SameAs(this.stored[composition.Key].Properties[composition.Property]));
+            Assert.That(context.Containers, Has.Count.EqualTo(2));
+            Assert.That(context.Containers[type.Container], Is.SameAs(this.stored[type.Key].Containers[type.Container]));
+            Assert.That(
+                context.Containers[composition.Container],
+                Is.SameAs(this.stored[composition.Key].Containers[composition.Container]));
+        });
+    }
+
+    /// <summary>
+    /// The stored rules are cached and shared, so a contributor works on a copy.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Changing_effective_rules_does_not_change_the_stored_rules()
+    {
+        TestType type = this.Add("page");
+        this.Store(type);
+        DocTypeRulesService withContributor = this.CreateService(new Contributor((effective, _) =>
+        {
+            foreach (Dictionary<string, JsonElement> extra in new[]
+                {
+                    effective.Properties[type.Property].Extra!,
+                    effective.Containers[type.Container].Extra!,
+                })
+            {
+                extra.Remove("marker");
+                extra["added"] = JsonSerializer.SerializeToElement(true);
+            }
+        }));
+
+        EffectiveRules changed = await EffectiveAsync(withContributor, type);
+        EffectiveRules original = await EffectiveAsync(this.service, type);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(changed.Properties[type.Property].Extra!.Keys, Is.EqualTo(new[] { "added" }));
+            Assert.That(changed.Containers[type.Container].Extra!.Keys, Is.EqualTo(new[] { "added" }));
+            Assert.That(original.Properties[type.Property].Extra!.Keys, Is.EqualTo(new[] { "marker" }));
+            Assert.That(original.Containers[type.Container].Extra!.Keys, Is.EqualTo(new[] { "marker" }));
         });
     }
 
@@ -434,6 +679,136 @@ internal sealed class DocTypeRulesServiceTests
         this.store.VerifyNoOtherCalls();
     }
 
+    /// <summary>
+    /// The warnings of every provider are returned with the stored rules, in the order the providers are registered in.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Get_returns_the_warnings_of_all_providers()
+    {
+        TestType type = this.Add("page");
+        this.Store(type);
+        var first = new RuleWarning("first", "First.", PropertyKey: type.Property);
+        var second = new RuleWarning("second", "Second.", ContainerKey: type.Container);
+        var third = new RuleWarning("third", "Third.");
+        var asked = new List<(DocTypeRuleSet Rules, IContentType ContentType)>();
+        DocTypeRulesService withProviders = this.CreateService(
+            new WarningProvider((rules, contentType) =>
+            {
+                asked.Add((rules, contentType));
+                return [first, second];
+            }),
+            new WarningProvider((_, _) => [third]));
+
+        var result = await withProviders.GetAsync(type.Key, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result!.Value.Warnings, Is.EqualTo(new[] { first, second, third }));
+            Assert.That(asked, Is.EqualTo(new[] { (this.stored[type.Key], (IContentType)type.ContentType) }));
+        });
+    }
+
+    /// <summary>
+    /// A save returns the warnings about the rules as they are stored.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_returns_the_warnings_for_the_saved_rules()
+    {
+        TestType type = this.Add("page");
+        this.Store(type);
+        DocTypeRulesService withProvider = this.CreateService(new WarningProvider((rules, contentType) =>
+            rules.Properties.Select(pair => new RuleWarning(
+                $"{contentType.Alias}: {string.Join(',', pair.Value.Extra!.Keys)}",
+                "Message.",
+                pair.Key))));
+        var rules = new DocTypeRuleSet
+        {
+            Properties = { [type.Property] = new() { Extra = Members(("saved", "x"), ("hidden", "x")) } },
+        };
+
+        SaveRulesResult result = await withProvider.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved));
+            Assert.That(result.Warnings, Is.EqualTo(new[] { new RuleWarning("page: saved", "Message.", type.Property) }));
+        });
+    }
+
+    /// <summary>
+    /// Rules that are not stored get errors, not warnings.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_rejected_save_asks_no_provider()
+    {
+        TestType type = this.Add("page");
+        int asked = 0;
+        DocTypeRulesService withProvider = this.CreateService(new WarningProvider((_, _) =>
+        {
+            asked++;
+            return [new RuleWarning("code", "Message.")];
+        }));
+
+        SaveRulesResult invalid = await withProvider.SaveAsync(
+            type.Key,
+            new DocTypeRuleSet { Properties = { [Guid.NewGuid()] = Property() } },
+            CancellationToken.None);
+        SaveRulesResult unknown = await withProvider.SaveAsync(Guid.NewGuid(), new DocTypeRuleSet(), CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(invalid.Status, Is.EqualTo(SaveRulesStatus.Invalid));
+            Assert.That(invalid.Warnings, Is.Empty);
+            Assert.That(unknown.Status, Is.EqualTo(SaveRulesStatus.DocumentTypeNotFound));
+            Assert.That(unknown.Warnings, Is.Empty);
+            Assert.That(asked, Is.Zero);
+        });
+    }
+
+    /// <summary>
+    /// The rules are stored already when a save asks for warnings, so a provider that fails does not fail the request.
+    /// None of its warnings are returned.
+    /// </summary>
+    /// <param name="save">Whether the rules are saved instead of read.</param>
+    /// <param name="whileEnumerating">Whether the provider fails after its first warning.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_failing_provider_is_logged_and_the_others_still_count([Values] bool save, [Values] bool whileEnumerating)
+    {
+        static IEnumerable<RuleWarning> FailAfterOne(Exception exception)
+        {
+            yield return new RuleWarning("partial", "Partial.");
+            throw exception;
+        }
+
+        TestType type = this.Add("page");
+        var failure = new InvalidOperationException("Broken provider.");
+        var before = new RuleWarning("before", "Before.");
+        var after = new RuleWarning("after", "After.");
+        DocTypeRulesService withProviders = this.CreateService(
+            new WarningProvider((_, _) => [before]),
+            new WarningProvider((_, _) => whileEnumerating ? FailAfterOne(failure) : throw failure),
+            new WarningProvider((_, _) => [after]));
+
+        IReadOnlyList<RuleWarning> warnings = save
+            ? (await withProviders.SaveAsync(type.Key, new DocTypeRuleSet(), CancellationToken.None)).Warnings
+            : (await withProviders.GetAsync(type.Key, CancellationToken.None))!.Value.Warnings;
+
+        Assert.That(warnings, Is.EqualTo(new[] { before, after }));
+        this.logger.Verify(
+            l => l.Log(
+                LogLevel.Error,
+                It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((state, _) =>
+                    state!.ToString()!.Contains(nameof(WarningProvider)) && state.ToString()!.Contains(type.Key.ToString())),
+                failure,
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+    }
+
     private static Dictionary<string, JsonElement> Marker() => new() { ["marker"] = JsonSerializer.SerializeToElement(true) };
 
     private static DocumentRules Document() => new() { Extra = Marker() };
@@ -442,8 +817,34 @@ internal sealed class DocTypeRulesServiceTests
 
     private static ContainerRules Container() => new() { Extra = Marker() };
 
+    private static Dictionary<string, JsonElement> Members(params (string Name, string Value)[] members) =>
+        members.ToDictionary(member => member.Name, member => JsonSerializer.SerializeToElement(member.Value));
+
+    private static DocTypeRuleSet WithEffectiveOnlyMembers(TestType type)
+    {
+        static Dictionary<string, JsonElement> Extra() =>
+            Members(("canHide", "x"), ("Hidden", "x"), ("marker", "x"), ("READONLY", "x"));
+
+        return new DocTypeRuleSet
+        {
+            Properties = { [type.Property] = new() { Extra = Extra() } },
+            Containers = { [type.Container] = new() { Extra = Extra() } },
+        };
+    }
+
     private static DocTypeRuleSet Creation(CreationMode mode, List<Guid>? boundaryTypes) =>
         new() { Document = new DocumentRules { Creation = new CreationRestriction { Mode = mode, BoundaryTypes = boundaryTypes } } };
+
+    private DocTypeRulesService CreateService(params IEffectiveRulesContributor[] contributors) =>
+        new(this.contentTypeService.Object, this.store.Object, contributors, [], this.logger.Object);
+
+    private DocTypeRulesService CreateService(params IRuleWarningProvider[] warningProviders) =>
+        new(this.contentTypeService.Object, this.store.Object, [], warningProviders, this.logger.Object);
+
+    private DocTypeRulesService CreateService() => this.CreateService(Array.Empty<IRuleWarningProvider>());
+
+    private static async Task<EffectiveRules> EffectiveAsync(DocTypeRulesService from, TestType type) =>
+        (await from.GetEffectiveAsync([type.Key], [], CancellationToken.None)).Single();
 
     private TestType Add(string alias, params TestType[] compositions)
     {
@@ -506,6 +907,16 @@ internal sealed class DocTypeRulesServiceTests
         this.store.Verify(
             s => s.SaveAsync(It.IsAny<Guid>(), It.IsAny<DocTypeRuleSet>(), It.IsAny<CancellationToken>()),
             Times.Never);
+
+    private sealed class Contributor(Action<EffectiveRules, EffectiveRulesContext> apply) : IEffectiveRulesContributor
+    {
+        public void Apply(EffectiveRules effective, EffectiveRulesContext context) => apply(effective, context);
+    }
+
+    private sealed class WarningProvider(Func<DocTypeRuleSet, IContentType, IEnumerable<RuleWarning>> warnings) : IRuleWarningProvider
+    {
+        public IEnumerable<RuleWarning> GetWarnings(DocTypeRuleSet rules, IContentType contentType) => warnings(rules, contentType);
+    }
 
     private sealed record TestType(ContentType ContentType, Guid Property, Guid Container)
     {

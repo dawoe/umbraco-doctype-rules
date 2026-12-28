@@ -3,6 +3,10 @@ import { onInit } from './entry.js';
 import en from './localization/en.js';
 import { manifests } from './manifests.js';
 
+// The manifests hold these classes themselves, and their Umbraco modules do not load here.
+vi.mock('./effective/block-rules.context.js', () => ({ DocTypeRulesBlockRulesContext: class {} }));
+vi.mock('./effective/effective-rules.context.js', () => ({ DocTypeRulesEffectiveRulesContext: class {} }));
+
 describe('entry point', () => {
   it('registers every package manifest on init', () => {
     const registerMany = vi.fn();
@@ -94,6 +98,8 @@ describe('entry point', () => {
       'creationOnceUnderAncestor',
       'creationBoundaries',
       'creationBoundariesDescription',
+      'notAvailableMandatory',
     ]);
+    expect(en.docTypeRules.notAvailableMandatory).toBe('Not available for a mandatory property.');
   });
 });

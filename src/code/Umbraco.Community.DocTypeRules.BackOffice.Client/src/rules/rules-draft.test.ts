@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { PropertyKeyReference } from './property-key-references.js';
 import { RulesDraft } from './rules-draft.js';
 import { emptyRuleSet, type RuleSet } from './types.js';
 
@@ -304,5 +305,199 @@ describe('RulesDraft held property', () => {
     draft.rekey([{ unique: 'server', alias: 'title' }], []);
 
     expect(draft.get().properties).toEqual({ server: { a: 1 } });
+  });
+});
+
+describe('RulesDraft key references', () => {
+  const reference = (member = 'trigger'): PropertyKeyReference => ({
+    read: (section) => (typeof section[member] === 'string' ? [section[member]] : []),
+    rewrite: vi.fn((section, map) => ({ ...section, [member]: map.get(section[member] as string) ?? section[member] })),
+  });
+  const pointing = (...references: PropertyKeyReference[]) =>
+    new RulesDraft(() => {}, references.length ? references : [reference()]);
+
+  it('rewrites a key of an unsaved property that has no rules itself', () => {
+    const draft = pointing();
+    draft.noteAliases([{ unique: 'new', alias: 'title' }]);
+    draft.setProperty('p1', 'one', { trigger: 'new' });
+
+    draft.rekey(
+      [
+        { unique: 'p1', alias: 'one' },
+        { unique: 'server', alias: 'title' },
+      ],
+      [],
+    );
+
+    expect(draft.get().properties).toEqual({ p1: { trigger: 'server' } });
+  });
+
+  it('uses the latest alias of that property', () => {
+    const draft = pointing();
+    draft.noteAliases([{ unique: 'new', alias: '' }]);
+    draft.setProperty('p1', 'one', { trigger: 'new' });
+    draft.noteAliases([{ unique: 'new', alias: 'title' }]);
+
+    draft.rekey(
+      [
+        { unique: 'p1', alias: 'one' },
+        { unique: 'server', alias: 'title' },
+      ],
+      [],
+    );
+
+    expect(draft.getProperty('p1')).toEqual({ trigger: 'server' });
+  });
+
+  it('rewrites in a section that itself moves to another key', () => {
+    const draft = pointing();
+    draft.noteAliases([
+      { unique: 'new-controlled', alias: 'subtitle' },
+      { unique: 'new-trigger', alias: 'title' },
+    ]);
+    draft.setProperty('new-controlled', 'subtitle', { trigger: 'new-trigger' });
+
+    draft.rekey(
+      [
+        { unique: 'controlled', alias: 'subtitle' },
+        { unique: 'trigger', alias: 'title' },
+      ],
+      [],
+    );
+
+    expect(draft.get().properties).toEqual({ controlled: { trigger: 'trigger' } });
+  });
+
+  it('leaves the key of a property that is still there', () => {
+    const draft = pointing();
+    draft.noteAliases([{ unique: 'p2', alias: 'two' }]);
+    draft.setProperty('p1', 'one', { trigger: 'p2' });
+
+    draft.rekey(
+      [
+        { unique: 'p1', alias: 'one' },
+        { unique: 'p2', alias: 'two' },
+        { unique: 'other', alias: 'two' },
+      ],
+      [],
+    );
+
+    expect(draft.getProperty('p1')).toEqual({ trigger: 'p2' });
+  });
+
+  it('leaves a key it does not know, and one whose alias is gone', () => {
+    const draft = pointing();
+    draft.noteAliases([{ unique: 'removed', alias: 'gone' }]);
+    draft.setProperty('p1', 'one', { trigger: 'unknown' });
+    draft.setProperty('p2', 'two', { trigger: 'removed' });
+
+    draft.rekey(
+      [
+        { unique: 'p1', alias: 'one' },
+        { unique: 'p2', alias: 'two' },
+      ],
+      [],
+    );
+
+    expect(draft.get().properties).toEqual({ p1: { trigger: 'unknown' }, p2: { trigger: 'removed' } });
+  });
+
+  it('runs every registered reference', () => {
+    const draft = pointing(reference('trigger'), reference('other'));
+    draft.noteAliases([
+      { unique: 'a', alias: 'first' },
+      { unique: 'b', alias: 'second' },
+    ]);
+    draft.setProperty('p1', 'one', { trigger: 'a', other: 'b' });
+
+    draft.rekey(
+      [
+        { unique: 'p1', alias: 'one' },
+        { unique: 'A', alias: 'first' },
+        { unique: 'B', alias: 'second' },
+      ],
+      [],
+    );
+
+    expect(draft.getProperty('p1')).toEqual({ trigger: 'A', other: 'B' });
+  });
+
+  it('remembers aliases after load', () => {
+    const draft = pointing();
+    draft.noteAliases([{ unique: 'new', alias: 'title' }]);
+    draft.load({ ...emptyRuleSet(), properties: { p1: { trigger: 'new' } } });
+
+    draft.rekey(
+      [
+        { unique: 'p1', alias: 'one' },
+        { unique: 'server', alias: 'title' },
+      ],
+      [],
+    );
+
+    expect(draft.getProperty('p1')).toEqual({ trigger: 'server' });
+  });
+
+  it('does not call rewrite when nothing maps', () => {
+    const trigger = reference();
+    const draft = pointing(trigger);
+    draft.noteAliases([{ unique: 'new', alias: 'title' }]);
+    draft.setProperty('p1', 'one', { trigger: 'p1' });
+
+    draft.rekey(
+      [
+        { unique: 'p1', alias: 'one' },
+        { unique: 'server', alias: 'title' },
+      ],
+      [],
+    );
+
+    expect(trigger.rewrite).not.toHaveBeenCalled();
+  });
+
+  it('does not make a clean draft dirty', () => {
+    const draft = pointing();
+    draft.noteAliases([
+      { unique: 'p1', alias: 'one' },
+      { unique: 'p2', alias: 'two' },
+    ]);
+    draft.load({ ...emptyRuleSet(), properties: { p1: { trigger: 'p2' } } });
+
+    draft.rekey(
+      [
+        { unique: 'p1', alias: 'one' },
+        { unique: 'p2', alias: 'two' },
+      ],
+      [],
+    );
+
+    expect(draft.isDirty()).toBe(false);
+  });
+
+  it('a reference to a deleted property is not pointed at a property that later takes its alias', () => {
+    const draft = pointing();
+    const one = { unique: 'p1', alias: 'one' };
+    draft.noteAliases([one, { unique: 'deleted', alias: 'title' }]);
+    draft.setProperty('p1', 'one', { trigger: 'deleted' });
+
+    draft.rekey([one], []);
+    draft.noteAliases([one, { unique: 'later', alias: 'title' }]);
+    draft.rekey([one, { unique: 'later', alias: 'title' }], []);
+
+    expect(draft.getProperty('p1')).toEqual({ trigger: 'deleted' });
+  });
+
+  it('follows a property that was removed and added again in one save, and keeps following it afterwards', () => {
+    const draft = pointing();
+    const one = { unique: 'p1', alias: 'one' };
+    draft.noteAliases([one, { unique: 'old', alias: 'title' }]);
+    draft.noteAliases([one, { unique: 'new', alias: 'title' }]);
+    draft.setProperty('p1', 'one', { trigger: 'new' });
+
+    draft.rekey([one, { unique: 'old', alias: 'title' }], []);
+    expect(draft.getProperty('p1')).toEqual({ trigger: 'old' });
+
+    draft.rekey([one, { unique: 'newest', alias: 'title' }], []);
+    expect(draft.getProperty('p1')).toEqual({ trigger: 'newest' });
   });
 });

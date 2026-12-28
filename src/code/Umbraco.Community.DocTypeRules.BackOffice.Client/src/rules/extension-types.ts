@@ -24,6 +24,13 @@ export interface ManifestDocTypeRulesDocumentEditor
   extends ManifestElement<DocTypeRulesDocumentEditorElement>,
     ManifestWithDynamicConditions<UmbExtensionConditionConfig> {
   type: 'docTypeRulesDocumentEditor';
+  meta?: {
+    /**
+     * Also show the control on the Rules tab of an element type. Such a control must not write document rules there: an
+     * element type has none.
+     */
+    forElementTypes?: boolean;
+  };
 }
 
 export interface ManifestDocTypeRulesPropertyEditor

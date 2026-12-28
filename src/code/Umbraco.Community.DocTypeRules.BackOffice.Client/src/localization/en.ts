@@ -44,5 +44,6 @@ export default {
     creationBoundaries: 'Boundary document types',
     creationBoundariesDescription:
       'The nearest page of one of these types above the new page marks the part of the site in which only one is allowed.',
+    notAvailableMandatory: 'Not available for a mandatory property.',
   },
 } as UmbLocalizationDictionary;

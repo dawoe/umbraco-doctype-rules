@@ -21,7 +21,6 @@ $complete = @(
     'staticwebassets/App_Plugins/DocTypeRules/in-document-type.condition-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/property-rules-edit.context-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/owner-element-type-AbC123_-.js',
-    'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/effective-rules.context-token-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/icons-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/icon-doctype-rules-AbC123_-.js',
@@ -33,6 +32,12 @@ $complete = @(
     'staticwebassets/App_Plugins/DocTypeRules/display-editor.element-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/creation-editor.element-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/not-hidden-by-rules.condition-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-token-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/rules-view-state-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/element-type-controls-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/rules.requests-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/icon-names-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/decorate-AbC123_-.js',
     'logo.png',
     'readme.md'
 )
@@ -89,8 +94,7 @@ Invoke-Case 'missing workspace context chunk' {
 } 1 'rules-workspace.context-????????.js'
 Invoke-Case 'context token chunk instead of the workspace context chunk' {
     param($root)
-    New-Package (Join-Path $root 'a.1.0.0.nupkg') (@($complete | Where-Object { $_ -notlike '*/rules-workspace.context-*.js' }) +
-        'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-token-AbC123_-.js')
+    New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/rules-workspace.context-AbC123_-.js' })
 } 1 'rules-workspace.context-????????.js'
 Invoke-Case 'missing property rules view chunk' {
     param($root)
@@ -120,10 +124,21 @@ Invoke-Case 'missing protection rules context chunk' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/protection-rules.context-AbC123_-.js' })
 } 1 'protection-rules.context-????????.js'
-Invoke-Case 'context token chunk instead of the effective rules context chunk' {
-    param($root)
-    New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike '*/effective-rules.context-AbC123_-.js' })
-} 1 'effective-rules.context-????????.js'
+# Chunks that others share: without one of them the views or contexts that import it do not load.
+foreach ($chunk in @(
+        'rules-workspace.context-token',
+        'effective-rules.context-token',
+        'rules-view-state',
+        'element-type-controls',
+        'rules.requests',
+        'icon-names',
+        'decorate'
+    )) {
+    Invoke-Case "missing shared chunk $chunk" {
+        param($root)
+        New-Package (Join-Path $root 'a.1.0.0.nupkg') ($complete | Where-Object { $_ -notlike "*/$chunk-AbC123_-.js" })
+    } 1 "$chunk-????????.js"
+}
 Invoke-Case 'localhost in the client bundle' {
     param($root)
     New-Package (Join-Path $root 'a.1.0.0.nupkg') $complete @{ 'staticwebassets/App_Plugins/DocTypeRules/entry-point.js' = 'fetch("https://localhost:44401")' }

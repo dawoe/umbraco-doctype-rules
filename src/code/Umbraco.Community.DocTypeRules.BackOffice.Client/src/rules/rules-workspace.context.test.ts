@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { UmbArrayState, UmbBooleanState, UmbStringState } from '@umbraco-cms/backoffice/observable-api';
+import { UmbArrayState, UmbBooleanState, UmbObjectState, UmbStringState } from '@umbraco-cms/backoffice/observable-api';
 import { manifests } from '../manifests.js';
 import { DocTypeRulesWorkspaceContext } from './rules-workspace.context.js';
 import { UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT } from './rules-workspace.context-token.js';
@@ -15,6 +15,9 @@ const mocks = vi.hoisted(() => ({
   openModal: vi.fn(),
 }));
 
+// The manifests hold these classes themselves, and their Umbraco modules do not load here.
+vi.mock('../effective/block-rules.context.js', () => ({ DocTypeRulesBlockRulesContext: class {} }));
+vi.mock('../effective/effective-rules.context.js', () => ({ DocTypeRulesEffectiveRulesContext: class {} }));
 vi.mock('@umbraco-cms/backoffice/class-api', () => ({
   // Like Umbraco's, it hands out `undefined` once more when it is destroyed or has nothing to observe.
   UmbContextBase: class {
@@ -193,15 +196,168 @@ describe('DocTypeRulesWorkspaceContext', () => {
     expect(mocks.save.mock.calls).toEqual([['t1', { rules: { ...stored, document: { a: 2 } } }]]);
   });
 
-  it('calls no API on save without rule changes', async () => {
-    const { workspace, updated } = setup();
-    workspace.open('t1');
-    await settled();
+  describe('on a save without rule changes', () => {
+    const fresh = { ...warning, message: 'Fresh' };
+    const answer = (...warnings: object[]) => ({ data: { rules: { ...emptyRuleSet(), document: { a: 'server' } }, warnings } });
+    /** The next load answers when the test says so. */
+    const deferred = () => {
+      let resolve!: (value: unknown) => void;
+      mocks.load.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+      return (value: unknown) => {
+        resolve(value);
+        return settled();
+      };
+    };
+    const opened = async () => {
+      const all = setup();
+      all.workspace.open('t1');
+      await settled();
+      mocks.load.mockClear().mockResolvedValue(answer(fresh));
+      return all;
+    };
 
-    updated('t1');
-    await settled();
+    it('takes only the warnings of one GET, and saves nothing', async () => {
+      const { context, updated } = await opened();
 
-    expect(mocks.save).not.toHaveBeenCalled();
+      updated('t1');
+      await settled();
+
+      expect(mocks.load.mock.calls).toEqual([['t1']]);
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(latest(context.warnings)).toEqual([fresh]);
+      expect(context.getDocument()).toEqual({ a: 1 });
+    });
+
+    it('leaves a change alone that was made while the GET was running', async () => {
+      const { context, peek, updated } = await opened();
+      const respond = deferred();
+
+      updated('t1');
+      context.setDocument({ a: 2 });
+      await respond(answer(fresh));
+
+      expect(latest(context.warnings)).toEqual([fresh]);
+      expect(context.getDocument()).toEqual({ a: 2 });
+      expect(peek).not.toHaveBeenCalled();
+      expect(navigate('/umbraco/section/content')).toBe(true);
+    });
+
+    it('requests nothing in a dialog, which closes on save', async () => {
+      const { workspace, updated } = await opened();
+      workspace.modalContext = {};
+
+      updated('t1');
+      await settled();
+
+      expect(mocks.load).not.toHaveBeenCalled();
+    });
+
+    it('keeps the old warnings and logs once when the GET fails', async () => {
+      const { context, peek, stay, updated } = await opened();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mocks.load.mockResolvedValue({ error: { status: 500 } });
+
+      updated('t1');
+      await settled();
+
+      expect(latest(context.warnings)).toEqual([warning]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(peek).not.toHaveBeenCalled();
+      expect(stay).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('drops an answer, also a failed one, that arrives after another document type was opened', async () => {
+      const { workspace, context, updated } = await opened();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const respondFirst = deferred();
+      updated('t1');
+      await settled();
+      const respondSecond = deferred();
+      updated('t1');
+      await settled();
+      const respondNext = deferred();
+      workspace.open('t2');
+
+      await respondSecond({ error: { status: 500 } });
+      await respondFirst(answer(fresh));
+      expect(latest(context.warnings)).toEqual([]);
+      await respondNext(answer(warning));
+
+      expect(latest(context.warnings)).toEqual([warning]);
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('sets no warnings after it was destroyed', async () => {
+      const { context, updated } = await opened();
+      const respond = deferred();
+      updated('t1');
+      await settled();
+      context.destroy();
+      const setValue = vi.spyOn(UmbObjectState.prototype, 'setValue');
+
+      await respond(answer(fresh));
+
+      expect(setValue).not.toHaveBeenCalled();
+      setValue.mockRestore();
+    });
+
+    it('drops an answer that arrives after a later save of the rules gave its warnings', async () => {
+      const { context, updated } = await opened();
+      const respond = deferred();
+      updated('t1');
+      await settled();
+      context.setDocument({ a: 2 });
+      updated('t1');
+      await settled();
+      expect(mocks.save).toHaveBeenCalledTimes(1);
+
+      await respond(answer(fresh));
+
+      expect(latest(context.warnings)).toEqual([]);
+    });
+
+    it('takes the answer of the last save when an earlier one arrives after it', async () => {
+      const { context, updated } = await opened();
+      const respondFirst = deferred();
+      updated('t1');
+      await settled();
+      updated('t1');
+      await settled();
+
+      await respondFirst(answer(warning));
+
+      expect(latest(context.warnings)).toEqual([fresh]);
+    });
+
+    it('requests the warnings after a load that was still running', async () => {
+      const { workspace, context, updated } = setup();
+      const respond = deferred();
+      workspace.open('t1');
+      mocks.load.mockResolvedValue(answer(fresh));
+      updated('t1');
+      await settled();
+      expect(mocks.load).toHaveBeenCalledTimes(1);
+
+      await respond({ data: { rules: stored, warnings: [warning] } });
+
+      expect(mocks.load).toHaveBeenCalledTimes(2);
+      expect(latest(context.warnings)).toEqual([fresh]);
+      expect(context.getDocument()).toEqual({ a: 1 });
+    });
+
+    it('requests nothing when the rules could not be loaded', async () => {
+      const { workspace, updated } = setup();
+      mocks.load.mockResolvedValue({ error: { status: 500 } });
+      workspace.open('t1');
+      await settled();
+
+      updated('t1');
+      await settled();
+
+      expect(mocks.load).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('saves the draft once a new document type is created, without loading', async () => {
@@ -370,6 +526,8 @@ describe('DocTypeRulesWorkspaceContext', () => {
       expect(latest(context.warnings)).toEqual([]);
       expect(mocks.save).not.toHaveBeenCalled();
       expect(peek).not.toHaveBeenCalled();
+      // The reload brings the warnings: there is no extra request for them.
+      expect(mocks.load).toHaveBeenCalledTimes(2);
     });
 
     it('keeps an edited draft, warns, and neither saves nor re-keys', async () => {

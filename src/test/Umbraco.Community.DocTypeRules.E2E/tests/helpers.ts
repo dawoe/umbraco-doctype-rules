@@ -17,6 +17,11 @@ const HEADERS = { Authorization: 'Bearer [redacted]' };
 const TEXTSTRING = '0cc0eba1-9960-42c9-bf9b-60e150b429ae';
 /** Umbraco's built-in "List View - Content" data type: a document type that uses it shows its pages as a collection. */
 const CONTENT_LIST_VIEW = 'c0808dd3-8133-4e4b-8ce8-e2bea84a96a4';
+/**
+ * A document type that is created just after a language was created or deleted can be unknown to the server (404) until
+ * its cache is cleared, although it was stored. Seen on Umbraco 17.9.0 in 4 of 24 creates without this wait, in none with.
+ */
+const LANGUAGE_SETTLE_MS = 2000;
 /** Uncaught errors from here fail the test. */
 const PACKAGE_BUNDLE = '/App_Plugins/DocTypeRules/';
 
@@ -39,6 +44,7 @@ export const documentTypeOwnRuleText = (type: string, protectedType: string, cou
 export interface Rules {
   document: Record<string, unknown>;
   properties: Record<string, Record<string, unknown>>;
+  containers: Record<string, Record<string, unknown>>;
 }
 
 export interface DocumentType {
@@ -47,15 +53,35 @@ export interface DocumentType {
   alias: string;
   /** Keys of the properties, in the order they were asked for. */
   properties: string[];
+  /** Key of the group that has the properties. */
+  group?: string;
 }
 
+/** The alias of a Textstring property, or a property with settings of its own. */
+export type PropertyDefinition =
+  | string
+  | { alias: string; dataType?: string; mandatory?: boolean; variesByCulture?: boolean };
+
+export type PropertyValue = { alias: string; value: unknown; culture?: string };
+
+export type BlockPartDefinition = { contentType: string; values: PropertyValue[] };
+
+export type BlockDefinition = BlockPartDefinition & { settings?: BlockPartDefinition };
+
 export interface DocumentTypeOptions {
-  properties?: string[];
+  properties?: PropertyDefinition[];
+  isElement?: boolean;
   compositions?: string[];
   /** Keys of the document types that pages of this type may have below them. */
   allowedChildren?: string[];
   /** Shows the pages below as a collection. */
   collection?: boolean;
+  variesByCulture?: boolean;
+}
+
+export interface Language {
+  isoCode: string;
+  name: string;
 }
 
 export interface Document {
@@ -63,7 +89,7 @@ export interface Document {
   name: string;
 }
 
-/** Every document type and document the tests make has a name that starts with this. */
+/** Every document type, data type and document the tests make has a name that starts with this. */
 const NAME_PREFIX = 'DTR E2E ';
 
 export function uniqueName(purpose: string): { name: string; alias: string } {
@@ -74,7 +100,10 @@ export function uniqueName(purpose: string): { name: string; alias: string } {
 /** Creates and reads test data over the APIs, and removes what was created, also through the backoffice. */
 export class Backend {
   #documentTypes: string[] = [];
+  #elementTypes: string[] = [];
+  #dataTypes: string[] = [];
   #documents: string[] = [];
+  #languages: string[] = [];
 
   constructor(private readonly page: Page) {
     page.on('response', (response) => this.#track(response));
@@ -84,18 +113,21 @@ export class Backend {
     const { name, alias } = uniqueName(purpose);
     const id = randomUUID();
     const group = options.properties?.length ? randomUUID() : undefined;
-    const properties = (options.properties ?? []).map((property, sortOrder) => ({
-      id: randomUUID(),
-      container: { id: group },
-      sortOrder,
-      alias: property,
-      name: property,
-      dataType: { id: TEXTSTRING },
-      variesByCulture: false,
-      variesBySegment: false,
-      validation: { mandatory: false },
-      appearance: { labelOnTop: false },
-    }));
+    const properties = (options.properties ?? [])
+      .map((property) => (typeof property === 'string' ? { alias: property } : property))
+      .map((property: Exclude<PropertyDefinition, string>, sortOrder) => ({
+        id: randomUUID(),
+        container: { id: group },
+        sortOrder,
+        alias: property.alias,
+        name: property.alias,
+        dataType: { id: property.dataType ?? TEXTSTRING },
+        variesByCulture: property.variesByCulture ?? false,
+        variesBySegment: false,
+        validation: { mandatory: property.mandatory ?? false },
+        appearance: { labelOnTop: false },
+      }));
+    const isElement = options.isElement ?? false;
 
     const response = await this.page.request.post(`${MANAGEMENT_API}/document-type`, {
       headers: HEADERS,
@@ -104,10 +136,10 @@ export class Backend {
         alias,
         name,
         icon: 'icon-document',
-        allowedAsRoot: true,
-        variesByCulture: false,
+        allowedAsRoot: !isElement,
+        variesByCulture: options.variesByCulture ?? false,
         variesBySegment: false,
-        isElement: false,
+        isElement,
         properties,
         containers: group ? [{ id: group, name: 'Content', type: 'Group', sortOrder: 0 }] : [],
         allowedDocumentTypes: (options.allowedChildren ?? []).map((child, sortOrder) => ({
@@ -124,9 +156,70 @@ export class Backend {
       },
     });
     expect(response.status(), await response.text()).toBe(201);
-    this.#documentTypes.push(id);
+    this.#rememberDocumentType(id, isElement);
 
-    return { id, name, alias, properties: properties.map((property) => property.id) };
+    return { id, name, alias, properties: properties.map((property) => property.id), group };
+  }
+
+  /** A block list with one kind of block, optionally with settings. Returns the key of the data type. */
+  async createBlockListDataType(
+    purpose: string,
+    elementType: string,
+    { inline = false, settings }: { inline?: boolean; settings?: string } = {},
+  ): Promise<string> {
+    return this.#createDataType(purpose, 'Umbraco.BlockList', 'Umb.PropertyEditorUi.BlockList', [
+      {
+        alias: 'blocks',
+        value: [{ contentElementTypeKey: elementType, ...(settings && { settingsElementTypeKey: settings }) }],
+      },
+      { alias: 'useInlineEditingAsDefault', value: inline },
+    ]);
+  }
+
+  /** A block grid with one kind of block, which opens in a dialog. Returns the key of the data type. */
+  async createBlockGridDataType(purpose: string, elementType: string): Promise<string> {
+    return this.#createDataType(purpose, 'Umbraco.BlockGrid', 'Umb.PropertyEditorUi.BlockGrid', [
+      { alias: 'blocks', value: [{ contentElementTypeKey: elementType, allowAtRoot: true, allowInAreas: true }] },
+      { alias: 'gridColumns', value: 12 },
+    ]);
+  }
+
+  /** A single block editor with one kind of block. Returns the key of the data type. */
+  async createSingleBlockDataType(
+    purpose: string,
+    elementType: string,
+    { inline = false }: { inline?: boolean } = {},
+  ): Promise<string> {
+    return this.#createDataType(purpose, 'Umbraco.SingleBlock', 'Umb.PropertyEditorUi.BlockSingle', [
+      { alias: 'blocks', value: [{ contentElementTypeKey: elementType }] },
+      { alias: 'useInlineEditingAsDefault', value: inline },
+    ]);
+  }
+
+  /** A rich text editor with one kind of block, which opens in a dialog. Returns the key of the data type. */
+  async createRichTextDataType(purpose: string, elementType: string): Promise<string> {
+    return this.#createDataType(purpose, 'Umbraco.RichText', 'Umb.PropertyEditorUi.Tiptap', [
+      { alias: 'blocks', value: [{ contentElementTypeKey: elementType }] },
+      { alias: 'extensions', value: ['Umb.Tiptap.RichTextEssentials', 'Umb.Tiptap.Block'] },
+      { alias: 'toolbar', value: [[['Umb.Tiptap.Toolbar.BlockPicker']]] },
+    ]);
+  }
+
+  async #createDataType(
+    purpose: string,
+    editorAlias: string,
+    editorUiAlias: string,
+    values: PropertyValue[],
+  ): Promise<string> {
+    const id = randomUUID();
+    const response = await this.page.request.post(`${MANAGEMENT_API}/data-type`, {
+      headers: HEADERS,
+      data: { id, name: uniqueName(purpose).name, editorAlias, editorUiAlias, parent: null, values },
+    });
+    expect(response.status(), await response.text()).toBe(201);
+    this.#dataTypes.push(id);
+
+    return id;
   }
 
   async createDocument(purpose: string, documentType: DocumentType): Promise<string> {
@@ -134,7 +227,13 @@ export class Backend {
   }
 
   /** As `createDocument`, also below another page, and returns the name too. The page is not published. */
-  async createPage(purpose: string, documentType: DocumentType, parent?: Document): Promise<Document> {
+  async createPage(
+    purpose: string,
+    documentType: DocumentType,
+    parent?: Document,
+    values: PropertyValue[] = [],
+    cultures: Array<string | null> = [null],
+  ): Promise<Document> {
     const id = randomUUID();
     const { name } = uniqueName(purpose);
     const response = await this.page.request.post(`${MANAGEMENT_API}/document`, {
@@ -144,14 +243,34 @@ export class Backend {
         parent: parent ? { id: parent.id } : null,
         documentType: { id: documentType.id },
         template: null,
-        values: [],
-        variants: [{ culture: null, segment: null, name }],
+        values: values.map((value) => ({ culture: null, ...value, segment: null })),
+        variants: cultures.map((culture) => ({ culture, segment: null, name })),
       },
     });
     expect(response.status(), await response.text()).toBe(201);
     this.#documents.push(id);
 
     return { id, name };
+  }
+
+  /** The default language of the site and one more, which goes with the test. */
+  async createSecondLanguage(): Promise<{ first: Language; second: Language }> {
+    const response = await this.page.request.get(`${MANAGEMENT_API}/language?skip=0&take=1000`, { headers: HEADERS });
+    expect(response.status()).toBe(200);
+    const languages: Array<Language & { isDefault: boolean }> = (await response.json()).items;
+    // Never one that the site has already: it would be removed with the test.
+    const isoCode = ['fo-FO', 'kl-GL', 'se-NO'].find((code) => !languages.some((language) => language.isoCode === code));
+    expect(isoCode, 'a free language code').toBeDefined();
+    const second = { isoCode: isoCode!, name: uniqueName('language').name };
+    const created = await this.page.request.post(`${MANAGEMENT_API}/language`, {
+      headers: HEADERS,
+      data: { ...second, isDefault: false, isMandatory: false, fallbackIsoCode: null },
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    this.#languages.push(second.isoCode);
+    await this.page.waitForTimeout(LANGUAGE_SETTLE_MS);
+
+    return { first: languages.find((language) => language.isDefault)!, second };
   }
 
   async publish(document: Document): Promise<void> {
@@ -238,20 +357,50 @@ export class Backend {
     return items.map((item) => item.name).filter((name) => name.startsWith(NAME_PREFIX));
   }
 
+  /** Names of the data types of the tests that are still on the site. The tests create them at the root. */
+  async getLeftoverDataTypes(): Promise<string[]> {
+    const response = await this.page.request.get(`${MANAGEMENT_API}/tree/data-type/root?skip=0&take=10000`, {
+      headers: HEADERS,
+    });
+    expect(response.status()).toBe(200);
+    const items: Array<{ name: string }> = (await response.json()).items;
+    return items.map((item) => item.name).filter((name) => name.startsWith(NAME_PREFIX));
+  }
+
+  /** Names of the languages of the tests that are still on the site. */
+  async getLeftoverLanguages(): Promise<string[]> {
+    const response = await this.page.request.get(`${MANAGEMENT_API}/language?skip=0&take=1000`, { headers: HEADERS });
+    expect(response.status()).toBe(200);
+    const items: Array<{ name: string }> = (await response.json()).items;
+    return items.map((item) => item.name).filter((name) => name.startsWith(NAME_PREFIX));
+  }
+
   async cleanUp(): Promise<void> {
     const failures: string[] = [];
 
     // Rules first: a protection rule refuses the deletes below.
-    for (const id of this.#documentTypes) {
+    for (const id of [...this.#documentTypes, ...this.#elementTypes]) {
       await this.#removeRules(id, failures);
     }
 
     for (const id of this.#documents.reverse()) {
       await this.#delete(`document/${id}`, failures);
     }
-    // Newest first: a type that composes another goes before it.
+    // Newest first: a type that composes another goes before it. Data types go after the document types that use them
+    // and before the element types that they use.
     for (const id of this.#documentTypes.reverse()) {
       await this.#delete(`document-type/${id}`, failures);
+    }
+    for (const id of this.#dataTypes.reverse()) {
+      await this.#delete(`data-type/${id}`, failures);
+    }
+    for (const id of this.#elementTypes.reverse()) {
+      await this.#delete(`document-type/${id}`, failures);
+    }
+    for (const isoCode of this.#languages) {
+      await this.#delete(`language/${isoCode}`, failures);
+      // Not `page.waitForTimeout`: it throws when the page is closed already, and then nothing reports the failures.
+      await new Promise((resolve) => setTimeout(resolve, LANGUAGE_SETTLE_MS));
     }
     expect(failures, 'test data that could not be deleted').toEqual([]);
   }
@@ -283,9 +432,62 @@ export class Backend {
   #track(response: Response): void {
     const request = response.request();
     if (request.method() === 'POST' && response.status() === 201 && response.url().endsWith(`${MANAGEMENT_API}/document-type`)) {
-      this.#documentTypes.push(request.postDataJSON().id);
+      const { id, isElement } = request.postDataJSON();
+      this.#rememberDocumentType(id, isElement);
     }
   }
+
+  #rememberDocumentType(id: string, isElement: boolean): void {
+    (isElement ? this.#elementTypes : this.#documentTypes).push(id);
+  }
+}
+
+/** The value of a block list property, for `createPage`; with cultures when the element types vary by culture. */
+export function blockListValue(blocks: BlockDefinition[], cultures?: string[]): unknown {
+  return blockValue('Umbraco.BlockList', blocks, {}, cultures);
+}
+
+/** The value of a single block property, for `createPage`. */
+export function singleBlockValue(block: BlockDefinition): unknown {
+  return blockValue('Umbraco.SingleBlock', [block]);
+}
+
+/** The value of a rich text property, for `createPage`: a line of text and the blocks. */
+export function richTextValue(blocks: BlockDefinition[]): unknown {
+  const value = blockValue('Umbraco.RichText', blocks);
+  const elements = value.contentData.map(({ key }) => `<umb-rte-block data-content-key="${key}"></umb-rte-block>`);
+  return { markup: `<p>Text</p>${elements.join('')}`, blocks: value };
+}
+
+/** The value of a block grid property, for `createPage`: every block takes a full row. */
+export function blockGridValue(blocks: BlockDefinition[]): unknown {
+  return blockValue('Umbraco.BlockGrid', blocks, { columnSpan: 12, rowSpan: 1, areas: [] });
+}
+
+function blockValue(
+  editorAlias: string,
+  blocks: BlockDefinition[],
+  layout: object = {},
+  cultures: Array<string | null> = [null],
+) {
+  const keyed = blocks.map((block) => ({ ...block, key: randomUUID(), settingsKey: block.settings && randomUUID() }));
+  const data = (key: string, { contentType, values }: BlockPartDefinition) => ({
+    key,
+    contentTypeKey: contentType,
+    values: values.map((value) => ({ culture: null, ...value, segment: null })),
+  });
+  return {
+    layout: {
+      [editorAlias]: keyed.map(({ key, settingsKey }) => ({
+        contentKey: key,
+        ...(settingsKey && { settingsKey }),
+        ...layout,
+      })),
+    },
+    contentData: keyed.map((block) => data(block.key, block)),
+    settingsData: keyed.flatMap(({ settings, settingsKey }) => (settings ? [data(settingsKey!, settings)] : [])),
+    expose: keyed.flatMap(({ key }) => cultures.map((culture) => ({ contentKey: key, culture, segment: null }))),
+  };
 }
 
 /** The rules saves the page sends, from the moment of creation on. */
@@ -448,6 +650,53 @@ export const notification = (page: Page, text: string): Locator =>
 export async function openDocument(page: Page, document: Document): Promise<void> {
   await page.goto(`/umbraco/section/content/workspace/document/edit/${document.id}`);
   await expect(nameInput(page)).toHaveValue(document.name);
+}
+
+/** A property in the content editor, on a page or in a block. */
+export const contentProperty = (root: Page | Locator, alias: string): Locator => root.getByTestId(`property:${alias}`);
+
+/** How often a property was put on the page, and how many were there at the same time at most. */
+export type RecordedProperty = { attached: number; most: number };
+
+/** Records the properties that the content editor shows, per alias, from the next page load on, by their element. */
+export async function recordProperties(page: Page, element = 'umb-property'): Promise<void> {
+  await page.addInitScript((name) => {
+    const aliasOf = (property: { alias?: string; property?: { alias: string } }) => property.property?.alias ?? property.alias!;
+    const seen: Record<string, { attached: number; now: number; most: number }> = {};
+    Object.assign(window, { dtrE2eProperties: seen });
+    const define = customElements.define;
+    customElements.define = function (tag: string, element: CustomElementConstructor, options?: ElementDefinitionOptions) {
+      if (tag === name) {
+        const { connectedCallback, disconnectedCallback } = element.prototype;
+        element.prototype.connectedCallback = function () {
+          const count = (seen[aliasOf(this)] ??= { attached: 0, now: 0, most: 0 });
+          count.attached++;
+          count.most = Math.max(count.most, ++count.now);
+          connectedCallback.call(this);
+        };
+        element.prototype.disconnectedCallback = function () {
+          seen[aliasOf(this)].now--;
+          disconnectedCallback.call(this);
+        };
+      }
+      define.call(this, tag, element, options);
+    };
+  }, element);
+}
+
+export const recordedProperties = (page: Page): Promise<Record<string, RecordedProperty>> =>
+  page.evaluate(() => (window as unknown as { dtrE2eProperties: Record<string, RecordedProperty> }).dtrE2eProperties);
+
+/** Opens the settings of a property of the open document type. Returns the dialog. */
+export async function openPropertySettings(page: Page, name: string): Promise<Locator> {
+  await page
+    .locator('umb-content-type-design-editor-property')
+    .filter({ hasText: name })
+    .getByTestId('action:editor-settings')
+    .click();
+  const dialog = page.locator('umb-property-type-workspace-editor');
+  await expect(dialog).toBeVisible();
+  return dialog;
 }
 
 export async function openRulesTab(page: Page): Promise<Locator> {

@@ -75,14 +75,16 @@ Behaviour decided in the brainstorm:
   Items in the recycle bin do not count, restore is blocked when it would exceed the limit, and copy and move are
   checked like create. **(my call, not objected to)**
 - **User groups.** A rule lists the groups it applies to. If any of the user's groups is listed, the rule applies.
-  Hidden beats read-only. **(decided)** Tabs and groups can be hidden "if possible": Umbraco has no guard for them, so
-  the feature spec decides between hiding all their properties plus the empty container, or dropping it. **(open in
-  spec 6)**
+  Hidden beats read-only. **(decided)** Tabs and groups are hidden by removing them from the content editor's
+  in-memory structure, the way Umbraco.Community.PropertyVisibility does; Umbraco has no guard for them. **(decided,
+  see spec 6)**
 - **Conditions** (shared by conditional display and conditional mandatory). A rule sits on the controlled property and
   points at one trigger property. Comparisons: equals, does not equal, is empty, is not empty, contains (for
   multi-value triggers). Triggers are compared as plain values (boolean, text, selected option); complex editors can
   only be tested for empty / not empty. The trigger must be on the same document type, compositions included, and vary
-  the same way as the controlled property. Hidden properties keep their value. **(my call, not objected to)**
+  the same way as the controlled property; a property that varies by language may also have a trigger that does not
+  (added in spec 7). Hidden properties keep their value. **(my call, not objected to)** A mandatory property cannot
+  be hidden; one with a validation pattern can. **(decided)**
 - **Conditional mandatory** is only offered when the property is not already mandatory **(decided)** and is also checked
   on the server at publish. **(my call, not objected to)**
 - **Hiding and mandatory.** Hiding happens only in the backoffice, while Umbraco validates mandatory properties on the
@@ -208,9 +210,10 @@ files as the reference.
 | 3 | Prevent unpublish / delete | 2 | short |
 | 4 | Hide preview / links | 2 | short |
 | 5 | Creation restrictions | 2 | short |
-| 6 | Hide and read-only per user group (properties, tabs/groups, blocks) | 2 | short |
-| 7 | Conditional display (including blocks) | 2 | short |
-| 8 | Conditional mandatory (including blocks) | 2, condition model from 7 | short |
+| 5a | Groundwork for the property rules (block rules, guard applier, warnings) | 2 | full |
+| 6 | Hide and read-only per user group (properties, tabs/groups, blocks) | 2, 5a | full |
+| 7 | Conditional display (including blocks) | 2, 5a | full |
+| 8 | Conditional mandatory (including blocks) | 2, 5a, condition model from 7 | full |
 | 9 | uSync add-on | 2 | short |
 | 10 | Umbraco Deploy add-on | 2 | short |
 | 11 | MCP server | 2 | short |

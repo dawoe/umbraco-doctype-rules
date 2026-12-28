@@ -495,6 +495,61 @@ internal sealed class RulesApiTests : RulesApiTestBase<GetRulesController>
         });
     }
 
+    /// <summary>
+    /// What exists only in the effective rules is neither stored nor returned with the stored rules.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Get_ReturnsNoCanHide()
+    {
+        await this.SignInAsync("dtrNoCanHide");
+        IContentType type = await this.CreateTypeAsync("dtrNoCanHide");
+        IPropertyType property = type.PropertyTypes.Single();
+        property.Mandatory = true;
+        var update = await this.GetRequiredService<IContentTypeService>().UpdateAsync(type, Constants.Security.SuperUserKey);
+        Assert.That(update.Success, Is.True, update.Result.ToString());
+        JsonNode body = Body();
+        body["rules"]!["properties"]![property.Key.ToString()] = new JsonObject { ["marker"] = true, ["canHide"] = true };
+
+        using HttpResponseMessage put = await this.PutRulesAsync(type.Key, body);
+        using HttpResponseMessage get = await this.GetAsync($"/document-type/{type.Key}");
+
+        JsonNode saved = await ReadJsonAsync(put, HttpStatusCode.OK);
+        JsonNode read = await ReadJsonAsync(get, HttpStatusCode.OK);
+        var expected = new JsonObject { [property.Key.ToString()] = new JsonObject { ["marker"] = true } };
+        Assert.Multiple(() =>
+        {
+            Assert.That(JsonNode.DeepEquals(saved["rules"]!["properties"], expected), Is.True, saved.ToJsonString());
+            Assert.That(JsonNode.DeepEquals(read["rules"]!["properties"], expected), Is.True, read.ToJsonString());
+        });
+    }
+
+    /// <summary>
+    /// The OpenAPI document requires no member of a section, and only the effective property rules have <c>canHide</c>.
+    /// </summary>
+    [Test]
+    public void The_sections_are_optional_in_the_openapi_document()
+    {
+        OpenApiDocument document = this.GetRequiredService<ISwaggerProvider>().GetSwagger(DocTypeRulesConstants.ApiName);
+        string[] sections =
+        [
+            "DocumentRulesModel", "PropertyRulesModel", "ContainerRulesModel", "EffectivePropertyRulesModel", "EffectiveContainerRulesModel",
+        ];
+
+        Assert.Multiple(() =>
+        {
+            foreach (string section in sections)
+            {
+                IOpenApiSchema schema = document.Components!.Schemas![section];
+                Assert.That(schema.Required ?? new HashSet<string>(), Is.Empty, section);
+                Assert.That(
+                    schema.Properties?.ContainsKey("canHide") ?? false,
+                    Is.EqualTo(section == "EffectivePropertyRulesModel"),
+                    section);
+            }
+        });
+    }
+
     private static JsonObject Creation(string mode, params Guid[] boundaryTypes)
     {
         var creation = new JsonObject { ["mode"] = mode };

@@ -1,5 +1,5 @@
 import type { EffectiveRules } from '../rules/types.js';
-import type { EffectiveRulesLoader } from './effective-rules-loader.js';
+import type { EffectiveRulesTarget } from './effective-rules-target.js';
 
 /** What applies to the open document. */
 export type CurrentRules = {
@@ -8,30 +8,82 @@ export type CurrentRules = {
   loadFailed: boolean;
 };
 
-/** Applies the rules to the workspace; `undefined` means there are none to apply. */
-export type ApplyEffectiveRules = (rules: EffectiveRules | undefined) => void;
+/**
+ * Applies the rules to the target; `undefined` means there are none to apply, and then a feature takes away what it
+ * applied before: `target.applier.set(feature, [])`. The first argument is public contract, the target is internal.
+ */
+export type ApplyEffectiveRules = (rules: EffectiveRules | undefined, target: EffectiveRulesTarget) => void;
+
+/**
+ * The document type of the document the workspace is on; `undefined` while it is not known. Umbraco keeps the workspace
+ * when another document is opened, so data only counts when it belongs to that document. The structure knows the type
+ * before the data is there. Umbraco clears both in a reset, so without data the structure's type is that of the document
+ * being opened; if a late load of the previous one set it, the data corrects it.
+ */
+export function documentTypeOf(
+  unique: string | null | undefined,
+  data: { unique: string; documentType: { unique: string } } | undefined,
+  ownerContentType: { unique: string } | undefined,
+): string | undefined {
+  if (!data) {
+    return ownerContentType?.unique;
+  }
+
+  return data.unique === unique ? data.documentType.unique : undefined;
+}
+
+/** What `CurrentDocumentRules` needs of a loader; `EffectiveRulesLoader` has it. */
+export interface EffectiveRulesSource {
+  get(unique: string): EffectiveRules | undefined;
+  /** Never rejects; what could not be loaded is still missing afterwards. */
+  load(uniques: string[]): Promise<void>;
+  reset(): void;
+}
 
 /**
  * Follows the document type of the open document: publishes its rules and runs the callbacks of the features that
- * apply them.
+ * apply them. The properties of the target stay away while the rules load, so that a hidden one never flashes.
  */
 export class CurrentDocumentRules {
-  #loader: EffectiveRulesLoader;
+  #source: EffectiveRulesSource;
   #publish: (state: CurrentRules) => void;
   #warn: (message: string, error?: unknown) => void;
   #callbacks = new Set<ApplyEffectiveRules>();
+  #target: EffectiveRulesTarget | undefined;
   #rules: EffectiveRules | undefined;
+  #loading = false;
+  #destroyed = false;
   /** Raised by every change, so that the answer for an earlier one is dropped. */
   #version = 0;
 
   constructor(
-    loader: EffectiveRulesLoader,
+    source: EffectiveRulesSource,
     publish: (state: CurrentRules) => void,
     warn: (message: string, error?: unknown) => void,
   ) {
-    this.#loader = loader;
+    this.#source = source;
     this.#publish = publish;
     this.#warn = warn;
+  }
+
+  /**
+   * Where the callbacks apply the rules; without a target none runs. One target per workspace, not per document: it
+   * must live as long as its guards. Before the workspace goes, call `show(undefined)`, so that the callbacks can clean up.
+   */
+  useTarget(target: EffectiveRulesTarget | undefined): void {
+    if (this.#destroyed) {
+      return;
+    }
+
+    this.#target?.applier.destroy();
+    this.#target = target;
+
+    if (this.#loading) {
+      target?.applier.hold();
+    } else if (this.#rules) {
+      target?.applier.useRules(this.#rules);
+      this.#runAll(this.#version);
+    }
   }
 
   /**
@@ -39,30 +91,44 @@ export class CurrentDocumentRules {
    * The callbacks run at once, and again when the rules had to be loaded and arrived.
    */
   async show(documentType: string | undefined): Promise<void> {
+    if (this.#destroyed) {
+      return;
+    }
+
     const version = ++this.#version;
-    const known = documentType ? this.#loader.get(documentType) : undefined;
-    this.#change(version, { rules: known, loadFailed: false });
+    const known = documentType ? this.#source.get(documentType) : undefined;
+    this.#loading = !!documentType && !known;
+
+    if (this.#loading) {
+      // Before the callbacks take away what they hid. `release` first: a wait that reached its limit starts again.
+      this.#target?.applier.release();
+      this.#target?.applier.hold();
+    }
+
+    this.#change(version, known);
 
     if (!documentType || known) {
       return;
     }
 
-    await this.#loader.load([documentType]);
+    await this.#source.load([documentType]);
 
     if (version !== this.#version) {
       return;
     }
 
-    const rules = this.#loader.get(documentType);
+    this.#loading = false;
+    const rules = this.#source.get(documentType);
 
     if (rules) {
-      this.#change(version, { rules, loadFailed: false });
+      this.#change(version, rules);
     } else {
+      this.#target?.applier.release();
       this.#publish({ rules, loadFailed: true });
     }
   }
 
-  /** Registers a callback, which runs immediately when there are rules. Returns what unregisters it. */
+  /** Registers a callback, which runs immediately when there are rules and a target. Returns what unregisters it. */
   onApply(callback: ApplyEffectiveRules): () => void {
     this.#callbacks.add(callback);
 
@@ -77,31 +143,50 @@ export class CurrentDocumentRules {
 
   /** The rules of any document type, for example an element type; `undefined` when they could not be loaded. */
   async forContentType(unique: string): Promise<EffectiveRules | undefined> {
-    await this.#loader.load([unique]);
-    return this.#loader.get(unique);
+    await this.#source.load([unique]);
+    return this.#source.get(unique);
   }
 
+  /** Ends everything: there are no rules any more, and what comes later is ignored. */
   destroy(): void {
+    this.#destroyed = true;
     this.#version++;
     this.#callbacks.clear();
-    this.#loader.reset();
+    this.#target?.applier.destroy();
+    this.#target = undefined;
+    this.#source.reset();
+    this.#rules = undefined;
+    this.#publish({ rules: undefined, loadFailed: false });
   }
 
-  #change(version: number, state: CurrentRules): void {
-    this.#rules = state.rules;
-    this.#publish(state);
+  #change(version: number, rules: EffectiveRules | undefined): void {
+    this.#rules = rules;
+    this.#target?.applier.useRules(rules);
+    this.#publish({ rules, loadFailed: false });
+    this.#runAll(version);
+  }
 
+  /** Runs the callbacks, and ends the wait after them unless the rules still have to come. */
+  #runAll(version: number): void {
     for (const callback of [...this.#callbacks]) {
       // A callback can change the document: the newer change then runs them all.
       if (version === this.#version) {
         this.#run(callback);
       }
     }
+
+    if (version === this.#version && !this.#loading) {
+      this.#target?.applier.release();
+    }
   }
 
   #run(callback: ApplyEffectiveRules): void {
+    if (!this.#target) {
+      return;
+    }
+
     try {
-      callback(this.#rules);
+      callback(this.#rules, this.#target);
     } catch (error) {
       this.#warn('Doctype Rules: applying the rules failed.', error);
     }

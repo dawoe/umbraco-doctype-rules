@@ -27,6 +27,7 @@ const setup = (structure: RulesStructure | undefined = { properties: [], contain
     localize: (key: string, ...args: string[]) => [key, ...args].join('|'),
     canRetry: vi.fn(() => true),
     closesOnSave: vi.fn(() => false),
+    refreshWarnings: vi.fn(),
   };
 
   return { ...options, dismiss, coordinator: new RulesSaveCoordinator(options) };
@@ -374,12 +375,55 @@ describe('RulesSaveCoordinator', () => {
       localize: (key) => key,
       canRetry: () => true,
       closesOnSave: () => false,
+      refreshWarnings: () => {},
     });
     draftOnly.draft.setProperty('p1', 'title', { x: true });
 
     await coordinator.onUpdated(unique);
 
     expect(draftOnly.save).toHaveBeenCalledWith(unique, { ...emptyRuleSet(), properties: { p1: { x: true } } });
+  });
+});
+
+describe('RulesSaveCoordinator warnings', () => {
+  it('asks for the warnings after an update that saves no rules', async () => {
+    const { coordinator, save, refreshWarnings } = setup();
+
+    await coordinator.onUpdated(unique);
+
+    expect(refreshWarnings.mock.calls).toEqual([[unique]]);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('asks for no warnings when the rules are saved: the answer has them', async () => {
+    const { coordinator, draft, save, refreshWarnings } = setup();
+    draft.setDocument({ a: 1 });
+
+    await coordinator.onUpdated(unique);
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(refreshWarnings).not.toHaveBeenCalled();
+  });
+
+  it('asks for no warnings for another document type or a change elsewhere', async () => {
+    const { coordinator, refreshWarnings } = setup();
+
+    await coordinator.onUpdated('type-2');
+    await coordinator.onChangedElsewhere(unique);
+
+    expect(refreshWarnings).not.toHaveBeenCalled();
+  });
+
+  it('asks for no warnings when the workspace closes on save or has been left', async () => {
+    const { coordinator, closesOnSave, canRetry, refreshWarnings } = setup();
+
+    closesOnSave.mockReturnValue(true);
+    await coordinator.onUpdated(unique);
+    closesOnSave.mockReturnValue(false);
+    canRetry.mockReturnValue(false);
+    await coordinator.onUpdated(unique);
+
+    expect(refreshWarnings).not.toHaveBeenCalled();
   });
 });
 

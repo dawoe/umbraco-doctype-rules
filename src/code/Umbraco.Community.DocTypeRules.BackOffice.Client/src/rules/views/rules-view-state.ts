@@ -3,8 +3,13 @@ import type { DocTypeRulesPropertyEditorElement } from '../extension-types.js';
 export type RulesViewState = 'loading' | 'ready' | 'failed' | 'element';
 
 /** What a rules view shows: controls may only be rendered when the rules can be edited. */
-export function rulesViewState(ready: boolean, loadFailed: boolean, isElement = false): RulesViewState {
-  if (isElement) {
+export function rulesViewState(
+  ready: boolean,
+  loadFailed: boolean,
+  isElement = false,
+  hasElementTypeControls = false,
+): RulesViewState {
+  if (isElement && !hasElementTypeControls) {
     return 'element';
   }
 

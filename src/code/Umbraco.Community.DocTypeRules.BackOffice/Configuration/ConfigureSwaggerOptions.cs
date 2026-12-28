@@ -50,17 +50,30 @@ internal sealed class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOpti
     /// </summary>
     private sealed class OptionalRulesDocumentFilter : IDocumentFilter
     {
+        // A section model that gets a member that is left out when it is off belongs in this list.
+        private static readonly Type[] SectionModels =
+        [
+            typeof(DocumentRulesModel),
+            typeof(PropertyRulesModel),
+            typeof(ContainerRulesModel),
+            typeof(EffectivePropertyRulesModel),
+            typeof(EffectiveContainerRulesModel),
+        ];
+
         /// <inheritdoc />
         public void Apply(OpenApiDocument swaggerDoc, DocumentFilterContext context)
         {
-            if (context.SchemaRepository.TryLookupByType(typeof(DocumentRulesModel), out OpenApiSchemaReference? reference)
-                && reference.Reference.Id is { } id
-                && swaggerDoc.Components?.Schemas?[id].Required is { } required)
+            foreach (Type model in SectionModels)
             {
-                foreach (PropertyInfo property in typeof(DocumentRulesModel).GetProperties()
-                    .Where(p => p.GetCustomAttribute<JsonIgnoreAttribute>()?.Condition == JsonIgnoreCondition.WhenWritingDefault))
+                if (context.SchemaRepository.TryLookupByType(model, out OpenApiSchemaReference? reference)
+                    && reference.Reference.Id is { } id
+                    && swaggerDoc.Components?.Schemas?[id].Required is { } required)
                 {
-                    required.Remove(JsonNamingPolicy.CamelCase.ConvertName(property.Name));
+                    foreach (PropertyInfo property in model.GetProperties()
+                        .Where(p => p.GetCustomAttribute<JsonIgnoreAttribute>()?.Condition == JsonIgnoreCondition.WhenWritingDefault))
+                    {
+                        required.Remove(JsonNamingPolicy.CamelCase.ConvertName(property.Name));
+                    }
                 }
             }
         }

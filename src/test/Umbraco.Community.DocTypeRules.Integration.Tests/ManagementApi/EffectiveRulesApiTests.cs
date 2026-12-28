@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Models;
+using Umbraco.Cms.Core.Services;
 using Umbraco.Community.DocTypeRules.BackOffice.Controllers;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 
@@ -98,6 +99,65 @@ internal sealed class EffectiveRulesApiTests : RulesApiTestBase<GetEffectiveRule
 
         JsonNode item = (await ReadJsonAsync(response, HttpStatusCode.OK))["items"]!.AsArray().Single()!;
         Assert.That(item["properties"]!.AsObject().Select(p => p.Key), Is.EquivalentTo(new[] { composition.PropertyTypes.Single().Key.ToString() }));
+    }
+
+    /// <summary>
+    /// The container rules of a composition apply to the types that use it.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Composition_ReturnsItsContainerRules()
+    {
+        await this.SignInAsync("dtrEffectiveContainers");
+        IContentType composition = await this.CreateTypeAsync("dtrContainerComposition");
+        IContentType type = await this.CreateTypeAsync("dtrContainerComposed", composition);
+        await this.SaveRulesAsync(composition);
+
+        using HttpResponseMessage response = await this.GetAsync(Query(type.Key));
+
+        JsonObject containers = (await ReadJsonAsync(response, HttpStatusCode.OK))["items"]!.AsArray().Single()!["containers"]!.AsObject();
+        Assert.That(containers.Select(c => c.Key), Is.EquivalentTo(new[] { composition.PropertyGroups.Single().Key.ToString() }));
+        Assert.That(containers.Single().Value!["marker"]!.GetValue<bool>(), Is.True);
+    }
+
+    /// <summary>
+    /// A mandatory property, here of a composition and without rules, says that it cannot be hidden.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task MandatoryProperty_HasCanHideFalse()
+    {
+        await this.SignInAsync("dtrEffectiveMandatory");
+        IContentType composition = await this.CreateTypeAsync("dtrMandatoryComposition");
+        IPropertyType property = composition.PropertyTypes.Single();
+        property.Mandatory = true;
+        var update = await this.GetRequiredService<IContentTypeService>().UpdateAsync(composition, Constants.Security.SuperUserKey);
+        Assert.That(update.Success, Is.True, update.Result.ToString());
+        IContentType type = await this.CreateTypeAsync("dtrMandatoryComposed", composition);
+
+        using HttpResponseMessage response = await this.GetAsync(Query(type.Key));
+
+        JsonNode item = (await ReadJsonAsync(response, HttpStatusCode.OK))["items"]!.AsArray().Single()!;
+        var expected = new JsonObject { [property.Key.ToString()] = new JsonObject { ["canHide"] = false } };
+        Assert.That(JsonNode.DeepEquals(item["properties"], expected), Is.True, item.ToJsonString());
+    }
+
+    /// <summary>
+    /// A property that can be hidden has no member that says so.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task OtherProperty_HasNoCanHideMember()
+    {
+        await this.SignInAsync("dtrEffectiveOptional");
+        IContentType type = await this.CreateTypeAsync("dtrOptional");
+        await this.SaveRulesAsync(type);
+
+        using HttpResponseMessage response = await this.GetAsync(Query(type.Key));
+
+        JsonNode item = (await ReadJsonAsync(response, HttpStatusCode.OK))["items"]!.AsArray().Single()!;
+        JsonObject property = item["properties"]![type.PropertyTypes.Single().Key.ToString()]!.AsObject();
+        Assert.That(property.Select(member => member.Key), Is.EqualTo(new[] { "marker" }));
     }
 
     /// <summary>
