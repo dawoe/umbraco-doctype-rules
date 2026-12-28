@@ -168,6 +168,17 @@ export class Backend {
     return { id, name, alias, properties: properties.map((property) => property.id), group };
   }
 
+  /** Gives a property of a stored document type another data type. */
+  async changeDataType(type: DocumentType, property: string, dataType: string): Promise<void> {
+    const url = `${MANAGEMENT_API}/document-type/${type.id}`;
+    const stored = await (await this.page.request.get(url, { headers: HEADERS })).json();
+    const properties = stored.properties.map((item: { id: string }) =>
+      item.id === property ? { ...item, dataType: { id: dataType } } : item,
+    );
+    const response = await this.page.request.put(url, { headers: HEADERS, data: { ...stored, properties } });
+    expect(response.status(), await response.text()).toBe(200);
+  }
+
   /** A block list with one kind of block, optionally with settings. Returns the key of the data type. */
   async createBlockListDataType(
     purpose: string,
@@ -613,6 +624,8 @@ export const showWhenSelect = (page: Page, part: 'trigger' | 'comparison' | 'val
 export const showWhenInput = (page: Page): Locator => showWhenBox(page).getByTestId('dtr-show-when-value').locator('input');
 /** The hint that the rule in the box is not complete. */
 export const showWhenIncomplete = (page: Page): Locator => showWhenBox(page).getByTestId('dtr-show-when-incomplete');
+/** The hint that the stored rule no longer fits its trigger. */
+export const showWhenStale = (page: Page): Locator => showWhenBox(page).getByTestId('dtr-show-when-stale');
 export const showWhenRemove = (page: Page): Locator => showWhenBox(page).getByTestId('dtr-show-when-remove');
 
 /** Umbraco's Save and preview button of the open page. */

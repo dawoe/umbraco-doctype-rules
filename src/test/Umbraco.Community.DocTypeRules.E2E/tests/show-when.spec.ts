@@ -6,6 +6,8 @@
 import {
   blockListValue,
   contentProperty,
+  deleteProperty,
+  displaySwitch,
   expect,
   nameInput,
   notification,
@@ -15,6 +17,7 @@ import {
   recordedProperties,
   recordProperties,
   recordRulesSaves,
+  rulesTab,
   saveButton,
   saveWithRules,
   showWhenBox,
@@ -22,6 +25,7 @@ import {
   showWhenInput,
   showWhenRemove,
   showWhenSelect,
+  showWhenStale,
   startAddingProperty,
   test,
   waitForDocumentTypeSave,
@@ -491,6 +495,57 @@ test.describe('in the property settings', () => {
     await expect(message).toContainText("'alpha'");
     await expect(message).toContainText("'beta'");
     expect((await backend.getRules(type.id)).properties).toEqual({});
+  });
+
+  test('deleting the trigger removes the rule, and other rules can still be saved', async ({ page, backend }) => {
+    const type = await backend.createDocumentType('when deleted', { properties: ['trigger', 'dependent'] });
+    const [trigger, dependent] = type.properties;
+    await backend.putShowWhen(type.id, { [dependent]: { trigger, comparison: 'isNotEmpty' } });
+    await openDocumentType(page, type.id);
+    // The rules are loaded before the trigger goes.
+    await rulesTab(page).click();
+    await expect(displaySwitch(page, 'preview')).toBeVisible();
+    await page.getByRole('tab', { name: 'Design', exact: true }).click();
+    const saves = recordRulesSaves(page);
+
+    await deleteProperty(page, 'trigger');
+    const saved = waitForDocumentTypeSave(page, 'PUT');
+    await saveButton(page).click();
+    expect((await saved).status()).toBe(200);
+    await page.waitForTimeout(SETTLE_MS);
+    expect(saves, 'the server removed the rule itself').toHaveLength(0);
+    expect((await backend.getRules(type.id)).properties).toEqual({});
+
+    await rulesTab(page).click();
+    await displaySwitch(page, 'preview').click();
+    await saveWithRules(page, type.id);
+    await expect(page.locator('uui-toast-notification[color="danger"]')).toHaveCount(0);
+
+    const rules = await backend.getRules(type.id);
+    expect(rules.document).toEqual({ hidePreview: true });
+    expect(rules.properties).toEqual({});
+  });
+
+  test('a rule that no longer fits its trigger shows what is stored and can be changed', async ({ page, backend }) => {
+    const type = await backend.createDocumentType('when stale', { properties: ['trigger', 'dependent'] });
+    const [trigger, dependent] = type.properties;
+    await backend.putShowWhen(type.id, { [dependent]: { trigger, comparison: 'equals', value: 'abc' } });
+    await backend.changeDataType(type, trigger, await backend.findDataType('True/false'));
+    await openDocumentType(page, type.id);
+    const settings = await openPropertyRules(page, 'dependent');
+
+    await expect(showWhenSelect(page, 'comparison')).toBeEnabled();
+    await expect(chosen(page, 'comparison')).toHaveText('equals (not available)');
+    await expect(showWhenStale(page)).toBeVisible();
+    await expect(showWhenIncomplete(page)).toHaveCount(0);
+
+    await chooseComparison(page, 'is on');
+    await expect(showWhenStale(page)).toHaveCount(0);
+    await expect(chosen(page, 'comparison')).toHaveText('is on');
+    await submit(settings);
+    await saveWithRules(page, type.id);
+
+    expect(await showWhenOf(backend, type, dependent)).toEqual([{ trigger, ...ON }]);
   });
 
   test('a mandatory property has a text in place of the rule', async ({ page, backend }) => {
