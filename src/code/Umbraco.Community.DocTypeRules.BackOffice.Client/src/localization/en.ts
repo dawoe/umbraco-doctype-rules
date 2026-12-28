@@ -48,5 +48,11 @@ export default {
     containersUnsupported: 'Tabs and groups could not be hidden on this Umbraco version.',
     userGroupUnknown: '{0} (unknown)',
     userGroupsLoadFailed: 'The user groups could not be loaded.',
+    userGroupsHeadline: 'User groups',
+    hideForGroups: 'Hide for user groups',
+    readOnlyForGroups: 'Read-only for user groups',
+    hideForGroupsDescription: 'Hiding tidies the screen. It does not protect the value.',
+    readOnlyForGroupsDescription:
+      'The property is shown and cannot be changed. This tidies the screen; it does not protect the value.',
   },
 } as UmbLocalizationDictionary;

@@ -16,4 +16,11 @@ export const manifests: Array<UmbExtensionManifest> = [
     api: GroupRulesBlockContext,
     conditions: [{ alias: 'Umb.Condition.WorkspaceAlias', match: 'Umb.Workspace.Block' }],
   },
+  {
+    type: 'docTypeRulesPropertyEditor',
+    alias: 'DocTypeRules.PropertyEditor.UserGroups',
+    name: 'Doctype Rules User Groups Property Editor',
+    weight: 200,
+    element: () => import('./property-groups-editor.element.js'),
+  },
 ];

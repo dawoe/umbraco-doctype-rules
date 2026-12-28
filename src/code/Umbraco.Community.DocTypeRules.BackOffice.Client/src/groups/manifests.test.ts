@@ -26,4 +26,12 @@ describe('group rules manifests', () => {
     expect((manifest as { api?: unknown }).api).toBe(api);
     expect(allManifests).toContain(manifest);
   });
+
+  it('registers the user group control of the property settings with a lazy element', () => {
+    const manifest = manifests.find(({ alias }) => alias === 'DocTypeRules.PropertyEditor.UserGroups');
+
+    expect(manifest).toMatchObject({ type: 'docTypeRulesPropertyEditor', weight: 200 });
+    expect((manifest as { element?: unknown }).element).toBeTypeOf('function');
+    expect(allManifests).toContain(manifest);
+  });
 });
