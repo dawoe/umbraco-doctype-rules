@@ -1,3 +1,4 @@
+import type { ConditionMember } from '../conditions/condition-control.js';
 import type { RuleSection } from './rules-draft.js';
 
 /** Property keys that a feature stores inside the rules of a property. */
@@ -15,19 +16,25 @@ export interface PropertyKeyReference {
 
 /** Without its line here, a stored key no longer matches when the server gives that property another key. */
 export const propertyKeyReferences: PropertyKeyReference[] = [
-  // The triggers of "show only when".
-  {
-    read: ({ showWhen }) => (Array.isArray(showWhen) ? showWhen.map(triggerOf).filter((key) => key !== undefined) : []),
-    rewrite: (section, map) => {
-      const { showWhen } = section;
+  conditionKeyReference('showWhen'),
+  conditionKeyReference('mandatoryWhen'),
+];
 
-      if (!Array.isArray(showWhen) || !showWhen.some((item) => map.has(triggerOf(item) ?? ''))) {
+/** The triggers of the conditions a member holds. */
+function conditionKeyReference(member: ConditionMember): PropertyKeyReference {
+  return {
+    read: ({ [member]: conditions }) =>
+      Array.isArray(conditions) ? conditions.map(triggerOf).filter((key) => key !== undefined) : [],
+    rewrite: (section, map) => {
+      const conditions = section[member];
+
+      if (!Array.isArray(conditions) || !conditions.some((item) => map.has(triggerOf(item) ?? ''))) {
         return section;
       }
 
       return {
         ...section,
-        showWhen: showWhen.map((item) => {
+        [member]: conditions.map((item) => {
           const trigger = map.get(triggerOf(item) ?? '');
           return trigger === undefined ? item : { ...item, trigger };
         }),
@@ -35,17 +42,17 @@ export const propertyKeyReferences: PropertyKeyReference[] = [
     },
     // As the server does when it saves the document type.
     remove: (section, keys) => {
-      const { showWhen, ...others } = section;
+      const { [member]: conditions, ...others } = section;
 
-      if (!Array.isArray(showWhen) || !showWhen.some((item) => keys.has(triggerOf(item) ?? ''))) {
+      if (!Array.isArray(conditions) || !conditions.some((item) => keys.has(triggerOf(item) ?? ''))) {
         return section;
       }
 
-      const kept = showWhen.filter((item) => !keys.has(triggerOf(item) ?? ''));
-      return kept.length ? { ...section, showWhen: kept } : others;
+      const kept = conditions.filter((item) => !keys.has(triggerOf(item) ?? ''));
+      return kept.length ? { ...section, [member]: kept } : others;
     },
-  },
-];
+  };
+}
 
 function triggerOf(item: unknown): string | undefined {
   const trigger = (item as { trigger?: unknown } | null | undefined)?.trigger;

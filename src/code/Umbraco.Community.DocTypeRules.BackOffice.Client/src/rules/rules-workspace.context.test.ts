@@ -713,6 +713,41 @@ describe('DocTypeRulesWorkspaceContext', () => {
     expect(context.getProperty('p')).toEqual({});
   });
 
+  it('tells that the draft changed on every edit, discard and reload, and not without one', async () => {
+    const { workspace, context, updatedElsewhere } = setup();
+    workspace.open('a');
+    await settled();
+    const seen: unknown[] = [];
+    let count = 0;
+    context.changed.subscribe((value) => {
+      count = value;
+      seen.push(context.getProperty('p'));
+    });
+    const grows = async (change: () => unknown) => {
+      const before = count;
+      change();
+      await settled();
+      return count > before;
+    };
+    // Only what an observable gives to a new subscriber.
+    expect(seen).toEqual([{}]);
+
+    const hold = context.holdProperty('p');
+    expect(seen).toHaveLength(1);
+    context.setProperty('p', 'title', { x: true });
+    expect(seen).toEqual([{}, { x: true }]);
+    hold.discard();
+    expect(seen).toEqual([{}, { x: true }, {}]);
+
+    expect(await grows(() => context.setDocument({ a: 2 }))).toBe(true);
+    expect(await grows(() => context.setDocument({ a: 1 }))).toBe(true);
+    expect(await grows(() => context.setContainer('c', { y: 1 }))).toBe(true);
+    expect(await grows(() => context.setContainer('c', { y: undefined }))).toBe(true);
+    mocks.load.mockResolvedValue({ data: { rules: { ...emptyRuleSet(), document: { a: 'elsewhere' } }, warnings: [] } });
+    expect(await grows(() => updatedElsewhere('a'))).toBe(true);
+    expect(context.getDocument()).toEqual({ a: 'elsewhere' });
+    expect(await grows(() => context.getProperty('p'))).toBe(false);
+  });
 
   it('does not know whether it is an element type while another document type is still in the workspace', async () => {
     const { workspace, context } = setup();

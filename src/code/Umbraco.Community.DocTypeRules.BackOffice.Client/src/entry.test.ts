@@ -101,6 +101,7 @@ describe('entry point', () => {
       'creationBoundaries',
       'creationBoundariesDescription',
       'notAvailableMandatory',
+      'notAvailableMandatoryWhen',
       'containersUnsupported',
       'userGroupUnknown',
       'userGroupsLoadFailed',
@@ -113,6 +114,7 @@ describe('entry point', () => {
       'containersNone',
       'containerUnnamed',
       'notAvailableMandatoryContainer',
+      'notAvailableMandatoryWhenContainer',
       'showWhenHeadline',
       'showWhenDescription',
       'showWhenProperty',
@@ -133,6 +135,9 @@ describe('entry point', () => {
       'showWhenIncomplete',
       'showWhenIncompleteNew',
       'showWhenStale',
+      'mandatoryWhenHeadline',
+      'mandatoryWhenDescription',
+      'mandatoryWhenNotAvailable',
     ]);
     expect(en.docTypeRules.notAvailableMandatory).toBe('Not available for a mandatory property.');
   });

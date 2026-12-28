@@ -10,7 +10,7 @@ import { UmbEntityUpdatedEvent } from '@umbraco-cms/backoffice/entity-action';
 import { UmbLocalizationController } from '@umbraco-cms/backoffice/localization-api';
 import { UMB_DISCARD_CHANGES_MODAL, umbOpenModal } from '@umbraco-cms/backoffice/modal';
 import { UMB_NOTIFICATION_CONTEXT } from '@umbraco-cms/backoffice/notification';
-import { UmbBooleanState, UmbObjectState } from '@umbraco-cms/backoffice/observable-api';
+import { UmbBooleanState, UmbNumberState, UmbObjectState } from '@umbraco-cms/backoffice/observable-api';
 import { OwnSaveCheck } from './own-save-check.js';
 import { observeOwnerIsElement } from './owner-element-type.js';
 import { RulesDraft, type RuleSection } from './rules-draft.js';
@@ -49,6 +49,7 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
   #document = new UmbObjectState<RuleSection>({});
   #warnings = new UmbObjectState<RuleWarning[]>([]);
   #isElement = new UmbBooleanState(undefined);
+  #changed = new UmbNumberState<number>(0);
 
   /** Whether the rules can be edited. False while they load and after loading failed; setters then do nothing. */
   readonly ready = this.#ready.asObservable();
@@ -60,6 +61,11 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
   readonly warnings = this.#warnings.asObservable();
   /** Whether the document type is an element type, `undefined` while it is not known. */
   readonly isElement = this.#isElement.asObservable();
+  /**
+   * Emits when the draft may have changed: after every edit, one that was taken back and a load. For a control that
+   * depends on rules made in another one: read them again with the getters. The count itself has no meaning.
+   */
+  readonly changed = this.#changed.asObservable();
 
   #workspace?: typeof UMB_DOCUMENT_TYPE_WORKSPACE_CONTEXT.TYPE;
   #events?: typeof UMB_ACTION_EVENT_CONTEXT.TYPE;
@@ -167,6 +173,7 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
     this.#document.destroy();
     this.#warnings.destroy();
     this.#isElement.destroy();
+    this.#changed.destroy();
   }
 
   /** A change to rules that were not loaded would replace the stored ones on the next save, so it is refused. */
@@ -329,6 +336,7 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
     this.#document.setValue(session.draft.getDocument());
     this.#ready.setValue(session.state === 'new' || session.state === 'ready');
     this.#loadFailed.setValue(session.state === 'failed');
+    this.#changed.setValue(this.#changed.getValue() + 1);
   }
 
   #getStructure(): RulesStructure | undefined {
