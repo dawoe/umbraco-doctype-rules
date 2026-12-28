@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import type * as api from '../api/types.gen.js';
 import { comparisonsOf, needsValue, triggerKindOf, type ConditionComparison, type TriggerKind } from './trigger-kinds.js';
 
 describe('triggerKindOf', () => {
@@ -49,5 +50,13 @@ describe('needsValue', () => {
         ['isNotEmpty', false],
     ])('%s needs a value: %s', (comparison, expected) => {
         expect(needsValue(comparison)).toBe(expected);
+    });
+});
+
+// Checked by `tsc` in `npm run build`, not by the test run.
+describe('the hand-written types', () => {
+    it('are the ones of the API', () => {
+        expectTypeOf<TriggerKind>().toEqualTypeOf<api.TriggerKind>();
+        expectTypeOf<ConditionComparison>().toEqualTypeOf<api.ConditionComparison>();
     });
 });

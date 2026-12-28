@@ -4,6 +4,8 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type ConditionComparison = 'equals' | 'notEquals' | 'contains' | 'notContains' | 'isEmpty' | 'isNotEmpty';
+
 export type ContainerRulesModel = {
     [key: string]: unknown;
 };
@@ -24,13 +26,23 @@ export type DocumentRulesModel = {
     [key: string]: unknown | boolean | CreationRestrictionModel | null | undefined;
 };
 
+export type EffectiveConditionModel = {
+    triggerAlias: string;
+    kind: TriggerKind;
+    comparison: ConditionComparison;
+    value?: string | null;
+    variesByCulture?: boolean;
+    triggerVariesByCulture?: boolean;
+};
+
 export type EffectiveContainerRulesModel = {
     [key: string]: unknown;
 };
 
 export type EffectivePropertyRulesModel = {
     canHide?: boolean | null;
-    [key: string]: unknown | boolean | null | undefined;
+    showWhen?: Array<EffectiveConditionModel> | null;
+    [key: string]: unknown | boolean | null | Array<EffectiveConditionModel> | null | undefined;
 };
 
 export type EffectiveRulesModel = {
@@ -58,12 +70,19 @@ export type ProblemDetails = {
 };
 
 export type PropertyRulesModel = {
-    [key: string]: unknown;
+    showWhen?: Array<RuleConditionModel> | null;
+    [key: string]: unknown | Array<RuleConditionModel> | null | undefined;
 };
 
 export type ProtectedTypesResponseModel = {
     preventUnpublish: Array<string>;
     preventDelete: Array<string>;
+};
+
+export type RuleConditionModel = {
+    trigger: string;
+    comparison: ConditionComparison;
+    value?: string | null;
 };
 
 export type RuleSetModel = {
@@ -93,6 +112,8 @@ export type RulesResponseModel = {
     rules: RuleSetModel;
     warnings: Array<RuleWarningModel>;
 };
+
+export type TriggerKind = 'boolean' | 'text' | 'number' | 'list' | 'other';
 
 export type UpdateRulesRequestModel = {
     rules: RuleSetModel;
