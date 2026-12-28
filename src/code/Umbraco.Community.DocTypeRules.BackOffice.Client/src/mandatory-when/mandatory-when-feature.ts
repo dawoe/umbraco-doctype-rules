@@ -5,7 +5,7 @@ import type { EffectiveRulesTarget, RulesTargetPart } from '../effective/effecti
 import type { EffectiveRules } from '../rules/types.js';
 import {
   MandatoryWhenValidator,
-  removeEditorMandatoryMessages,
+  removeEditorMessages,
   type MandatoryWhenValidation,
   type PropertyValueRef,
 } from './mandatory-when-validator.js';
@@ -26,7 +26,6 @@ type Candidate = PropertyValueRef & {
   rules: MandatoryRules;
   /** What the document type itself says. */
   isAlwaysMandatory: boolean;
-  mandatoryMessage: string | null | undefined;
   /** The language its conditions are judged in. */
   language: string | null;
 };
@@ -151,7 +150,8 @@ export class MandatoryWhenFeature {
       if (isMandatory(candidate.rules, candidate.language, read)) {
         followed.mandatory.push(candidate);
         followed.stopped.delete(key);
-      } else if (previous.has(key)) {
+      } else if (previous.has(key) || followed.stopped.has(key)) {
+        // Again when it is there already: the document type can have changed since.
         followed.stopped.set(key, candidate);
       }
     });
@@ -166,8 +166,9 @@ export class MandatoryWhenFeature {
 
   /**
    * Umbraco keeps the message of an editor that left the screen, also after the condition stops. An editor on the
-   * screen removes it itself, and would not add it again if it were gone. It can leave before it did, when the same
-   * change hides it: then it is done here when it leaves.
+   * screen removes it itself, and would not add it again if it were gone. It does so in a later render, so it can leave
+   * before that, for example when the tab is changed at once: then it is done here when it leaves. For a property that
+   * "show only when" hides, `PropertyRuleApplier` does it too.
    */
   #removeStopped(target: MandatoryWhenTarget, { stopped }: Followed): void {
     stopped.forEach((candidate, key) => {
@@ -175,8 +176,7 @@ export class MandatoryWhenFeature {
         stopped.delete(key);
 
         if (!candidate.isAlwaysMandatory) {
-          const isEmpty = isEmptyValue(target.getValue(candidate.alias, candidate.culture));
-          removeEditorMandatoryMessages(target.validation, candidate, isEmpty, candidate.mandatoryMessage);
+          removeEditorMessages(target.validation, candidate);
         }
       }
     });
@@ -290,7 +290,6 @@ function candidatesOf(
       alias: type.alias,
       rules,
       isAlwaysMandatory: type.validation.mandatory,
-      mandatoryMessage: type.validation.mandatoryMessage,
     };
     const varies = conditionsOf(rules).some(({ variesByCulture }) => variesByCulture);
 

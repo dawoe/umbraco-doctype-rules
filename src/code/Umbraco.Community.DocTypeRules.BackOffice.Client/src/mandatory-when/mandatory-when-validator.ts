@@ -1,6 +1,5 @@
 import {
   UMB_VALIDATION_EMPTY_LOCALIZATION_KEY,
-  UMB_VALIDATION_FALSE_LOCALIZATION_KEY,
   UmbDataPathPropertyValueQuery,
   type UmbValidationContext,
   type UmbValidator,
@@ -90,33 +89,18 @@ export class MandatoryWhenValidator extends EventTarget implements UmbValidator 
 }
 
 /**
- * Takes away what Umbraco's editor said about a missing value before it left the screen. Umbraco keeps that message
- * until the editor is back, and then only some versions remove it. A block that reports to the page takes the page's
- * copy away too.
+ * Takes away what Umbraco's editor said about a value before it left the screen. Umbraco keeps that message until the
+ * editor is back, and then only some versions remove it. A block that reports to the page takes the page's copy away
+ * too.
  *
- * About a value that is not empty only the texts for a missing value go: an editor can call missing what we call
- * filled, such as a toggle that is off. Another text, such as "too long", still counts.
+ * Whatever the message says: every editor has its own text for a missing value and its own idea of missing. A message
+ * that stays makes the page unpublishable; when one too many goes, the server still refuses a wrong length or number
+ * of items and marks the field.
  */
-export function removeEditorMandatoryMessages(
-  validation: MandatoryWhenValidation | undefined,
-  value: PropertyValueRef,
-  isEmpty: boolean,
-  mandatoryMessage: string | null | undefined,
-): void {
+export function removeEditorMessages(validation: MandatoryWhenValidation | undefined, value: PropertyValueRef): void {
   // Umbraco's context has no messages any more once it is destroyed.
   const messages = validation?.messages as MandatoryWhenValidation['messages'] | undefined;
-  const path = pathOf(value);
-  const missingTexts = [UMB_VALIDATION_EMPTY_LOCALIZATION_KEY, UMB_VALIDATION_FALSE_LOCALIZATION_KEY, mandatoryMessage];
-
-  messages?.removeMessageByKeys(
-    messages
-      .getNotFilteredMessages()
-      .filter(
-        (message) =>
-          message.type === 'client' && message.path === path && (isEmpty || missingTexts.includes(message.body)),
-      )
-      .map(({ key }) => key),
-  );
+  messages?.removeMessagesByTypeAndPath('client', pathOf(value));
 }
 
 /** The path Umbraco gives the editor of the value. */

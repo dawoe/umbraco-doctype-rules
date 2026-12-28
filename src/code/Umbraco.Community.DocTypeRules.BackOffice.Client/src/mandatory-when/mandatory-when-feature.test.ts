@@ -15,7 +15,7 @@ vi.mock('@umbraco-cms/backoffice/validation', async () => ({
 }));
 
 type Value = { alias: string; culture: string | null; value: unknown };
-type FakeValidation = { mandatory: boolean; mandatoryMessage: string | null };
+type FakeValidation = { mandatory: boolean };
 type FakeType = { unique: string; properties: Array<{ unique: string; alias: string; validation: FakeValidation }> };
 
 const host = {
@@ -60,13 +60,9 @@ class FakeTarget {
 }
 
 // The key of a property is its alias with "Key" behind it.
-const typeWith = (aliases: string[], validation: Partial<FakeValidation> = {}): FakeType => ({
+const typeWith = (aliases: string[], validation: FakeValidation = { mandatory: false }): FakeType => ({
   unique: 'type',
-  properties: aliases.map((alias) => ({
-    unique: `${alias}Key`,
-    alias,
-    validation: { mandatory: false, mandatoryMessage: null, ...validation },
-  })),
+  properties: aliases.map((alias) => ({ unique: `${alias}Key`, alias, validation })),
 });
 
 const isOn = (triggerAlias: string, more: Partial<EffectiveConditionModel> = {}): EffectiveConditionModel => ({
@@ -453,9 +449,8 @@ describe('mandatory when feature', () => {
       expect(target.messages).toHaveLength(1);
     });
 
-    it('goes when the field leaves the screen because of the same change', () => {
-      const rules = rulesWith({ buttonTextKey: { mandatoryWhen: [isOn('toggle')], showWhen: [isOn('toggle')] } });
-      const { target, field } = left('Empty', rules);
+    it('goes when the field leaves the screen before its editor removed it', () => {
+      const { target, field } = left();
 
       target.change('toggle', false);
       field.leave();
@@ -491,30 +486,22 @@ describe('mandatory when feature', () => {
       expect(target.messages).toHaveLength(1);
     });
 
-    it('stays when it is about a filled value', () => {
-      const { target, field } = left('Too long');
-      target.change('buttonText', 'A very long text');
+    // Every editor has its own text for a missing value and its own idea of missing, so ours cannot tell which message
+    // is about that. One kept too long makes the page unpublishable; for one removed too many the server still refuses.
+    it.each([
+      ['a rich text that was cleared', { markup: '<p></p>' }, 'Value is required'],
+      ['a toggle that is off', false, '#validation_invalidFalse'],
+      ['an editor with its own text', { chosen: null }, 'Pick one'],
+      ['a text that is too long', 'A very long text', 'Too long'],
+    ])('goes whatever it says and whatever the value is: %s', (_, value, body) => {
+      const { target, field } = left(body);
+      target.change('buttonText', value);
       field.leave();
 
       target.change('toggle', false);
 
-      expect(target.messages.map(({ body }) => body)).toEqual(['Too long']);
+      expect(target.messages).toEqual([]);
     });
-
-    it.each(['#validation_invalidFalse', '#validation_invalidEmpty', 'Say yes'])(
-      'goes when a value that is not empty was called missing: %s',
-      (body) => {
-        const { target, field } = left(body);
-        target.types.setValue([typeWith(['buttonText'], { mandatoryMessage: 'Say yes' })]);
-        // Umbraco's toggle calls "off" missing.
-        target.change('buttonText', false);
-        field.leave();
-
-        target.change('toggle', false);
-
-        expect(target.messages).toEqual([]);
-      },
-    );
 
     it('stays when the document type itself makes the property mandatory', () => {
       const { target, field } = left();
@@ -525,6 +512,21 @@ describe('mandatory when feature', () => {
 
       expect(target.messages).toHaveLength(1);
     });
+  });
+
+  it('Umbraco\'s message stays when the document type makes the property mandatory after the condition stopped', () => {
+    const { feature } = setup();
+    const target = new FakeTarget();
+    target.change('toggle', true);
+    apply(feature, buttonText, target);
+    const field = show(feature);
+    target.validation!.messages.addMessage('client', pathOf('buttonText'), 'Empty');
+    target.change('toggle', false);
+
+    target.types.setValue([typeWith(['buttonText'], { mandatory: true })]);
+    field.leave();
+
+    expect(target.messages).toHaveLength(1);
   });
 
   it('a field in the settings of a block does not keep the message of its namesake in the content', () => {
