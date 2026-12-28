@@ -302,6 +302,39 @@ internal sealed class RuleModelMapperTests
     }
 
     /// <summary>
+    /// The conditions that make a property mandatory are kept from request to response, without null entries, and stay
+    /// apart from the ones that show it; none stays none.
+    /// </summary>
+    /// <param name="hasConditions">Whether the property has conditions.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void MandatoryWhen_maps_in_both_directions(bool hasConditions)
+    {
+        var property = Guid.NewGuid();
+        var trigger = Guid.NewGuid();
+        List<RuleConditionModel>? sent = hasConditions
+            ? [null!, new() { Trigger = trigger, Comparison = ConditionComparison.NotContains, Value = "abc" }]
+            : null;
+        List<RuleCondition>? stored = hasConditions
+            ? [null!, new() { Trigger = trigger, Comparison = ConditionComparison.NotContains, Value = "abc" }]
+            : null;
+        var model = new RuleSetModel { Properties = new() { [property] = new() { MandatoryWhen = sent } } };
+        var set = new DocTypeRuleSet { Properties = new() { [property] = new() { MandatoryWhen = stored } } };
+
+        PropertyRules rules = RuleModelMapper.ToRules(model).Properties[property];
+        PropertyRulesModel response = RuleModelMapper.ToResponse(set, []).Rules.Properties[property];
+
+        (Guid, ConditionComparison, string?)[]? expected = hasConditions ? [(trigger, ConditionComparison.NotContains, "abc")] : null;
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.MandatoryWhen?.Select(c => (c.Trigger, c.Comparison, c.Value)), Is.EqualTo(expected));
+            Assert.That(response.MandatoryWhen?.Select(c => (c.Trigger, c.Comparison, c.Value)), Is.EqualTo(expected));
+            Assert.That(rules.ShowWhen, Is.Null);
+            Assert.That(response.ShowWhen, Is.Null);
+        });
+    }
+
+    /// <summary>
     /// The resolved conditions of the effective rules map member for member; none stays none.
     /// </summary>
     [Test]

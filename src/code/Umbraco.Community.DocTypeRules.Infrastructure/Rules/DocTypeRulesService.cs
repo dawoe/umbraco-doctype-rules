@@ -49,7 +49,7 @@ internal sealed class DocTypeRulesService(
 
         Normalize(rules);
 
-        // The conditions of the compositions can be part of a cycle.
+        // The "show only when" conditions of the compositions can be part of a cycle.
         IReadOnlyDictionary<Guid, DocTypeRuleSet> compositions = rules.Properties.Values.Any(section => section.ShowWhen is not null)
             ? await store.GetManyAsync([.. contentType.CompositionKeys()], ct)
             : new Dictionary<Guid, DocTypeRuleSet>();
@@ -102,7 +102,8 @@ internal sealed class DocTypeRulesService(
             section.Extra = EffectiveOnlyMembers.RemoveFrom(section.Extra);
             section.HideForGroups = GroupAliases.Normalize(section.HideForGroups);
             section.ReadOnlyForGroups = GroupAliases.Normalize(section.ReadOnlyForGroups);
-            section.ShowWhen = section.ShowWhen?.OfType<RuleCondition>().ToList() is { Count: > 0 } conditions ? conditions : null;
+            section.ShowWhen = Normalize(section.ShowWhen);
+            section.MandatoryWhen = Normalize(section.MandatoryWhen);
         }
 
         foreach (ContainerRules section in rules.Containers.Values)
@@ -111,6 +112,10 @@ internal sealed class DocTypeRulesService(
             section.HideForGroups = GroupAliases.Normalize(section.HideForGroups);
         }
     }
+
+    // A null entry says nothing, and an empty list is the same as none.
+    private static List<RuleCondition>? Normalize(List<RuleCondition>? conditions) =>
+        conditions?.OfType<RuleCondition>().ToList() is { Count: > 0 } kept ? kept : null;
 
     // The type itself is the last source, so its own sections win.
     private static Dictionary<Guid, TSection> MergeSections<TSection>(
@@ -174,27 +179,45 @@ internal sealed class DocTypeRulesService(
         return warnings;
     }
 
-    // The conditions of the type's own properties come from the rules being saved, the others from the stored rules.
-    private static List<string> ValidateShowWhen(
+    private static List<string> ValidateConditions(
         IContentType contentType,
         DocTypeRuleSet rules,
         IReadOnlyDictionary<Guid, DocTypeRuleSet> compositions)
     {
-        const string Rule = "Show only when";
+        const string ShowWhen = "Show only when";
         List<string> errors = [];
-        List<Guid> saved = [];
-        var edges = new Dictionary<Guid, IReadOnlyList<Guid>>();
 
+        List<(Guid Property, Guid Trigger)> shown = CheckConditions(contentType, rules, ShowWhen, section => section.ShowWhen, errors);
+        if (FindCycle(contentType, shown, compositions) is { } cycle)
+        {
+            string steps = string.Join(", which depends on ", cycle.Skip(1).Select(alias => $"'{alias}'"));
+            errors.Add($"{ShowWhen}: '{cycle[0]}' depends on {steps}. These properties would hide each other.");
+        }
+
+        // A mandatory property hides nothing, so a cycle does no harm.
+        CheckConditions(contentType, rules, "Mandatory when", section => section.MandatoryWhen, errors);
+        return errors;
+    }
+
+    // Adds an error for each condition that is refused, and returns the others.
+    private static List<(Guid Property, Guid Trigger)> CheckConditions(
+        IContentType contentType,
+        DocTypeRuleSet rules,
+        string rule,
+        Func<PropertyRules, List<RuleCondition>?> conditionsOf,
+        List<string> errors)
+    {
+        List<(Guid Property, Guid Trigger)> valid = [];
         foreach (IPropertyType property in contentType.PropertyTypes)
         {
-            if (rules.Properties.GetValueOrDefault(property.Key)?.ShowWhen is not { } conditions)
+            if (rules.Properties.GetValueOrDefault(property.Key) is not { } section || conditionsOf(section) is not { } conditions)
             {
                 continue;
             }
 
             if (conditions.Count != 1)
             {
-                errors.Add($"{Rule} on '{property.Alias}': exactly one condition is supported.");
+                errors.Add($"{rule} on '{property.Alias}': exactly one condition is supported.");
                 continue;
             }
 
@@ -203,14 +226,24 @@ internal sealed class DocTypeRulesService(
             if (problem != ConditionProblem.None)
             {
                 IPropertyType? trigger = ConditionCheck.FindTrigger(contentType, condition);
-                errors.Add(ConditionCheck.Message(problem, Rule, property, trigger, condition));
+                errors.Add(ConditionCheck.Message(problem, rule, property, trigger, condition));
                 continue;
             }
 
-            saved.Add(property.Key);
-            edges[property.Key] = [condition.Trigger];
+            valid.Add((property.Key, condition.Trigger));
         }
 
+        return valid;
+    }
+
+    // Returns the aliases of the properties in the cycle. The conditions of the type's own properties come from the rules
+    // being saved, the others from the stored rules.
+    private static string[]? FindCycle(
+        IContentType contentType,
+        List<(Guid Property, Guid Trigger)> saved,
+        IReadOnlyDictionary<Guid, DocTypeRuleSet> compositions)
+    {
+        var edges = saved.ToDictionary(pair => pair.Property, IReadOnlyList<Guid> (pair) => [pair.Trigger]);
         var aliases = contentType.CompositionPropertyTypes.ToDictionary(p => p.Key, p => p.Alias);
         HashSet<Guid> own = [.. contentType.PropertyTypes.Select(p => p.Key)];
         foreach ((Guid key, PropertyRules section) in compositions.Values.SelectMany(set => set.Properties))
@@ -221,13 +254,7 @@ internal sealed class DocTypeRulesService(
             }
         }
 
-        if (ShowWhenCycles.Find(saved, edges) is { } cycle)
-        {
-            string steps = string.Join(", which depends on ", cycle.Skip(1).Select(key => $"'{aliases[key]}'"));
-            errors.Add($"{Rule}: '{aliases[cycle[0]]}' depends on {steps}. These properties would hide each other.");
-        }
-
-        return errors;
+        return ShowWhenCycles.Find([.. saved.Select(pair => pair.Property)], edges)?.Select(key => aliases[key]).ToArray();
     }
 
     private List<string> Validate(
@@ -260,7 +287,7 @@ internal sealed class DocTypeRulesService(
             errors.AddRange(this.ValidateCreation(creation));
         }
 
-        errors.AddRange(ValidateShowWhen(contentType, rules, compositions));
+        errors.AddRange(ValidateConditions(contentType, rules, compositions));
         return errors;
     }
 

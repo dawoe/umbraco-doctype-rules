@@ -12,8 +12,8 @@ namespace Umbraco.Community.DocTypeRules.Infrastructure.Rules;
 /// <summary>
 /// Prunes the rules of saved document types: rules of properties and tabs or groups that are no longer on the type, and
 /// document rules of element types. Also removes, from those types and the types that use them as a composition, the
-/// "show only when" rules whose trigger is gone. Umbraco publishes the notification after the save is committed, so a failure is
-/// logged and does not fail the request; the next save prunes again.
+/// "show only when" and "mandatory when" rules whose trigger is gone. Umbraco publishes the notification after the save is
+/// committed, so a failure is logged and does not fail the request; the next save prunes again.
 /// </summary>
 /// <param name="store">The stored rules.</param>
 /// <param name="contentTypeService">Umbraco's document types.</param>
@@ -58,16 +58,17 @@ internal sealed class ContentTypeSavedHandler(
 
                 // A type that only uses a saved one is not pruned: it did not change itself.
                 bool changed = savedKeys.Contains(contentType.Key) && Prune(contentType, rules);
-                Guid[] orphaned = RemoveOrphanedConditions(contentType, rules);
-                if (changed || orphaned.Length > 0)
+                List<(Guid Property, string Rule)> removed = RemoveOrphanedConditions(contentType, rules);
+                if (changed || removed.Count > 0)
                 {
                     await store.SaveAsync(contentType.Key, rules, cancellationToken);
                 }
 
-                foreach (Guid property in orphaned)
+                foreach ((Guid property, string rule) in removed)
                 {
                     logger.LogWarning(
-                        "Doctype Rules: removed \"show only when\" from property {PropertyKey} of document type {DocumentTypeKey}: the property it depended on is gone.",
+                        "Doctype Rules: removed \"{Rule}\" from property {PropertyKey} of document type {DocumentTypeKey}: the property it depended on is gone.",
+                        rule,
                         property,
                         contentType.Key);
                 }
@@ -117,27 +118,37 @@ internal sealed class ContentTypeSavedHandler(
         return changed;
     }
 
-    // Returns the keys of the properties that lost their conditions.
-    private static Guid[] RemoveOrphanedConditions(IContentType contentType, DocTypeRuleSet rules)
+    // Returns which rule was removed from which property.
+    private static List<(Guid Property, string Rule)> RemoveOrphanedConditions(IContentType contentType, DocTypeRuleSet rules)
     {
-        KeyValuePair<Guid, PropertyRules>[] conditional = [.. rules.Properties.Where(pair => pair.Value?.ShowWhen is not null)];
+        KeyValuePair<Guid, PropertyRules>[] conditional =
+            [.. rules.Properties.Where(pair => pair.Value?.ShowWhen is not null || pair.Value?.MandatoryWhen is not null)];
         if (conditional.Length == 0)
         {
             return [];
         }
 
         HashSet<Guid> existing = [.. contentType.CompositionPropertyTypes.Select(p => p.Key)];
-        List<Guid> orphaned = [];
+        bool IsOrphaned(List<RuleCondition>? conditions) =>
+            conditions?.OfType<RuleCondition>().Any(condition => !existing.Contains(condition.Trigger)) == true;
+
+        List<(Guid Property, string Rule)> removed = [];
         foreach ((Guid key, PropertyRules section) in conditional)
         {
-            if (section.ShowWhen!.OfType<RuleCondition>().Any(condition => !existing.Contains(condition.Trigger)))
+            if (IsOrphaned(section.ShowWhen))
             {
                 section.ShowWhen = null;
-                orphaned.Add(key);
+                removed.Add((key, "show only when"));
+            }
+
+            if (IsOrphaned(section.MandatoryWhen))
+            {
+                section.MandatoryWhen = null;
+                removed.Add((key, "mandatory when"));
             }
         }
 
-        return [.. orphaned];
+        return removed;
     }
 
     private static bool RemoveMissing<TSection>(Dictionary<Guid, TSection> sections, IEnumerable<Guid> existing)
