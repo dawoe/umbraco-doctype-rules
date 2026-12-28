@@ -58,7 +58,12 @@ $expectedPatterns = @(
     'staticwebassets/App_Plugins/DocTypeRules/element-type-controls-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/rules.requests-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/icon-names-????????.js',
-    'staticwebassets/App_Plugins/DocTypeRules/decorate-????????.js'
+    'staticwebassets/App_Plugins/DocTypeRules/decorate-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/containers-editor.element-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/property-groups-editor.element-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/user-group-input.element-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/not-available.element-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/rules.api-????????.js'
 )
 
 $clientPrefix = 'staticwebassets/App_Plugins/DocTypeRules/'

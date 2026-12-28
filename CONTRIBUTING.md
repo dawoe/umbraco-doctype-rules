@@ -58,6 +58,7 @@ The package has its own API under `/umbraco/doctyperules/api/v1`, for signed-in 
 | `PUT /document-type/{key}` | Settings section | Replaces them. |
 | `GET /effective?key=...&key=...` | Content section | The rules that apply to content of the given document types, including those of compositions. At most 40 keys per request, because of the URL length a default IIS accepts. |
 | `GET /protected-types` | Content section | The keys of the document types that have Prevent unpublish and of those that have Prevent delete. |
+| `GET /user-groups` | Settings section | The alias and name of every user group, for the pickers. |
 
 The client calls it through a generated TypeScript client in `src/code/Umbraco.Community.DocTypeRules.BackOffice.Client/src/api`, which is committed and never edited by hand. The generator (`@hey-api/openapi-ts`) stays in the range `@umbraco-cms/backoffice` peer-requires (`^0.85.0` for 17.0): with another version `npm ci` fails. Regenerate it after a change to the API: start the test site, then run (PowerShell, in the client folder)
 
@@ -100,6 +101,8 @@ A workspace context on the document workspace (`src/effective/effective-rules.co
 | `BlockPropertyListHold` | Works around a defect in Umbraco's property list of a block. |
 
 How a feature uses them is in [docs/extending.md](docs/extending.md#rules-on-properties-and-blocks).
+
+Hide and read-only per user group (`src/groups`) is such a feature. It is a tidy-screen feature, not access control.
 
 Code in this bundle uses the token `UMB_DOCTYPE_EFFECTIVE_RULES_CONTEXT`, which the package entry also exports; other code uses the alias `DocTypeRules.EffectiveRulesContext`. Its members and the rules for `onApply` callbacks are in [docs/extending.md](docs/extending.md#read-the-rules-in-the-content-editor).
 
@@ -149,6 +152,8 @@ npm run test:e2e
 
 `tests/protection.spec.ts` covers the protection rules, `tests/display.spec.ts` the hide rules, `tests/creation.spec.ts` the creation restrictions and `tests/property-rules.spec.ts` the groundwork for the property rules. `tests/block-guard.spec.ts` checks that a property in a block follows Umbraco's view guard; run it for every Umbraco version, its comments say what a failure means. After a rebuild of the client, restart the test site before running them: the names of the bundle's files change and the running site keeps serving the old list. To test the extension points without depending on a rule, the test site brings its own control: `test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`, plain JavaScript without a build step. It adds a text input to both Rules tabs, stored as the member `e2eMarker` (which the server does not know), and writes the effective rules of the open document into a hidden element (`data-mark="dtr-e2e-effective"`). Two probes next to it, also without a rule of the package: `hide-probe.js` is a feature that hides every property with the member `e2eHide`, on pages and in blocks, and registers a control for element types when a test asks for it; `block-guard-probe.js` puts a rule directly on the guard of an open block. All of it is for testing only and never part of the package; the package check fails when it is. The site reads it at startup, so restart the site after a change to it.
 
+`tests/group-rules.spec.ts` covers hide and read-only per user group, with two users: the administrator and a user in a group of its own. The `restricted` fixture of `tests/helpers.ts` makes that group and user and logs in, in a browser context of its own; `logInAs` does the same for a group you made. They are deleted after the test, and the teardown fails on a user or group that is left. Umbraco refuses to delete a user who has logged in, so the test site has a test-only endpoint for that: `DocTypeRulesE2E/DeleteTestUserController.cs`, for administrators and only for users whose name starts with `DTR E2E `. It is compiled into the test site, not into the package. The passwords of the test users are made per run. The trace of a failed test holds the password that was typed, and CI uploads the traces.
+
 The tests create their own document types, data types, languages and documents with unique names and delete them afterwards, so they can run repeatedly against the same site. The clean-up is automatic, and `tests/leftovers.teardown.ts` fails the run when one of them is left on the site. Now and then the site stops answering while it deletes a document type (SQLite error 517, `SQLITE_BUSY_SNAPSHOT`); restart it, delete the items whose names start with `DTR E2E` and the language the tests added (never the database), and run the tests again. The test that moves the only page of a type failed 2 of 17 runs. In the one trace that was read, the move was not answered; the cause is not known. `tests/helpers.ts` has what they share:
 
 - The `test` to import. It reports the browser console errors of each test, fails on an uncaught error from the package's bundle, and hands the renewed login to the next test. Without that last part the server revokes the session, so every spec file that opens the backoffice uses it.
@@ -164,7 +169,7 @@ Rules and saving:
 - If saving the rules fails after the editor left the document type, or in a document type dialog (which closes on save), the edited rules are lost. An error that names the document type says so and stays until it is dismissed.
 - If loading the rules of a document type fails, they cannot be edited until the page is reloaded.
 - A stored record that cannot be read is logged and reads as no rules, so it restricts no creation, except for Prevent unpublish and Prevent delete: see below. Saving changed rules for that document type replaces it.
-- After "element type" is switched on for an open document type, its Rules tab stays and shows a text. A type opened as an element type has no such tab, unless a control for element types is registered.
+- After "element type" is switched on for an open document type, its Rules tab stays and shows only the controls for element types. A type opened as an element type has the tab too, because the package has a control for element types.
 - Warnings are refreshed when the rules are loaded and after every save of the document type. When that fails after a save without a rule change, the earlier warnings stay and the console says so.
 
 Prevent unpublish and Prevent delete, what editors see:
@@ -240,6 +245,18 @@ Blocks in the content editor (tested on Umbraco 17.9.0):
 - An inline block that is dragged while its properties are still held back (its structure is loading, or its structure or language just changed) stays without properties until the editor leaves the Content tab and comes back.
 - After the structure or the language of an open block changed, that block no longer follows changes to its element type until it is reopened: to refresh the fields, the package makes Umbraco mark the type as edited in that block.
 - When the structure or the language of an open block changes, its fields are created again; a field that has the focus loses it.
+
+Hide and read-only per user group (what editors get is in the [README](README.md#hide-and-read-only-per-user-group)):
+
+- A tidy-screen feature, not access control. Nothing is enforced on the server.
+- A hidden property is still validated, by its pattern and by its property editor.
+- A control on a Rules tab can show an old selection when the rules of the open document type are loaded again while it is on screen, which happens when the same type is saved in another open workspace. A click then writes the old selection with that change.
+- The user groups in the pickers are requested once per browser page. A failed request is tried again by the next picker.
+- After a tab or group was removed, a change to the document type does not reach the open page. With the rule gone, the tab or group comes back when Umbraco loads the structure again.
+- A tab or group that is not saved yet and has no properties is not kept by Umbraco, and its rule goes with it.
+- Removing tabs and groups uses `structure.removeContainer`, which is not a documented extension point. Run `tests/group-rules.spec.ts` for every Umbraco version.
+- Umbraco's own error "Sorter could not find the container element" is in the browser console now and then during the tests.
+- There is no browser test that opens a page of another document type in the same editor after a tab was removed.
 
 API and extensions:
 

@@ -2,7 +2,7 @@
 
 This page describes how to add a rule: a control on a Rules tab, the data it stores, and the code that applies it in the content editor. It is for features inside this package and for other packages.
 
-The package ships three rules: Prevent unpublish and Prevent delete, Hide preview button and Hide links, and creation restrictions (see the README: [protection](../README.md#prevent-unpublish-and-prevent-delete), [hiding](../README.md#hide-preview-button-and-hide-links), [creation](../README.md#creation-restrictions)). Their settings are on the Rules tab of a document type; the tab of a property is empty until something registers a control. A complete working example is `marker.js` in [`test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`](../test-sites/Website-V17/App_Plugins/DocTypeRulesE2E): plain JavaScript, a control on each tab and a consumer of the effective rules. It exists for the E2E tests and is not part of the package. The two probes next to it use internal parts of the package; do not copy them to another package.
+The package ships four rules: Prevent unpublish and Prevent delete, Hide preview button and Hide links, creation restrictions, and hide and read-only per user group (see the README: [protection](../README.md#prevent-unpublish-and-prevent-delete), [hiding](../README.md#hide-preview-button-and-hide-links), [creation](../README.md#creation-restrictions), [user groups](../README.md#hide-and-read-only-per-user-group)). Their settings are on the Rules tabs of a document type and of its properties. A complete working example is `marker.js` in [`test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`](../test-sites/Website-V17/App_Plugins/DocTypeRulesE2E): plain JavaScript, a control on each tab and a consumer of the effective rules. It exists for the E2E tests and is not part of the package. The two probes next to it use internal parts of the package; do not copy them to another package.
 
 ## What you can rely on
 
@@ -17,6 +17,7 @@ Meant for other packages:
 - The shape of the stored rules (below), including the members of the package's own rules:
   - `preventUnpublish`, `preventDelete`, `hidePreview` and `hideLinks` in the `document` section: booleans. `false` is the same as absent and is not written. They are read and written like any other member, in the contexts and in the API. Do not use these names for your own members. `hidePreview` and `hideLinks` only change what the content editor shows; the server does not act on them.
   - `creation` in the `document` section: how often a page of the type may exist. It is absent without a restriction. Otherwise it is `{ "mode": "onceInCms" | "onceUnderParent" | "onceUnderAncestor", "boundaryTypes": ["<document type key>"] }`. `mode` is required. `boundaryTypes` is there with `onceUnderAncestor` only, and needs at least one key of an existing document type that is not an element type; duplicates are dropped. With another mode, a list with keys is rejected and an empty list is accepted and dropped. Unlike the rest of the rules, members you add inside `creation` are not kept.
+  - `hideForGroups` and `readOnlyForGroups` in a property section and `hideForGroups` in a container section: lists of user group aliases, absent when empty. An alias is not empty and at most 255 characters, or the save is rejected. Duplicates are dropped, ignoring case. An alias without a user group is accepted and gives a warning. These rules are a tidy-screen feature, not access control: the server does not enforce them.
   - The names `canHide`, `hidden`, `readOnly`, `hideForGroups`, `readOnlyForGroups`, `showWhen` and `mandatoryWhen` are reserved for the package in the property and container sections. `canHide`, `hidden` and `readOnly`, in any casing, are dropped when the rules are saved and ignored when they are in the database.
 - The Management API routes (below).
 
@@ -38,7 +39,7 @@ There are two Rules tabs, and each has its own extension type:
 | On a document type | `docTypeRulesDocumentEditor` | No properties. |
 | In the settings of a document type's property | `docTypeRulesPropertyEditor` | `propertyUnique` and `propertyAlias`, as properties and as attributes (HTML lowercases the attribute names). |
 
-Every registered control of a type is shown, ordered by `weight`; on an element type, only the document controls that ask for it ([below](#controls-for-element-types)). A control has no save button: the document type's Save button stores the rules.
+Every registered control of a type is shown, ordered by `weight`; on an element type, only the document controls that ask for it ([below](#controls-for-element-types)). The package registers its own user group controls here. A control has no save button: the document type's Save button stores the rules.
 
 Register the controls in your package's `App_Plugins/MyPackage/umbraco-package.json`:
 
@@ -181,23 +182,23 @@ When the rules can be edited:
 Where the tabs appear:
 
 - The tabs exist for document types, not for media or member types.
-- An element type has no document rules. The property tab is there for element types too. The document tab is there only when a control for element types is registered.
+- An element type has no document rules. The property tab is there for element types too, and so is the document tab: the package registers a control for element types.
 
 ### Controls for element types
 
-A `docTypeRulesDocumentEditor` manifest can have `"meta": { "forElementTypes": true }`. The control is then shown on the Rules tab of element types too. The package has no such control, so by default an element type has no Rules tab.
+A `docTypeRulesDocumentEditor` manifest can have `"meta": { "forElementTypes": true }`. The control is then shown on the Rules tab of element types too. The package has one such control, **Tabs and groups**, so every element type has a Rules tab.
 
-- With at least one such control registered, every element type gets the tab, with only the controls that have the member. A registered control counts also when its own conditions hide it; the tab then says that there are no rules.
+- Every element type gets the tab, with only the controls that have the member. A registered control counts also when its own conditions hide it; the tab then says that there are no rules.
 - Such a control must not write document rules on an element type. They are cleared before the rules are saved, and the API rejects them. Write container or property rules.
-- A document type that is turned into an element type while it is open keeps its tab. It then shows the controls for element types, or a short text when there are none.
+- A document type that is turned into an element type while it is open keeps its tab. It then shows the controls for element types; the package's own is one of them.
 
 ### Warnings
 
-The server can return warnings with the rules: something is accepted but probably not intended. The package shows them as a list above the controls: a warning about a property on the Rules tab of that property, every other one (about the document type, or about a tab or group) on the Rules tab of the document type. They are replaced after every save of the document type: by those in the answer when the rules are saved with it, and otherwise by those of a new `GET`. That `GET` leaves the edited rules alone. The package has no rule that gives a warning yet, and another package cannot add one.
+The server can return warnings with the rules: something is accepted but probably not intended. The package shows them as a list above the controls: a warning about a property on the Rules tab of that property, every other one (about the document type, or about a tab or group) on the Rules tab of the document type. They are replaced after every save of the document type: by those in the answer when the rules are saved with it, and otherwise by those of a new `GET`. That `GET` leaves the edited rules alone. The rules per user group give two: `unknownUserGroup` (a rule names a group that does not exist) and `hideIgnoredMandatory` (a hide rule on a mandatory property, or on a tab or group that holds one). Another package cannot add warnings.
 
 ### Containers
 
-`getContainer` and `setContainer` work like the property methods, for the rules of a tab or group. The package has no extension point for a control on a tab or group yet.
+`getContainer` and `setContainer` work like the property methods, for the rules of a tab or group. The package has no extension point for a control on a tab or group yet. Its own settings for tabs and groups are one document control that lists them.
 
 ## How the rules are stored
 
@@ -234,6 +235,7 @@ The context `DocTypeRules.EffectiveRulesContext` on the document workspace holds
 The effective rules are not a copy of the stored ones:
 
 - A property that is mandatory in Umbraco has `canHide: false`: a rule must not hide it, because Umbraco does not publish a page while it is empty. The member is absent otherwise. So a property without any rules can have an entry in `properties`.
+- The rules are resolved for the current user. A property can have `hidden: true` and `readOnly: true`, a container `hidden: true`; the members are absent otherwise. The lists of user groups are not sent. A property with `canHide: false` is never `hidden`, and neither is a container that holds one. These say what the editor shows. They are not access control.
 - Members of your own are passed on unchanged.
 
 Use `onApply` for anything you add to the workspace, such as guard rules: the workspace drops those when it opens another document. The callback is synchronous.
@@ -302,6 +304,7 @@ The editor loads the rules of a document type once while it stays open. See [Kno
 | `PUT /document-type/{key}` with `{ rules }` | `updateRules` | Settings section | The stored `{ rules, warnings }`; 400 when the rules do not fit the document type, 404 for an unknown one. |
 | `GET /effective?key=...&key=...` | `getEffectiveRules` | Content section | `{ items }`, one per known document type, in the shape of `rules` above. At most 40 keys per request. |
 | `GET /protected-types` | `getProtectedTypes` | Content section | `{ preventUnpublish, preventDelete }`: the keys of the document types that have each rule. |
+| `GET /user-groups` | `getUserGroups` | Settings section | `{ items: [{ alias, name }] }`: every user group, ordered by name. It needs no access to the Users section. |
 
 The protection rules refuse in Umbraco's notifications, so your code gets the same refusal when it unpublishes or deletes through Umbraco's services:
 
@@ -319,8 +322,10 @@ The message texts can change.
 A feature that ships with the package adds typed members and server code. The save path stays as it is.
 
 1. **Fields.** Add the members to `DocumentRules`, `PropertyRules` or `ContainerRules` in `*.Core/Rules`. Include each one in that class's `IsEmpty`, or a set that holds only this member is deleted instead of saved. A member of `PropertyRules` or `ContainerRules` does not reach the content editor by itself: the effective rules have their own classes, and only members the package does not know are copied to them. See the contributor in step 3.
-2. **API.** Add the same members to the matching model in `*.BackOffice/Models` and to `RuleModelMapper`, in both directions; a typed member that is missing there is lost. A `bool` that is left out when `false` gets `[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]` on both classes; for the models listed in `OptionalRulesDocumentFilter` (`ConfigureSwaggerOptions`) this also makes it optional in the OpenAPI document, so a new section model belongs in that list. Assert it in an API test: for the property and container models nothing proves it yet, as they have no such member. Then [regenerate the client](../CONTRIBUTING.md#management-api). No database migration is needed, the rules are JSON.
+2. **API.** Add the same members to the matching model in `*.BackOffice/Models` and to `RuleModelMapper`, in both directions; a typed member that is missing there is lost. A `bool` that is left out when `false` gets `[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]` on both classes; for the models listed in `OptionalRulesDocumentFilter` (`ConfigureSwaggerOptions`) this also makes it optional in the OpenAPI document, so a new section model belongs in that list. Assert it in an API test, as `RulesApiTests` does for `hidden` and `readOnly`. Then [regenerate the client](../CONTRIBUTING.md#management-api). No database migration is needed, the rules are JSON.
 3. **Server logic.** Validation goes in `DocTypeRulesService.Validate`. Clean-up of references the rule holds goes in `ContentTypeSavedHandler`. The service has two extension points. Both are internal, and both are registered as singletons, for example `builder.Services.AddSingleton<IRuleWarningProvider, MyProvider>()`:
+   The rules per user group use both and are the example: `GroupRulesContributor` and `GroupRulesWarningProvider` in `*.Infrastructure/Groups`. Both interfaces are synchronous.
+
    - `IEffectiveRulesContributor` turns stored property and container rules into what the content editor gets. Add the member it needs to `EffectivePropertyRules` or `EffectiveContainerRules`, to the matching API model and to `RuleModelMapper`, and fill it in `Apply`, also when it is a plain copy of the stored member. The context gives the document type, the user's group aliases and the stored sections of the type and its compositions. Contributors run in registration order, after `canHide` is set. Change only `Properties` and `Containers` of the effective rules: the sections in the context and `effective.Document` are the stored ones, which the document types of one request share. A contributor that throws fails the request, and the editor then shows every property.
    - `IRuleWarningProvider` gives warnings about a stored set. Set `PropertyKey` or `ContainerKey` when the warning is about one. A provider that throws is logged and all its warnings are left out; the save still succeeds. A `PUT` asks every provider twice, so keep it cheap.
 4. **Editor control.** Register an extension as above, with its texts in `src/localization/en.ts`. A lazy-loaded chunk that the package needs belongs in `.github/scripts/check-package.ps1` and its test.
@@ -355,9 +360,19 @@ context.onApply((rules, target) => {
 - It only denies. Umbraco's own permissions and the other features keep working, and a property shows only when nobody denies it.
 - It ignores `view: false` for a property with `canHide: false`; `write: false` still applies.
 - Call `set` again in every callback. Umbraco clears the guards when another page opens, and the applier keeps no list.
-- A feature name is not empty, has no dot and is not `Loading`; otherwise `set` throws. The feature owns every guard rule whose unique starts with `DocTypeRules.<feature>.`: the applier removes those it does not know.
+- A feature name is not empty, has no dot or `/` and is not `Loading`; otherwise `set` and `removeContainers` throw. The feature owns every guard rule whose unique starts with `DocTypeRules.<feature>.`: the applier removes those it does not know.
 - When a property becomes hidden, its validation messages from the browser are removed. Messages from the server stay.
 - `useRules`, `hold`, `release` and `destroy` are for the two contexts. Do not use `propertyViewGuard` and `propertyWriteGuard` of the target in a feature.
+
+**Tabs and groups.** `target.applier.removeContainers(feature, containerKeys, { onUnsupported })` replaces the tabs and groups the feature takes out of the editor. Call it in every callback, with `[]` for `undefined` rules.
+
+- Their properties, and those of the groups in a tab, are hidden at once. They stay hidden when the removal fails.
+- A tab or group is removed once the structure has loaded, and again when the structure brings it back. It uses `structure.removeContainer` with `preventRemovingProperties`, which is not a documented extension point of Umbraco.
+- One that holds a property with `canHide: false` stays.
+- With `[]` the properties are no longer hidden. What was removed comes back only when Umbraco loads the structure again.
+- `onUnsupported` runs at most once per call, when this Umbraco version cannot remove a tab or group. A removal that throws is logged and tried again at the next change of the structure.
+
+`src/groups` in the client is the example: it gives both `set` and `removeContainers` its decisions.
 
 **Register the feature's contexts with the class itself**, `api: MyFeatureContext` and not `api: () => import(...)`, one for `Umb.Workspace.Document` and one for `Umb.Workspace.Block`. The properties wait for the rules, not for a feature: one that registers `onApply` after the rules arrived makes its properties flash. `hide-probe.js` in the test site is a small feature that does all of this.
 
