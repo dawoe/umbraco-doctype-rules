@@ -1,5 +1,6 @@
 // Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -11,8 +12,10 @@ using Umbraco.Cms.Core.Packaging;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Strings;
 using Umbraco.Cms.Infrastructure.Migrations;
+using Umbraco.Community.DocTypeRules.Core.Persistence;
 using Umbraco.Community.DocTypeRules.Infrastructure.Mandatory;
 using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
+using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
 using Umbraco.Extensions;
 
 namespace Umbraco.Community.DocTypeRules.Integration.Tests.Mandatory;
@@ -30,8 +33,9 @@ internal sealed class MandatoryWhenBootTests : DocTypeRulesTestBase
     /// <summary>
     /// The page is published and the rules are not asked for, which would fail and log an error for every page.
     /// </summary>
+    /// <returns>A task.</returns>
     [Test]
-    public void A_package_migration_can_publish_before_the_rules_table_exists()
+    public async Task A_package_migration_can_publish_before_the_rules_table_exists()
     {
         Assert.Multiple(() =>
         {
@@ -40,12 +44,22 @@ internal sealed class MandatoryWhenBootTests : DocTypeRulesTestBase
             Assert.That(this.record.SiteWasStarted, Is.False, "The migration ran after the package's start.");
             Assert.That(this.GetRequiredService<RulesStartupState>().IsStarted, Is.True);
             Assert.That(this.GetRequiredService<IContentService>().GetRootContent().Select(page => page.Published), Is.EqualTo(new[] { true }));
-            Assert.That(
-                this.logger.Invocations
-                    .Where(call => call.Arguments.Count > 0 && call.Arguments[0] is LogLevel.Error)
-                    .Select(call => call.Arguments[2]?.ToString()),
-                Is.Empty);
+            Assert.That(this.Errors(), Is.Empty);
         });
+
+        // An error does arrive here, so the absence above says something.
+        var unreadable = Guid.NewGuid();
+        await using (DocTypeRulesDbContext dbContext =
+            await this.GetRequiredService<IDbContextFactory<DocTypeRulesDbContext>>().CreateDbContextAsync())
+        {
+            dbContext.Records.Add(new DocTypeRulesRecord { DocumentTypeKey = unreadable, SchemaVersion = 1, Rules = "{not json", Updated = DateTime.UtcNow });
+            await dbContext.SaveChangesAsync();
+        }
+
+        this.GetRequiredService<DocTypeRulesCache>().Clear(unreadable);
+        IContentService contentService = this.GetRequiredService<IContentService>();
+        Assert.That(contentService.Publish(contentService.GetRootContent().Single(), ["*"]).Success, Is.True);
+        Assert.That(this.Errors().Single(), Does.Contain(unreadable.ToString()));
     }
 
     /// <inheritdoc />
@@ -56,6 +70,13 @@ internal sealed class MandatoryWhenBootTests : DocTypeRulesTestBase
         builder.Services.AddSingleton(this.record);
         builder.Services.AddSingleton(this.logger.Object);
     }
+
+    private string?[] Errors() =>
+    [
+        .. this.logger.Invocations
+            .Where(call => call.Arguments.Count > 0 && call.Arguments[0] is LogLevel.Error)
+            .Select(call => call.Arguments[2]?.ToString()),
+    ];
 
     /// <summary>
     /// What the migration saw.

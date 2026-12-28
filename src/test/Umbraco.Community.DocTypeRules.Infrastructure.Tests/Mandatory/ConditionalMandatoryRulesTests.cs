@@ -24,6 +24,8 @@ internal sealed class ConditionalMandatoryRulesTests
     private Mock<IDocTypeRulesStore> store = null!;
     private Dictionary<Guid, DocTypeRuleSet?> stored = null!;
     private DocTypeRulesCache cache = null!;
+    private ContentTypeChanges contentTypes = null!;
+    private FakeTimeProvider time = null!;
     private Mock<IRuntimeState> runtimeState = null!;
     private Mock<ILogger<ConditionalMandatoryRules>> logger = null!;
     private RulesStartupState startup = null!;
@@ -48,23 +50,36 @@ internal sealed class ConditionalMandatoryRulesTests
         this.runtimeState.SetupGet(r => r.Reason).Returns(RuntimeLevelReason.Run);
         this.logger = new Mock<ILogger<ConditionalMandatoryRules>>();
         this.startup = new RulesStartupState();
+        this.contentTypes = new ContentTypeChanges();
+        this.time = new FakeTimeProvider();
         this.rules = new ConditionalMandatoryRules(
             new Lazy<IDocTypeRulesService>(() => this.service.Object),
             this.store.Object,
             this.cache,
+            this.contentTypes,
             this.runtimeState.Object,
             this.startup,
+            this.time,
             this.logger.Object);
     }
 
     /// <summary>
-    /// Only the properties that a rule can make mandatory are returned. No user groups are passed.
+    /// Only the properties that a rule can make mandatory are returned, with what decides about that and nothing else: the
+    /// rest can depend on the user, and the answer is kept for everyone. No user groups are passed.
     /// </summary>
     [Test]
     public void Only_properties_with_the_rule_are_returned()
     {
         var property = Guid.NewGuid();
-        var withRule = new EffectivePropertyRules { MandatoryWhen = [new EffectiveCondition()] };
+        var withRule = new EffectivePropertyRules
+        {
+            CanHide = false,
+            Hidden = true,
+            ReadOnly = true,
+            Extra = new() { ["marker"] = default },
+            MandatoryWhen = [new EffectiveCondition()],
+            ShowWhen = [new EffectiveCondition()],
+        };
         this.Returns(new EffectiveRules(
             this.type,
             new DocumentRules(),
@@ -79,8 +94,96 @@ internal sealed class ConditionalMandatoryRulesTests
         IReadOnlyDictionary<Guid, EffectivePropertyRules> found = this.rules.Get(this.type);
 
         Assert.That(found.Keys, Is.EqualTo(new[] { property }));
-        Assert.That(found[property], Is.SameAs(withRule));
+        EffectivePropertyRules kept = found[property];
+        Assert.Multiple(() =>
+        {
+            Assert.That(kept.MandatoryWhen, Is.EqualTo(withRule.MandatoryWhen));
+            Assert.That(kept.ShowWhen, Is.EqualTo(withRule.ShowWhen));
+            Assert.That(kept.Hidden, Is.False);
+            Assert.That(kept.ReadOnly, Is.False);
+            Assert.That(kept.CanHide, Is.Null);
+            Assert.That(kept.Extra, Is.Null);
+        });
         this.service.Verify(s => s.GetEffectiveAsync(new[] { this.type }, Array.Empty<string>(), CancellationToken.None), Times.Once);
+    }
+
+    /// <summary>
+    /// The rules of a type are read once, also when it has none, and each type has its own.
+    /// </summary>
+    [Test]
+    public void The_rules_of_a_type_are_kept()
+    {
+        var other = Guid.NewGuid();
+        this.service
+            .Setup(s => s.GetEffectiveAsync(new[] { this.type }, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([this.Effective()]);
+        this.service
+            .Setup(s => s.GetEffectiveAsync(new[] { other }, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.That(this.rules.Get(this.type), Has.Count.EqualTo(1));
+            Assert.That(this.rules.Get(other), Is.Empty);
+        }
+
+        this.VerifyReads(Times.Once());
+        this.service.Verify(s => s.GetEffectiveAsync(new[] { other }, Array.Empty<string>(), CancellationToken.None), Times.Once);
+    }
+
+    /// <summary>
+    /// A change of any rules or any document type drops what is kept: a type can have compositions.
+    /// </summary>
+    /// <param name="ofRules">Whether rules changed, or else a document type.</param>
+    [Test]
+    public void A_change_drops_the_kept_rules([Values] bool ofRules)
+    {
+        this.Returns(this.Effective());
+        Assert.That(this.rules.Get(this.type), Has.Count.EqualTo(1));
+
+        this.Returns();
+        this.Change(ofRules);
+
+        Assert.That(this.rules.Get(this.type), Is.Empty);
+        this.VerifyReads(Times.Exactly(2));
+    }
+
+    /// <summary>
+    /// What is kept is read again after a few minutes, so that a change nobody announced counts in the end.
+    /// </summary>
+    [Test]
+    public void The_kept_rules_are_read_again_after_a_while()
+    {
+        this.Returns(this.Effective());
+        this.rules.Get(this.type);
+        this.Returns();
+
+        this.time.Advance(TimeSpan.FromMinutes(4));
+        Assert.That(this.rules.Get(this.type), Has.Count.EqualTo(1));
+
+        this.time.Advance(TimeSpan.FromMinutes(1));
+        Assert.That(this.rules.Get(this.type), Is.Empty);
+    }
+
+    /// <summary>
+    /// A change while the rules of a type are read is not missed: the answer from before it is not kept.
+    /// </summary>
+    /// <param name="ofRules">Whether rules changed, or else a document type.</param>
+    [Test]
+    public void A_change_while_the_rules_of_a_type_are_read_is_read_again([Values] bool ofRules)
+    {
+        this.service
+            .SetupSequence(s => s.GetEffectiveAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                this.Change(ofRules);
+                return [this.Effective()];
+            })
+            .ReturnsAsync([]);
+
+        this.rules.Get(this.type);
+
+        Assert.That(this.rules.Get(this.type), Is.Empty);
     }
 
     /// <summary>
@@ -130,7 +233,8 @@ internal sealed class ConditionalMandatoryRulesTests
     }
 
     /// <summary>
-    /// Rules that cannot be read make nothing mandatory; the log names the document type.
+    /// Rules that cannot be read make nothing mandatory; the log names the document type. They are not read again, and not
+    /// logged again, for half a minute or until something changes.
     /// </summary>
     [Test]
     public void Rules_that_cannot_be_read_are_logged()
@@ -139,8 +243,23 @@ internal sealed class ConditionalMandatoryRulesTests
             .Setup(s => s.GetEffectiveAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("no table"));
 
-        Assert.That(this.rules.Get(this.type), Is.Empty);
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.That(this.rules.TryGet(this.type, out IReadOnlyDictionary<Guid, EffectivePropertyRules> found), Is.False);
+            Assert.That(found, Is.Empty);
+            this.time.Advance(TimeSpan.FromSeconds(9));
+        }
+
+        this.VerifyReads(Times.Once());
         this.VerifyErrors(Times.Once());
+
+        this.time.Advance(TimeSpan.FromSeconds(3));
+        this.rules.Get(this.type);
+        this.VerifyErrors(Times.Exactly(2));
+
+        this.Returns(this.Effective());
+        this.contentTypes.Count();
+        Assert.That(this.rules.Get(this.type), Has.Count.EqualTo(1));
     }
 
     /// <summary>
@@ -205,23 +324,41 @@ internal sealed class ConditionalMandatoryRulesTests
     }
 
     /// <summary>
-    /// Stored rules that cannot be read make nothing mandatory. The failure is logged and not kept.
+    /// Stored rules that cannot be read make nothing mandatory. The failure is logged once and kept for half a minute, or
+    /// until rules change.
     /// </summary>
+    /// <param name="byChange">Whether rules change, or else the time passes.</param>
     [Test]
-    public void A_failure_to_read_the_stored_rules_is_logged_and_not_kept()
+    public void A_failure_to_read_the_stored_rules_is_kept_for_a_while([Values] bool byChange)
     {
-        this.Returns();
+        this.Returns(this.Effective());
         this.store
             .SetupSequence(s => s.GetAllAsync(It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("no table"))
             .ReturnsAsync(this.stored);
 
-        Assert.That(this.rules.Get(this.type), Is.Empty);
-        this.VerifyErrors(Times.Once());
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.That(this.rules.IsAnyStored(), Is.False);
+            Assert.That(this.rules.TryGet(this.type, out _), Is.False);
+            this.time.Advance(TimeSpan.FromSeconds(9));
+        }
+
+        this.store.Verify(s => s.GetAllAsync(It.IsAny<CancellationToken>()), Times.Once);
+        this.VerifyErrors(Times.Once(), string.Empty);
         this.service.VerifyNoOtherCalls();
 
-        this.rules.Get(this.type);
-        this.service.Verify(s => s.GetEffectiveAsync(new[] { this.type }, Array.Empty<string>(), CancellationToken.None), Times.Once);
+        if (byChange)
+        {
+            this.Change(ofRules: true);
+        }
+        else
+        {
+            this.time.Advance(TimeSpan.FromSeconds(3));
+        }
+
+        Assert.That(this.rules.IsAnyStored(), Is.True);
+        Assert.That(this.rules.Get(this.type), Has.Count.EqualTo(1));
     }
 
     /// <summary>
@@ -248,12 +385,35 @@ internal sealed class ConditionalMandatoryRulesTests
             .Setup(s => s.GetEffectiveAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(effective);
 
-    private void VerifyErrors(Times times) =>
+    private EffectiveRules Effective() => new(
+        this.type,
+        new DocumentRules(),
+        new() { [Guid.NewGuid()] = new() { MandatoryWhen = [new EffectiveCondition()] } },
+        []);
+
+    private void Change(bool ofRules)
+    {
+        if (ofRules)
+        {
+            this.cache.Clear(Guid.NewGuid());
+        }
+        else
+        {
+            this.contentTypes.Count();
+        }
+    }
+
+    private void VerifyReads(Times times) =>
+        this.service.Verify(s => s.GetEffectiveAsync(new[] { this.type }, Array.Empty<string>(), CancellationToken.None), times);
+
+    private void VerifyErrors(Times times) => this.VerifyErrors(times, this.type.ToString());
+
+    private void VerifyErrors(Times times, string message) =>
         this.logger.Verify(
             l => l.Log(
                 LogLevel.Error,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains(this.type.ToString())),
+                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains(message)),
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             times);

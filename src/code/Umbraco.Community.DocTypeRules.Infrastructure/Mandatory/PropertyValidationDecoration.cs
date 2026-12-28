@@ -24,8 +24,13 @@ internal static class PropertyValidationDecoration
                 $"Doctype Rules: {nameof(IPropertyValidationService)} is not registered, so \"mandatory when\" cannot be enforced.");
 
         services.RemoveAll<IPropertyValidationService>();
+        services.TryAddSingleton<MandatoryEnforcement>();
         services.AddSingleton<IPropertyValidationService>(provider =>
-            new ConditionalMandatoryValidationService(Create(original, provider), provider));
+        {
+            var decorator = new ConditionalMandatoryValidationService(Create(original, provider), provider);
+            provider.GetRequiredService<MandatoryEnforcement>().MarkCreated();
+            return decorator;
+        });
     }
 
     private static IPropertyValidationService Create(ServiceDescriptor original, IServiceProvider provider) =>

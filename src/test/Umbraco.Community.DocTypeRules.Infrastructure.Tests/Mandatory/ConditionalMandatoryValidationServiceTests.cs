@@ -57,6 +57,8 @@ internal sealed class ConditionalMandatoryValidationServiceTests
     private ContentType element = null!;
     private EffectivePropertyRules elementRules = null!;
     private Mock<IBlockEditorElementTypeCache> elementTypes = null!;
+    private FakeTimeProvider time = null!;
+    private Guid pageKey;
     private bool hasRules;
     private string? otherProblem;
 
@@ -67,6 +69,7 @@ internal sealed class ConditionalMandatoryValidationServiceTests
     public void SetUp()
     {
         this.checks.Clear();
+        this.time = new FakeTimeProvider();
         this.hasRules = true;
         this.otherProblem = null;
         this.logger = new Mock<ILogger<ConditionalMandatoryValidationService>>();
@@ -546,7 +549,73 @@ internal sealed class ConditionalMandatoryValidationServiceTests
     }
 
     /// <summary>
-    /// A failure at first use, such as while the site starts, is not remembered.
+    /// A property that cannot be checked does not keep the others from being judged, on the page or in blocks. The failures
+    /// of one check are logged once.
+    /// </summary>
+    [Test]
+    public void A_failing_property_does_not_stop_the_check_of_the_others()
+    {
+        ContentType type = Type("page");
+        this.toggle = new Property(Add(type, "toggle", "Umbraco.TrueFalse"));
+        IProperty[] broken = [new Property(Add(type, "broken", TextEditor)), new Property(Add(type, "brokenToo", TextEditor))];
+        this.text = new Property(Add(type, "text", TextEditor));
+        this.blocks = new Property(Add(type, "blocks", BlockList));
+        foreach (IProperty property in broken)
+        {
+            property.PropertyType.DataTypeKey = Guid.NewGuid();
+            this.dataTypes.Setup(d => d.GetAsync(property.PropertyType.DataTypeKey)).ThrowsAsync(new InvalidOperationException("broken"));
+        }
+
+        this.UsePage(type, [this.toggle, .. broken, this.text, this.blocks]);
+        this.Toggle(true);
+        this.blocks.SetValue(this.Blocks());
+        this.rulesService
+            .Setup(s => s.GetEffectiveAsync(new[] { type.Key }, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new EffectiveRules(
+                type.Key,
+                new DocumentRules(),
+                broken.Append(this.text).ToDictionary(property => property.PropertyType.Key, _ => this.rules),
+                [])]);
+
+        bool answer = this.Service().IsPropertyDataValid(this.content.Object, out IProperty[] invalid, Impacts.ImpactInvariant());
+
+        Assert.That(answer, Is.False);
+        Assert.That(invalid, Is.EqualTo(new[] { this.text, this.blocks }));
+        this.VerifyErrors(this.logger, Times.Once());
+        this.VerifyErrors(this.logger, Times.Once(), this.content.Object.Key.ToString());
+        this.VerifyErrors(this.logger, Times.Once(), "broken, brokenToo");
+    }
+
+    /// <summary>
+    /// The default language is read once per check, however many properties and blocks need it.
+    /// </summary>
+    [Test]
+    public void The_default_language_is_read_once_per_check()
+    {
+        ContentType varying = this.element;
+        varying.Variations = ContentVariation.Culture;
+        this.content.SetupGet(c => c.Published).Returns(true);
+        this.Toggle(true);
+        this.text.SetValue("filled");
+        this.blocks.SetValue(this.Blocks("filled"));
+        this.rulesService
+            .Setup(s => s.GetEffectiveAsync(new[] { this.pageKey }, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new EffectiveRules(
+                this.pageKey,
+                new DocumentRules(),
+                new() { [this.text.PropertyType.Key] = this.rules, [this.toggle.PropertyType.Key] = this.rules },
+                [])]);
+        ConditionalMandatoryValidationService service = this.Service();
+
+        service.IsPropertyDataValid(this.content.Object, out _, Impacts.ImpactExplicit(English, false));
+        this.languages.Verify(l => l.GetDefaultIsoCodeAsync(), Times.Once);
+
+        service.IsPropertyDataValid(this.content.Object, out _, Impacts.ImpactExplicit(English, false));
+        this.languages.Verify(l => l.GetDefaultIsoCodeAsync(), Times.Exactly(2));
+    }
+
+    /// <summary>
+    /// A failure at first use, such as while the site starts, is not remembered for longer than any other.
     /// </summary>
     [Test]
     public void A_failure_to_get_the_rules_service_is_not_kept()
@@ -557,6 +626,7 @@ internal sealed class ConditionalMandatoryValidationServiceTests
 
         Assert.That(service.IsPropertyDataValid(this.content.Object, out _, Impacts.ImpactInvariant()), Is.True);
         broken = false;
+        this.time.Advance(TimeSpan.FromSeconds(30));
         Assert.That(service.IsPropertyDataValid(this.content.Object, out _, Impacts.ImpactInvariant()), Is.False);
     }
 
@@ -785,7 +855,13 @@ internal sealed class ConditionalMandatoryValidationServiceTests
         condition.TriggerVariesByCulture = toggleVaries;
         this.rules = new EffectivePropertyRules { MandatoryWhen = [condition] };
 
-        var properties = new PropertyCollection([this.toggle, this.text, this.blocks]);
+        this.UsePage(type, [this.toggle, this.text, this.blocks]);
+    }
+
+    private void UsePage(ContentType type, IProperty[] all)
+    {
+        this.pageKey = type.Key;
+        var properties = new PropertyCollection(all);
         this.content = new Mock<IContent>();
         this.content.SetupGet(c => c.Key).Returns(Guid.NewGuid());
         this.content.SetupGet(c => c.ContentType).Returns(Mock.Of<ISimpleContentType>(t => t.Key == type.Key && t.Variations == type.Variations));
@@ -833,6 +909,8 @@ internal sealed class ConditionalMandatoryValidationServiceTests
         services.AddTransient(getRules ?? (_ => this.rulesService.Object));
         services.AddSingleton(Mock.Of<IRuntimeState>(r => r.Level == RuntimeLevel.Run && r.Reason == RuntimeLevelReason.Run));
         services.AddSingleton<RulesStartupState>();
+        services.AddSingleton<ContentTypeChanges>();
+        services.AddSingleton<TimeProvider>(this.time);
         services.AddSingleton(this.store.Object);
         services.AddSingleton(new DocTypeRulesCache(
             new AppCaches(new ObjectCacheAppCache(), NoAppCache.Instance, new IsolatedCaches(_ => NoAppCache.Instance))));

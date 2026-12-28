@@ -2,8 +2,12 @@
 
 using System.ComponentModel.DataAnnotations;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Moq;
+using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.Validation;
+using Umbraco.Cms.Core.Notifications;
 using Umbraco.Cms.Core.PropertyEditors;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Community.DocTypeRules.Core.Rules;
@@ -79,6 +83,55 @@ internal sealed class PropertyValidationDecorationTests
     [Test]
     public void Nothing_to_wrap_is_an_error() =>
         Assert.That(() => PropertyValidationDecoration.Decorate(new ServiceCollection()), Throws.InvalidOperationException);
+
+    /// <summary>
+    /// At start-up there is a warning when the validation with the rules is not used, because another package registered its
+    /// own after it. One that is put around it is fine.
+    /// </summary>
+    /// <param name="change">What another package does afterwards.</param>
+    /// <param name="warns">Whether there is a warning.</param>
+    [TestCase("nothing", false)]
+    [TestCase("wrap", false)]
+    [TestCase("replace", true)]
+    [TestCase("add", true)]
+    [TestCase("break", true)]
+    public void A_validation_without_the_rules_is_warned_about(string change, bool warns)
+    {
+        var logger = new Mock<ILogger<MandatoryEnforcementCheck>>();
+        ServiceCollection services = Services();
+        services.AddSingleton<IPropertyValidationService, Original>();
+        PropertyValidationDecoration.Decorate(services);
+        ServiceDescriptor ours = services.Single(d => d.ServiceType == typeof(IPropertyValidationService));
+        if (change is not ("nothing" or "add"))
+        {
+            services.Remove(ours);
+        }
+
+        switch (change)
+        {
+            case "wrap":
+                services.AddSingleton<IPropertyValidationService>(p =>
+                    new Original(new Marker(ours.ImplementationFactory!(p).GetType().Name)));
+                break;
+            case "replace" or "add":
+                services.AddSingleton<IPropertyValidationService, Original>();
+                break;
+            case "break":
+                services.AddSingleton<IPropertyValidationService>(_ => throw new InvalidOperationException("broken"));
+                break;
+        }
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var check = new MandatoryEnforcementCheck(provider, provider.GetRequiredService<MandatoryEnforcement>(), logger.Object);
+
+        check.Handle(new UmbracoApplicationStartingNotification(RuntimeLevel.Install, false));
+        Assert.That(logger.Invocations, Is.Empty, "Nothing is published before Umbraco runs.");
+
+        check.Handle(new UmbracoApplicationStartingNotification(RuntimeLevel.Run, false));
+        Assert.That(
+            logger.Invocations.Select(call => call.Arguments[0]),
+            Is.EqualTo(warns ? new object[] { LogLevel.Warning } : []));
+    }
 
     private static ServiceCollection Services()
     {

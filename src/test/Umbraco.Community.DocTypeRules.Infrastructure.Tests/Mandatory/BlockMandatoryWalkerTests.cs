@@ -707,8 +707,10 @@ internal sealed class BlockMandatoryWalkerTests
             new Lazy<IDocTypeRulesService>(this.rulesService.Object),
             store.Object,
             new DocTypeRulesCache(new AppCaches(new ObjectCacheAppCache(), NoAppCache.Instance, new IsolatedCaches(_ => NoAppCache.Instance))),
+            new ContentTypeChanges(),
             Mock.Of<IRuntimeState>(r => r.Level == RuntimeLevel.Run && r.Reason == RuntimeLevelReason.Run),
             new RulesStartupState(),
+            TimeProvider.System,
             this.logger.Object);
 
         var original = new Mock<IPropertyValidationService>();
@@ -737,7 +739,7 @@ internal sealed class BlockMandatoryWalkerTests
             new MandatoryValueCheck(original.Object, new PropertyEditorCollection(new DataEditorCollection(() => editors)), dataTypes.Object),
             elements.Object,
             new SystemTextJsonSerializer(new DefaultJsonSerializerEncoderFactory()),
-            Mock.Of<ILanguageService>(l => l.GetDefaultIsoCodeAsync() == Task.FromResult(English)),
+            new Lazy<string>(English),
             Options.Create(this.settings));
     }
 }

@@ -171,6 +171,12 @@ internal sealed class ConditionalMandatoryValidationService : IPropertyValidatio
         }
     }
 
+    // With an explicit language: whether the values without a language are judged with it. Umbraco's publish of a page passes
+    // "is mandatory" for "is default" (ContentService.StrategyCanPublish), so the impact does not tell. The invariant values
+    // do go live with the default language.
+    private static bool JudgesInvariantValues(IContent content, CultureImpact impact, Lazy<string> defaultLanguage) =>
+        impact.ImpactsAlsoInvariantProperties || !content.Published || defaultLanguage.Value.InvariantEquals(impact.Culture);
+
     private NestedValidationResults? FindInBlocks(
         IPropertyType propertyType,
         object? value,
@@ -190,7 +196,7 @@ internal sealed class ConditionalMandatoryValidationService : IPropertyValidatio
             return null;
         }
 
-        IReadOnlyList<BlockFinding> findings = this.CreateWalker(new MandatoryRulesLookup(this.rules.Value))
+        IReadOnlyList<BlockFinding> findings = this.CreateWalker(new MandatoryRulesLookup(this.rules.Value), this.ReadDefaultLanguageOnce())
             .Find(propertyType.PropertyEditorAlias, value, context, reported);
         if (findings.Count == 0)
         {
@@ -221,37 +227,76 @@ internal sealed class ConditionalMandatoryValidationService : IPropertyValidatio
 
         var lookup = new MandatoryRulesLookup(this.rules.Value);
         IReadOnlyDictionary<Guid, EffectivePropertyRules> found = lookup.Get(content.ContentType.Key);
-        var walker = new Lazy<BlockMandatoryWalker>(() => this.CreateWalker(lookup));
-        return
-        [
-            .. content.Properties.Where(property =>
-                !alreadyInvalid.Contains(property)
-                && ((found.TryGetValue(property.PropertyType.Key, out EffectivePropertyRules? propertyRules)
-                        && this.IsMissing(content, property, propertyRules, impact))
-                    || (BlockMandatoryWalker.IsBlockEditor(property.PropertyType.PropertyEditorAlias)
-                        && !lookup.HasFailed
-                        && this.IsMissingInBlocks(content, property, walker.Value, impact)))),
-        ];
+        Lazy<string> defaultLanguage = this.ReadDefaultLanguageOnce();
+        var walker = new Lazy<BlockMandatoryWalker>(() => this.CreateWalker(lookup, defaultLanguage));
+
+        List<IProperty> missing = [];
+        List<string> failed = [];
+        Exception? firstFailure = null;
+        foreach (IProperty property in content.Properties.Where(property => !alreadyInvalid.Contains(property)))
+        {
+            // One value editor that throws must not let the other empty properties through.
+            try
+            {
+                if (IsMissingAnywhere(property))
+                {
+                    missing.Add(property);
+                }
+            }
+            catch (Exception ex)
+            {
+                firstFailure ??= ex;
+                failed.Add(property.Alias);
+            }
+        }
+
+        if (firstFailure is not null)
+        {
+            this.services.GetRequiredService<ILogger<ConditionalMandatoryValidationService>>().LogError(
+                firstFailure,
+                "Doctype Rules: checking \"mandatory when\" failed for properties {PropertyAliases} of document {DocumentKey}; Umbraco's own validation decides about them.",
+                string.Join(", ", failed),
+                content.Key);
+        }
+
+        return [.. missing];
+
+        bool IsMissingAnywhere(IProperty property) =>
+            (found.TryGetValue(property.PropertyType.Key, out EffectivePropertyRules? propertyRules)
+                && this.IsMissing(content, property, propertyRules, impact, defaultLanguage))
+            || (BlockMandatoryWalker.IsBlockEditor(property.PropertyType.PropertyEditorAlias)
+                && !lookup.HasFailed
+                && this.IsMissingInBlocks(content, property, walker.Value, impact, defaultLanguage));
     }
 
-    private bool IsMissing(IContent content, IProperty property, EffectivePropertyRules propertyRules, CultureImpact impact)
+    private bool IsMissing(
+        IContent content,
+        IProperty property,
+        EffectivePropertyRules propertyRules,
+        CultureImpact impact,
+        Lazy<string> defaultLanguage)
     {
         // Every condition of a property carries the same answer.
         bool varies = propertyRules.MandatoryWhen is [{ VariesByCulture: true }, ..];
-        return this.ValuesToJudge(content, property.PropertyType, varies, impact).Any(judged =>
+        return this.ValuesToJudge(content, property.PropertyType, varies, impact, defaultLanguage).Any(judged =>
             ConditionalMandatory.IsMandatory(propertyRules, judged.Culture, (alias, culture) => content.GetValue(alias, culture, null, false))
             && this.valueCheck.Value.Missing(property.PropertyType, property.GetValue(judged.Culture, null, false), judged.Context).Count > 0);
     }
 
-    private bool IsMissingInBlocks(IContent content, IProperty property, BlockMandatoryWalker walker, CultureImpact impact)
+    private bool IsMissingInBlocks(
+        IContent content,
+        IProperty property,
+        BlockMandatoryWalker walker,
+        CultureImpact impact,
+        Lazy<string> defaultLanguage)
     {
         IPropertyType propertyType = property.PropertyType;
         bool varies = propertyType.VariesByCulture();
 
         // Umbraco publishes a shared block value per language: the values in it without a language stay as they were,
         // unless the invariant values of the page go live too.
-        bool judgeInvariant = varies || !impact.ImpactsExplicitCulture || this.JudgesInvariantValues(content, impact);
-        return this.ValuesToJudge(content, propertyType, varies, impact).Any(judged =>
+        bool judgeInvariant = varies || !impact.ImpactsExplicitCulture || JudgesInvariantValues(content, impact, defaultLanguage);
+        return this.ValuesToJudge(content, propertyType, varies, impact, defaultLanguage).Any(judged =>
             walker.HasMissing(
                 propertyType.PropertyEditorAlias,
                 property.GetValue(judged.Culture, null, false),
@@ -266,7 +311,8 @@ internal sealed class ConditionalMandatoryValidationService : IPropertyValidatio
         IContent content,
         IPropertyType propertyType,
         bool varies,
-        CultureImpact impact)
+        CultureImpact impact,
+        Lazy<string> defaultLanguage)
     {
         if (impact.ImpactsOnlyInvariantCulture)
         {
@@ -296,32 +342,29 @@ internal sealed class ConditionalMandatoryValidationService : IPropertyValidatio
             return [(null, merged)];
         }
 
-        return this.JudgesInvariantValues(content, impact) ? [(null, PropertyValidationContext.Empty())] : [];
+        return JudgesInvariantValues(content, impact, defaultLanguage) ? [(null, PropertyValidationContext.Empty())] : [];
     }
 
-    // With an explicit language: whether the values without a language are judged with it.
-    private bool JudgesInvariantValues(IContent content, CultureImpact impact) =>
-        impact.ImpactsAlsoInvariantProperties || !content.Published || this.IsDefaultLanguage(impact.Culture);
-
-    // Umbraco's publish of a page passes "is mandatory" for "is default" (ContentService.StrategyCanPublish), so the impact
-    // does not tell. The invariant values do go live with the default language.
-    private bool IsDefaultLanguage(string? culture) =>
-        this.services.GetRequiredService<ILanguageService>().GetDefaultIsoCodeAsync().GetAwaiter().GetResult().InvariantEquals(culture);
+    // One per validation call. Read when it is needed, as most calls do not.
+    private Lazy<string> ReadDefaultLanguageOnce() =>
+        new(() => this.services.GetRequiredService<ILanguageService>().GetDefaultIsoCodeAsync().GetAwaiter().GetResult());
 
     private ConditionalMandatoryRules CreateRules() => new(
         new Lazy<IDocTypeRulesService>(this.services.GetRequiredService<IDocTypeRulesService>, LazyThreadSafetyMode.PublicationOnly),
         this.services.GetRequiredService<IDocTypeRulesStore>(),
         this.services.GetRequiredService<DocTypeRulesCache>(),
+        this.services.GetRequiredService<ContentTypeChanges>(),
         this.services.GetRequiredService<IRuntimeState>(),
         this.services.GetRequiredService<RulesStartupState>(),
+        this.services.GetService<TimeProvider>() ?? TimeProvider.System,
         this.services.GetRequiredService<ILogger<ConditionalMandatoryRules>>());
 
-    private BlockMandatoryWalker CreateWalker(MandatoryRulesLookup lookup) => new(
+    private BlockMandatoryWalker CreateWalker(MandatoryRulesLookup lookup, Lazy<string> defaultLanguage) => new(
         lookup,
         this.valueCheck.Value,
         this.services.GetRequiredService<IBlockEditorElementTypeCache>(),
         this.services.GetRequiredService<IJsonSerializer>(),
-        this.services.GetRequiredService<ILanguageService>(),
+        defaultLanguage,
         this.services.GetRequiredService<IOptions<ContentSettings>>());
 
     private MandatoryValueCheck CreateValueCheck() => new(

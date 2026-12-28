@@ -135,7 +135,8 @@ internal sealed class MandatoryWhenPublishTests : DocTypeRulesTestBase
     }
 
     /// <summary>
-    /// Rules that cannot be read stop nobody from publishing.
+    /// Rules that cannot be read stop nobody from publishing. Those that were read before are still enforced, until something
+    /// changes.
     /// </summary>
     /// <param name="path">The way to publish.</param>
     /// <param name="knownToHaveRules">Whether the site was read before, and so is known to have such a rule.</param>
@@ -146,12 +147,17 @@ internal sealed class MandatoryWhenPublishTests : DocTypeRulesTestBase
         ContentType type = await this.CreateButtonTypeAsync();
         IContent page = this.SavePage(type, ("showButton", 1));
         Assert.That((await this.Publisher.PublishAsync(page, path)).Published, Is.False);
-        if (!knownToHaveRules)
+        this.rulesAreUnreadable = true;
+        Assert.That((await this.Publisher.PublishAsync(page, path)).Published, Is.False);
+
+        if (knownToHaveRules)
+        {
+            this.GetRequiredService<ContentTypeChanges>().Count();
+        }
+        else
         {
             this.GetRequiredService<DocTypeRulesCache>().Clear(type.Key);
         }
-
-        this.rulesAreUnreadable = true;
 
         Assert.That((await this.Publisher.PublishAsync(page, path)).Published, Is.True);
     }

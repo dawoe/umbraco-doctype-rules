@@ -32,14 +32,14 @@ namespace Umbraco.Community.DocTypeRules.Infrastructure.Mandatory;
 /// <param name="valueCheck">Asks Umbraco what is empty.</param>
 /// <param name="elementTypes">The element types.</param>
 /// <param name="serializer">Umbraco's serializer.</param>
-/// <param name="languages">The languages.</param>
+/// <param name="defaultLanguage">The default language, read when it is needed.</param>
 /// <param name="contentSettings">Umbraco's content settings.</param>
 internal sealed class BlockMandatoryWalker(
     MandatoryRulesLookup rules,
     MandatoryValueCheck valueCheck,
     IBlockEditorElementTypeCache elementTypes,
     IJsonSerializer serializer,
-    ILanguageService languages,
+    Lazy<string> defaultLanguage,
     IOptions<ContentSettings> contentSettings)
 {
     private static readonly FrozenSet<string> BlockEditors = FrozenSet.Create(
@@ -51,7 +51,6 @@ internal sealed class BlockMandatoryWalker(
 
     private readonly Dictionary<Guid, (IPropertyType PropertyType, EffectivePropertyRules Rules)[]> judged = [];
     private readonly Dictionary<Guid, bool> varying = [];
-    private readonly Lazy<string> defaultLanguage = new(() => languages.GetDefaultIsoCodeAsync().GetAwaiter().GetResult());
 
     /// <summary>
     /// Answers whether the values of a property editor can hold blocks.
@@ -83,7 +82,7 @@ internal sealed class BlockMandatoryWalker(
         // PropertyValidationService.ValidatePropertyValue has the same condition.
         bool JudgeInvariant() =>
             contentSettings.Value.AllowEditInvariantFromNonDefault
-            || context.CulturesBeingValidated.InvariantContains(this.defaultLanguage.Value);
+            || context.CulturesBeingValidated.InvariantContains(defaultLanguage.Value);
 
         List<BlockFinding> findings = [];
         HashSet<string> reported = [.. skip];
@@ -244,8 +243,8 @@ internal sealed class BlockMandatoryWalker(
         bool defaultGoesLive = isWhole
             || !context.Culture.IsNullOrWhiteSpace()
             || !context.CulturesBeingValidated.Any()
-            || context.CulturesBeingValidated.InvariantContains(this.defaultLanguage.Value);
-        return new OneValue(this.defaultLanguage.Value, defaultGoesLive);
+            || context.CulturesBeingValidated.InvariantContains(defaultLanguage.Value);
+        return new OneValue(defaultLanguage.Value, defaultGoesLive);
     }
 
     private bool Varies(Guid elementTypeKey)
