@@ -116,8 +116,18 @@ internal sealed class BlockMandatoryWalker(
         PropertyValidationContext context,
         bool judgeInvariant = true,
         bool hasLanguages = true) =>
+        this.HasMissing(propertyEditorAlias, value, context, judgeInvariant, hasLanguages, isWhole: false);
+
+    // isWhole: the value is inside the value of one language, with which everything in it goes live.
+    private bool HasMissing(
+        string propertyEditorAlias,
+        object? value,
+        PropertyValidationContext context,
+        bool judgeInvariant,
+        bool hasLanguages,
+        bool isWhole) =>
         this.Read(propertyEditorAlias, value) is { } blocks
-        && Visit(blocks, blocks.References, context, hasLanguages ? null : this.defaultLanguage.Value).Any(block =>
+        && Visit(blocks, blocks.References, context, hasLanguages ? null : this.CreateOneValue(context, isWhole)).Any(block =>
             this.Judge(block, context, () => judgeInvariant).Any()
 
             // Everything inside the value of one language is published with that language.
@@ -126,28 +136,29 @@ internal sealed class BlockMandatoryWalker(
                 && IsBlockEditor(propertyType.PropertyEditorAlias)
                 && block.Has(propertyType)
                 && block.IndexOf(nested.Alias) == index
+                && block.GoesLive(nested.Alias, propertyType.VariesByCulture())
                 && this.HasMissing(
                     propertyType.PropertyEditorAlias,
                     nested.Value,
                     context,
                     judgeInvariant || block.Culture is not null,
-                    hasLanguages && this.Varies(block.Item.ContentTypeKey))).Any());
+                    hasLanguages && this.Varies(block.Item.ContentTypeKey),
+                    isWhole || block.Culture is not null)).Any());
 
     // The visits of BlockEditorValidatorBase: one per language that is validated and one for the values without a language,
-    // each with its own numbering of the blocks that are exposed for it. When the page or the block that holds the value
-    // does not vary by language, onlyLanguage is the default language.
+    // each with its own numbering of the blocks that are exposed for it. With oneValue, for a value in a page or block
+    // that does not vary by language, there is one visit.
     private static IEnumerable<VisitedBlock> Visit(
         BlockData blocks,
         IReadOnlyCollection<ContentAndSettingsReference> layout,
         PropertyValidationContext context,
-        string? onlyLanguage = null)
+        OneValue? oneValue = null)
     {
         // BlockEditorVarianceHandler.AlignedExposeVarianceAsync decides the same for the website.
-        HashSet<Guid> shown = onlyLanguage is null
-            ? []
-            : WithSettings(blocks.Expose.Where(e => IsOnlyLanguage(e.Culture, onlyLanguage)).Select(e => e.ContentKey));
+        HashSet<Guid> shown = oneValue is null ? [] : ExposedFor(oneValue.IsFor);
+        HashSet<Guid> withoutLanguage = oneValue is null ? [] : ExposedFor(culture => culture.IsNullOrWhiteSpace());
 
-        foreach (string? culture in onlyLanguage is null ? Cultures(blocks, context) : [null])
+        foreach (string? culture in oneValue is null ? Cultures(blocks, context) : [null])
         {
             HashSet<Guid> content = [.. blocks.Expose.Where(e => culture is null || e.Culture == culture).Select(e => e.ContentKey)];
             HashSet<Guid> settings = [.. SettingsOf(content)];
@@ -163,15 +174,16 @@ internal sealed class BlockMandatoryWalker(
                         $"{blocks.PathPrefix}{group}[{index}]",
                         item,
                         culture,
-                        shown.Contains(item.Key) ? onlyLanguage : null));
+                        shown.Contains(item.Key) ? oneValue : null,
+                        withoutLanguage.Contains(item.Key)));
         }
 
         IEnumerable<Guid> SettingsOf(HashSet<Guid> content) =>
             layout.Where(l => l.SettingsKey.HasValue && content.Contains(l.ContentKey)).Select(l => l.SettingsKey!.Value);
 
-        HashSet<Guid> WithSettings(IEnumerable<Guid> keys)
+        HashSet<Guid> ExposedFor(Func<string?, bool> matches)
         {
-            HashSet<Guid> content = [.. keys];
+            HashSet<Guid> content = [.. blocks.Expose.Where(e => matches(e.Culture)).Select(e => e.ContentKey)];
             return [.. content, .. SettingsOf(content)];
         }
     }
@@ -189,9 +201,6 @@ internal sealed class BlockMandatoryWalker(
         return others.Prepend(own).Distinct();
     }
 
-    private static bool IsOnlyLanguage(string? culture, string onlyLanguage) =>
-        culture.IsNullOrWhiteSpace() || culture.InvariantEquals(onlyLanguage);
-
     private static object? ReadValue(VisitedBlock block, string alias, string? culture) =>
         (block.IndexOf(alias, culture) is var index and >= 0 ? block.Item.Values[index].Value : null) switch
         {
@@ -205,6 +214,9 @@ internal sealed class BlockMandatoryWalker(
         foreach ((IPropertyType propertyType, EffectivePropertyRules propertyRules) in this.JudgedProperties(block.Item.ContentTypeKey))
         {
             if (!block.Has(propertyType)
+                || !block.GoesLive(propertyType.Alias, propertyType.VariesByCulture())
+                || !(propertyRules.MandatoryWhen ?? []).Concat(propertyRules.ShowWhen ?? [])
+                    .All(condition => block.GoesLive(condition.TriggerAlias, condition.TriggerVariesByCulture))
                 || !ConditionalMandatory.IsMandatory(propertyRules, block.Culture, (alias, culture) => ReadValue(block, alias, culture))
                 || (block.Culture is null && !valueCheck.MergesLanguages(propertyType) && !judgeInvariant()))
             {
@@ -222,6 +234,18 @@ internal sealed class BlockMandatoryWalker(
                 yield return new BlockFinding($"{block.Path}.values[{entry}].value", results);
             }
         }
+    }
+
+    // Umbraco merges a value that the languages share per language, and leaves the values of the others as they are
+    // (BlockValuePropertyValueEditorBase.MergePartialPropertyValueForCulture). Without languages to validate, or inside the
+    // value of one language, the whole value goes live.
+    private OneValue CreateOneValue(PropertyValidationContext context, bool isWhole)
+    {
+        bool defaultGoesLive = isWhole
+            || !context.Culture.IsNullOrWhiteSpace()
+            || !context.CulturesBeingValidated.Any()
+            || context.CulturesBeingValidated.InvariantContains(this.defaultLanguage.Value);
+        return new OneValue(this.defaultLanguage.Value, defaultGoesLive);
     }
 
     private bool Varies(Guid elementTypeKey)
@@ -314,20 +338,39 @@ internal sealed class BlockMandatoryWalker(
         IReadOnlyCollection<ContentAndSettingsReference> Layout,
         IReadOnlyCollection<ContentAndSettingsReference> References);
 
-    // OnlyLanguage is the default language when the page or the block around it does not vary by language and the website
-    // shows the block, or else null.
-    private sealed record VisitedBlock(string Path, BlockItemData Item, string? Culture, string? OnlyLanguage)
+    // Inside a page or block that does not vary by language, a varying property has one value on the website: the one
+    // without a language or in the default language.
+    private sealed record OneValue(string DefaultLanguage, bool DefaultGoesLive)
+    {
+        public bool IsFor(string? culture) => culture.IsNullOrWhiteSpace() || culture.InvariantEquals(this.DefaultLanguage);
+    }
+
+    // OneValue is set only when the website shows the block.
+    private sealed record VisitedBlock(string Path, BlockItemData Item, string? Culture, OneValue? OneValue, bool ExposedWithoutLanguage)
     {
         // Whether the property has a value in this visit.
         public bool Has(IPropertyType propertyType) =>
-            this.OnlyLanguage is not null || propertyType.VariesByCulture() == (this.Culture is not null);
+            this.OneValue is not null || propertyType.VariesByCulture() == (this.Culture is not null);
 
         public int IndexOf(string alias) => this.IndexOf(alias, this.Culture);
 
-        // Without languages this is the value the website shows: the one without a language or in the default language,
-        // whichever is last (BlockEditorVarianceHandler.AlignedPropertyVarianceAsync, BlockEditorConverter.ConvertToElement).
-        public int IndexOf(string alias, string? culture) => this.OnlyLanguage is { } only
-            ? this.Item.Values.ToList().FindLastIndex(value => IsFor(value, alias) && IsOnlyLanguage(value.Culture, only))
+        // Whether this publish makes the value, or its absence, live. Umbraco's own visit per language judges the rest.
+        public bool GoesLive(string alias, bool varies)
+        {
+            if (this.OneValue is null or { DefaultGoesLive: true })
+            {
+                return true;
+            }
+
+            // A value that is not there belongs to the default language when the block or the property has languages.
+            return this.IndexOf(alias) is var index and >= 0
+                ? this.Item.Values[index].Culture.IsNullOrWhiteSpace()
+                : !varies || (this.ExposedWithoutLanguage && !this.Item.Values.Any(value => IsFor(value, alias)));
+        }
+
+        // With one value, the last one counts (BlockEditorVarianceHandler.AlignedPropertyVarianceAsync, BlockEditorConverter.ConvertToElement).
+        public int IndexOf(string alias, string? culture) => this.OneValue is { } one
+            ? this.Item.Values.ToList().FindLastIndex(value => IsFor(value, alias) && one.IsFor(value.Culture))
             : this.Item.Values.FindIndex(value => IsFor(value, alias) && value.Culture.InvariantEquals(culture));
 
         private static bool IsFor(BlockPropertyValue value, string alias) =>

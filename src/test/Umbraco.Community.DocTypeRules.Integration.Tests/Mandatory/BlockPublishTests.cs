@@ -227,6 +227,50 @@ internal sealed class BlockPublishTests : DocTypeRulesTestBase
     [TestCase(English, "filled", true, false)]
     public async Task A_varying_block_in_an_invariant_block_is_judged_on_a_page_with_languages(string? culture, string text, bool valid, bool marked)
     {
+        (IContent page, ContentType type) = await this.SavePageWithNestedBlockAsync([culture], new("toggle", "1", culture), new("text", text, culture));
+        string value = page.GetValue<string>("blocks")!;
+
+        PublishResult result = this.ContentService.Publish(page, [English, Danish]);
+
+        string[] paths = await this.ValidateAsync(type, value);
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Result, Is.EqualTo(valid ? PublishResultType.SuccessPublishCulture : PublishResultType.FailedPublishContentInvalid));
+            Assert.That(paths, Is.EqualTo(marked ? new[] { ".contentData[0].values[0].value.contentData[0].values[1].value" } : []));
+        });
+    }
+
+    /// <summary>
+    /// A draft in English does not refuse the publish of Danish only, which leaves the English values as they are.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task An_empty_text_in_a_language_that_is_not_published_refuses_nothing()
+    {
+        (IContent page, _) = await this.SavePageWithNestedBlockAsync(
+            [English, Danish],
+            new("toggle", "1", English),
+            new("text", string.Empty, English),
+            new("toggle", "1", Danish),
+            new("text", "filled", Danish));
+
+        Assert.That(this.ContentService.Publish(page, [Danish]).Result, Is.EqualTo(PublishResultType.SuccessPublishCulture));
+        page = this.ContentService.GetById(page.Id)!;
+        Assert.That(this.ContentService.Publish(page, [English]).Result, Is.EqualTo(PublishResultType.FailedPublishContentInvalid));
+    }
+
+    // A page with languages and a block that varies in a block that does not. Danish is mandatory and English, the default
+    // language, is not: then a publish of Danish also judges the values without a language.
+    private async Task<(IContent Page, ContentType Type)> SavePageWithNestedBlockAsync(string?[] exposed, params TestBlockValue[] values)
+    {
+        ILanguageService languages = this.GetRequiredService<ILanguageService>();
+        foreach (string code in new[] { English, Danish })
+        {
+            ILanguage language = (await languages.GetAsync(code))!;
+            language.IsMandatory = code == Danish;
+            Assert.That((await languages.UpdateAsync(language, Constants.Security.SuperUserKey)).Success, Is.True);
+        }
+
         ContentType varying = await this.CreateElementTypeAsync("varying", ContentVariation.Culture);
         DataType inner = await this.CreateDataTypeAsync(
             Constants.PropertyEditors.Aliases.BlockList,
@@ -236,24 +280,14 @@ internal sealed class BlockPublishTests : DocTypeRulesTestBase
             Constants.PropertyEditors.Aliases.BlockList,
             new BlockListConfiguration.BlockConfiguration { ContentElementTypeKey = outer.Key });
         ContentType type = await this.CreatePageTypeAsync("varyingPage", ContentVariation.Culture, list);
-        string nested = TestBlock.Value(
-            Constants.PropertyEditors.Aliases.BlockList,
-            new TestBlock(varying, new("toggle", "1", culture), new("text", text, culture)) { Exposed = [culture] });
-        string value = TestBlock.Value(Constants.PropertyEditors.Aliases.BlockList, new TestBlock(outer, new TestBlockValue("nested", nested)));
+        string nested = TestBlock.Value(Constants.PropertyEditors.Aliases.BlockList, new TestBlock(varying, values) { Exposed = exposed });
 
         IContent page = new Content("Home", Constants.System.Root, this.GetRequiredService<IContentTypeService>().Get(type.Key)!);
         page.SetCultureName("Home", English);
         page.SetCultureName("Hjem", Danish);
-        page.SetValue("blocks", value);
+        page.SetValue("blocks", TestBlock.Value(Constants.PropertyEditors.Aliases.BlockList, new TestBlock(outer, new TestBlockValue("nested", nested))));
         Assert.That(this.ContentService.Save(page).Success, Is.True);
-        PublishResult result = this.ContentService.Publish(page, [English, Danish]);
-
-        string[] paths = await this.ValidateAsync(type, value);
-        Assert.Multiple(() =>
-        {
-            Assert.That(result.Result, Is.EqualTo(valid ? PublishResultType.SuccessPublishCulture : PublishResultType.FailedPublishContentInvalid));
-            Assert.That(paths, Is.EqualTo(marked ? new[] { ".contentData[0].values[0].value.contentData[0].values[1].value" } : []));
-        });
+        return (page, type);
     }
 
     // An element type without languages that holds blocks.

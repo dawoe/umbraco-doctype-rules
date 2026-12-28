@@ -337,6 +337,107 @@ internal sealed class BlockMandatoryWalkerTests
     }
 
     /// <summary>
+    /// In a nested block with one value for a varying property, the value in the default language counts only when that
+    /// language goes live. A value without a language goes live with every language here. The Danish values are fine.
+    /// </summary>
+    /// <param name="toggle">The language of the toggle, which is on, or "none" when there is no toggle but the Danish one.</param>
+    /// <param name="text">The language of the empty text, or "none" when there is no text but the Danish one.</param>
+    /// <param name="validated">The language that is published.</param>
+    /// <param name="found">Whether the text is missing.</param>
+    [TestCase(English, English, Danish, false)]
+    [TestCase(English, English, English, true)]
+    [TestCase(null, null, Danish, true)]
+    [TestCase(null, null, English, true)]
+    [TestCase(English, null, Danish, false)]
+    [TestCase(English, null, English, true)]
+    [TestCase(null, English, Danish, false)]
+    [TestCase(null, English, English, true)]
+    [TestCase(null, "none", Danish, false)]
+    [TestCase(null, "none", English, true)]
+    public void A_draft_in_the_default_language_counts_when_it_goes_live(string? toggle, string? text, string validated, bool found)
+    {
+        List<TestBlockValue> values = [new("toggle", true, Danish), new("text", "filled", Danish)];
+        values.AddRange(toggle == "none" ? [] : [new("toggle", true, toggle)]);
+        values.AddRange(text == "none" ? [] : [new("text", string.Empty, text)]);
+
+        Assert.That(this.HasMissingInNested(Context(null, validated), [null, English, Danish], [.. values]), Is.EqualTo(found));
+    }
+
+    /// <summary>
+    /// A trigger in the default language is not empty because that language is not published.
+    /// </summary>
+    /// <param name="toggle">The language of the toggle, which is on.</param>
+    /// <param name="exposed">The languages the block is exposed in.</param>
+    /// <param name="validated">The language that is published.</param>
+    /// <param name="found">Whether the empty text without a language is missing.</param>
+    [TestCase(English, new string?[] { null }, Danish, false)]
+    [TestCase(Danish, new string?[] { null }, Danish, false)]
+    [TestCase(Danish, new string?[] { null }, English, true)]
+    [TestCase("none", new string?[] { null }, Danish, true)]
+    [TestCase("none", new string?[] { English }, Danish, false)]
+    [TestCase("none", new string?[] { English }, English, true)]
+    public void A_trigger_that_does_not_go_live_is_not_empty(string toggle, string?[] exposed, string validated, bool found)
+    {
+        TestBlockValue[] values = toggle == "none" ? [Empty] : [new("toggle", true, toggle), Empty];
+
+        Assert.That(this.HasMissingInNested(Context(null, validated), exposed, values, ConditionComparison.IsEmpty), Is.EqualTo(found));
+    }
+
+    /// <summary>
+    /// The conditions that show a property follow the same rule as those that make it mandatory.
+    /// </summary>
+    /// <param name="validated">The language that is published.</param>
+    /// <param name="found">Whether the text is missing.</param>
+    [TestCase(Danish, false)]
+    [TestCase(English, true)]
+    public void A_text_that_only_a_draft_shows_is_not_missing(string validated, bool found)
+    {
+        ContentType varying = this.ElementType("varying", ContentVariation.Culture, ContentVariation.Culture);
+        EffectivePropertyRules textRules = this.rules[varying.Key].Values.Single();
+        textRules.ShowWhen = textRules.MandatoryWhen;
+        textRules.MandatoryWhen =
+        [
+            new()
+            {
+                TriggerAlias = "nested",
+                Kind = TriggerKind.Other,
+                Comparison = ConditionComparison.IsEmpty,
+                VariesByCulture = true,
+                TriggerVariesByCulture = true,
+            },
+        ];
+        string nested = TestBlock.Value(BlockList, new TestBlock(varying, new("toggle", true, English), Empty));
+        string value = TestBlock.Value(BlockList, new TestBlock(this.element, new TestBlockValue("nested", nested)));
+
+        Assert.That(this.Walker().HasMissing(BlockList, value, Context(null, validated)), Is.EqualTo(found));
+    }
+
+    /// <summary>
+    /// The value of one language goes live as a whole, also what it holds in the default language.
+    /// </summary>
+    /// <param name="culture">The language of the context.</param>
+    [TestCase(Danish)]
+    [TestCase("*")]
+    public void Everything_in_the_value_of_a_language_goes_live(string culture) =>
+        Assert.That(
+            this.HasMissingInNested(Context(culture, culture), [English], [new("toggle", true, English), new("text", string.Empty, English)]),
+            Is.True);
+
+    /// <summary>
+    /// The same for a value of one language inside a block.
+    /// </summary>
+    [Test]
+    public void Everything_in_the_value_of_a_language_in_a_block_goes_live()
+    {
+        ContentType varying = this.ElementType("varying", ContentVariation.Culture, ContentVariation.Culture);
+        TestBlock inner = new(varying, new("toggle", true, English), new("text", string.Empty, English)) { Exposed = [English] };
+        TestBlock middle = new(this.element, new TestBlockValue("nested", TestBlock.Value(BlockList, inner)));
+        TestBlock outer = new(varying, new TestBlockValue("nested", TestBlock.Value(BlockList, middle), Danish)) { Exposed = [Danish] };
+
+        Assert.That(this.Walker().HasMissing(BlockList, TestBlock.Value(BlockList, outer), Context(null, Danish)), Is.True);
+    }
+
+    /// <summary>
     /// A nested value the website does not show on a page without languages does not count.
     /// </summary>
     [Test]
@@ -562,6 +663,27 @@ internal sealed class BlockMandatoryWalkerTests
 
     private string[] Paths(string editor, object? value, PropertyValidationContext? context = null) =>
         [.. this.Find(editor, value, context).Select(finding => finding.JsonPath)];
+
+    // The values are in a block that varies, inside a block that does not.
+    private bool HasMissingInNested(
+        PropertyValidationContext context,
+        string?[] exposed,
+        TestBlockValue[] values,
+        ConditionComparison? comparison = null)
+    {
+        ContentType varying = this.ElementType("varying", ContentVariation.Culture, ContentVariation.Culture);
+        if (comparison is { } other)
+        {
+            EffectiveCondition condition = this.rules[varying.Key].Values.Single().MandatoryWhen!.Single();
+            condition.Kind = TriggerKind.Other;
+            condition.Comparison = other;
+            condition.Value = null;
+        }
+
+        string nested = TestBlock.Value(BlockList, new TestBlock(varying, values) { Exposed = exposed });
+        string value = TestBlock.Value(BlockList, new TestBlock(this.element, new TestBlockValue("nested", nested)));
+        return this.Walker().HasMissing(BlockList, value, context);
+    }
 
     private bool HasMissingWithoutLanguages(string editor, string value) =>
         this.Walker().HasMissing(editor, value, PropertyValidationContext.Empty(), hasLanguages: false);
