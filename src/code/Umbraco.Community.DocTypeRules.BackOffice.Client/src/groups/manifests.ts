@@ -23,4 +23,12 @@ export const manifests: Array<UmbExtensionManifest> = [
     weight: 200,
     element: () => import('./property-groups-editor.element.js'),
   },
+  {
+    type: 'docTypeRulesDocumentEditor',
+    alias: 'DocTypeRules.DocumentEditor.Containers',
+    name: 'Doctype Rules Tabs and Groups Editor',
+    weight: 50,
+    meta: { forElementTypes: true },
+    element: () => import('./containers-editor.element.js'),
+  },
 ];

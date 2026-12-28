@@ -54,5 +54,9 @@ export default {
     hideForGroupsDescription: 'Hiding tidies the screen. It does not protect the value.',
     readOnlyForGroupsDescription:
       'The property is shown and cannot be changed. This tidies the screen; it does not protect the value.',
+    containersHeadline: 'Tabs and groups',
+    containersNone: 'This document type has no tabs or groups of its own.',
+    containerUnnamed: '(no name)',
+    notAvailableMandatoryContainer: 'Not available: it holds a mandatory property.',
   },
 } as UmbLocalizationDictionary;

@@ -108,6 +108,10 @@ describe('entry point', () => {
       'readOnlyForGroups',
       'hideForGroupsDescription',
       'readOnlyForGroupsDescription',
+      'containersHeadline',
+      'containersNone',
+      'containerUnnamed',
+      'notAvailableMandatoryContainer',
     ]);
     expect(en.docTypeRules.notAvailableMandatory).toBe('Not available for a mandatory property.');
   });

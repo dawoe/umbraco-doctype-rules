@@ -16,6 +16,7 @@ import {
   openPropertySettings,
   openRulesTab,
   propertyMarker,
+  protectionSwitch,
   recordedProperties,
   recordProperties,
   richTextValue,
@@ -291,19 +292,23 @@ test.describe('in the document type editor', () => {
   });
 
   /** Opens an element type and waits until the package has seen it. */
-  async function openElementType(page: Page, backend: Backend): Promise<void> {
+  async function openElementType(page: Page, backend: Backend): Promise<DocumentType> {
     const type = await backend.createDocumentType('element tab', { properties: ['title'], isElement: true });
     const rules = page.waitForResponse((response) => response.url().includes(`/doctyperules/api/v1/document-type/${type.id}`));
     await openDocumentType(page, type.id);
     await rules;
     await expect(page.getByTestId('workspace:view-link:Umb.WorkspaceView.DocumentType.Settings')).toBeVisible();
+    return type;
   }
 
-  test('an element type has no Rules tab', async ({ page, backend }) => {
-    await openElementType(page, backend);
+  test('an element type has a Rules tab with its tabs and groups and no document controls', async ({ page, backend }) => {
+    const type = await openElementType(page, backend);
 
+    await rulesTab(page).click();
+    await expect(page.getByTestId(`dtr-container:${type.group}`)).toBeVisible();
     await page.waitForTimeout(SETTLE_MS);
-    await expect(rulesTab(page)).toHaveCount(0);
+    await expect(protectionSwitch(page, 'unpublish')).toHaveCount(0);
+    await expect(documentMarker(page)).toHaveCount(0);
   });
 
   test('an element type has a Rules tab that shows only the controls for element types when one is registered', async ({

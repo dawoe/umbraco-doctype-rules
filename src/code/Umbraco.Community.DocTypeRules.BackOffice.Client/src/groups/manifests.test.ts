@@ -34,4 +34,12 @@ describe('group rules manifests', () => {
     expect((manifest as { element?: unknown }).element).toBeTypeOf('function');
     expect(allManifests).toContain(manifest);
   });
+
+  it('registers the tabs and groups control for element types too, with a lazy element', () => {
+    const manifest = manifests.find(({ alias }) => alias === 'DocTypeRules.DocumentEditor.Containers');
+
+    expect(manifest).toMatchObject({ type: 'docTypeRulesDocumentEditor', weight: 50, meta: { forElementTypes: true } });
+    expect((manifest as { element?: unknown }).element).toBeTypeOf('function');
+    expect(allManifests).toContain(manifest);
+  });
 });
