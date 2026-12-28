@@ -20,15 +20,15 @@ internal sealed class MandatoryValueCheck(
     IDataTypeService dataTypes)
 {
     /// <summary>
-    /// Validates a value as if the property is mandatory. Meant for a value that Umbraco finds valid otherwise, so that
-    /// any result means that it is empty.
+    /// Validates a value as if the property is mandatory and leaves out what is wrong with it anyway, so that any result
+    /// means that it is empty.
     /// </summary>
     /// <param name="propertyType">The property.</param>
     /// <param name="value">The value.</param>
     /// <param name="context">The context Umbraco validates the value in.</param>
     /// <returns>
-    /// Umbraco's results. None when there is a value, and none when the property editor or the data type is missing,
-    /// because nobody can fill in the property then.
+    /// Umbraco's results about the empty value. None when there is a value, and none when the property editor or the data
+    /// type is missing, because nobody can fill in the property then.
     /// </returns>
     public IReadOnlyList<ValidationResult> Missing(IPropertyType propertyType, object? value, PropertyValidationContext context)
     {
@@ -38,13 +38,19 @@ internal sealed class MandatoryValueCheck(
             return [];
         }
 
-        return
+        ValidationResult[] required = Validate(isRequired: true);
+
+        // The value can have other problems, which are not ours to report: Umbraco does not validate every value it is
+        // asked for here. Umbraco adds the result about an empty value after the others.
+        return required.Length == 0 ? [] : required[Math.Min(Validate(isRequired: false).Length, required.Length)..];
+
+        ValidationResult[] Validate(bool isRequired) =>
         [
             .. inner.ValidatePropertyValue(
                 editor,
                 dataType,
                 value,
-                isRequired: true,
+                isRequired,
                 validationRegExp: null,
                 propertyType.MandatoryMessage,
                 validationRegExpMessage: null,

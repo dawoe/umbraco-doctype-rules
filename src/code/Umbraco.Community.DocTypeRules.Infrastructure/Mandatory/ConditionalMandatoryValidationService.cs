@@ -10,6 +10,8 @@ using Umbraco.Cms.Core.Services;
 using Umbraco.Community.DocTypeRules.Core.Conditions;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
+using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
+using Umbraco.Extensions;
 
 namespace Umbraco.Community.DocTypeRules.Infrastructure.Mandatory;
 
@@ -131,7 +133,8 @@ internal sealed class ConditionalMandatoryValidationService : IPropertyValidatio
             && this.valueCheck.Value.Missing(property.PropertyType, property.GetValue(judged.Culture, null, false), judged.Context).Count > 0);
     }
 
-    // The values that Umbraco's IsPropertyDataValid looks at for the impact, each with the context it uses.
+    // The values that Umbraco's IsPropertyDataValid looks at for the impact, each with the context it uses, and the
+    // invariant values whenever the default language is published.
     private IEnumerable<(string? Culture, PropertyValidationContext Context)> ValuesToJudge(
         IContent content,
         IPropertyType propertyType,
@@ -166,11 +169,20 @@ internal sealed class ConditionalMandatoryValidationService : IPropertyValidatio
             return [(null, merged)];
         }
 
-        return impact.ImpactsAlsoInvariantProperties || !content.Published ? [(null, PropertyValidationContext.Empty())] : [];
+        return impact.ImpactsAlsoInvariantProperties || !content.Published || this.IsDefaultLanguage(impact.Culture)
+            ? [(null, PropertyValidationContext.Empty())]
+            : [];
     }
+
+    // Umbraco's publish of a page passes "is mandatory" for "is default" (ContentService.StrategyCanPublish), so the impact
+    // does not tell. The invariant values do go live with the default language.
+    private bool IsDefaultLanguage(string? culture) =>
+        this.services.GetRequiredService<ILanguageService>().GetDefaultIsoCodeAsync().GetAwaiter().GetResult().InvariantEquals(culture);
 
     private ConditionalMandatoryRules CreateRules() => new(
         new Lazy<IDocTypeRulesService>(this.services.GetRequiredService<IDocTypeRulesService>, LazyThreadSafetyMode.PublicationOnly),
+        this.services.GetRequiredService<IDocTypeRulesStore>(),
+        this.services.GetRequiredService<DocTypeRulesCache>(),
         this.services.GetRequiredService<IRuntimeState>(),
         this.services.GetRequiredService<RulesStartupState>(),
         this.services.GetRequiredService<ILogger<ConditionalMandatoryRules>>());

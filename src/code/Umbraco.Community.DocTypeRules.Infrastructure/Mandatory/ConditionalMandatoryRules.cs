@@ -5,23 +5,32 @@ using Microsoft.Extensions.Logging;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
+using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
 
 namespace Umbraco.Community.DocTypeRules.Infrastructure.Mandatory;
 
 /// <summary>
 /// Reads the rules that <see cref="ConditionalMandatoryValidationService"/> enforces. Rules that cannot be read make
-/// nothing mandatory.
+/// nothing mandatory. Whether the site has such a rule at all is kept for as long as the rules cache is not cleared, which
+/// happens on every server when rules change, so that a site without one pays nothing per page.
 /// </summary>
 /// <param name="service">The rules service; lazy, because it depends on services that depend on property editors.</param>
+/// <param name="store">The rules store.</param>
+/// <param name="cache">The rules cache; its generation tells whether the kept answer is still current.</param>
 /// <param name="runtimeState">Umbraco's runtime level and the reason for it.</param>
 /// <param name="startup">Tells whether Umbraco's start-up is done.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class ConditionalMandatoryRules(
     Lazy<IDocTypeRulesService> service,
+    IDocTypeRulesStore store,
+    DocTypeRulesCache cache,
     IRuntimeState runtimeState,
     RulesStartupState startup,
     ILogger<ConditionalMandatoryRules> logger)
 {
+    // One reference, so concurrent calls never see the generation of one read with the answer of another.
+    private volatile Snapshot? snapshot;
+
     /// <summary>
     /// Gets the effective rules of the properties of a document type that a rule can make mandatory.
     /// </summary>
@@ -37,6 +46,11 @@ internal sealed class ConditionalMandatoryRules(
 
         try
         {
+            if (!this.IsAnyStored())
+            {
+                return FrozenDictionary<Guid, EffectivePropertyRules>.Empty;
+            }
+
             // Umbraco's validation is synchronous. The rules are the same for everyone, so no user groups.
             IReadOnlyList<EffectiveRules> effective =
                 service.Value.GetEffectiveAsync([contentTypeKey], [], CancellationToken.None).GetAwaiter().GetResult();
@@ -54,4 +68,30 @@ internal sealed class ConditionalMandatoryRules(
             return FrozenDictionary<Guid, EffectivePropertyRules>.Empty;
         }
     }
+
+    // Whether any document type of the site has a stored "mandatory when" rule.
+    private bool IsAnyStored()
+    {
+        // Taken before the read: a change during the read makes the next call read again.
+        long generation = cache.Generation;
+        Snapshot? kept = this.snapshot;
+        if (kept?.Generation == generation)
+        {
+            return kept.AnyStored;
+        }
+
+        IReadOnlyDictionary<Guid, DocTypeRuleSet?> all = store.GetAllAsync(CancellationToken.None).GetAwaiter().GetResult();
+        foreach (Guid key in all.Where(pair => pair.Value is null).Select(pair => pair.Key))
+        {
+            logger.LogError(
+                "Doctype Rules: the stored rules of document type {DocumentTypeKey} cannot be read, so none of its properties is mandatory through \"mandatory when\".",
+                key);
+        }
+
+        bool anyStored = all.Values.Any(rules => rules?.Properties.Values.Any(section => section.MandatoryWhen is { Count: > 0 }) is true);
+        this.snapshot = new Snapshot(generation, anyStored);
+        return anyStored;
+    }
+
+    private sealed record Snapshot(long Generation, bool AnyStored);
 }

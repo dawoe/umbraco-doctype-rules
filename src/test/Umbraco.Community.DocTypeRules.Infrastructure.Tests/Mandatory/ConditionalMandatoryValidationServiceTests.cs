@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
 using Umbraco.Cms.Core;
+using Umbraco.Cms.Core.Cache;
 using Umbraco.Cms.Core.Configuration.Models;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.Validation;
@@ -15,6 +16,7 @@ using Umbraco.Community.DocTypeRules.Core.Conditions;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Mandatory;
 using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
+using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
 using static Umbraco.Community.DocTypeRules.Infrastructure.Tests.Conditions.ConditionTestTypes;
 
 namespace Umbraco.Community.DocTypeRules.Infrastructure.Tests.Mandatory;
@@ -36,6 +38,8 @@ internal sealed class ConditionalMandatoryValidationServiceTests
     private readonly List<RequiredCheck> checks = [];
     private Mock<IPropertyValidationService> original = null!;
     private Mock<IDocTypeRulesService> rulesService = null!;
+    private Mock<IDocTypeRulesStore> store = null!;
+    private Mock<ILanguageService> languages = null!;
     private Mock<IDataTypeService> dataTypes = null!;
     private Mock<IDataEditor> editor = null!;
     private Mock<ILogger<ConditionalMandatoryValidationService>> logger = null!;
@@ -45,6 +49,7 @@ internal sealed class ConditionalMandatoryValidationServiceTests
     private IProperty toggle = null!;
     private IProperty text = null!;
     private bool hasRules;
+    private string? otherProblem;
 
     /// <summary>
     /// Creates an original that finds everything valid and answers that null and empty text are missing.
@@ -54,10 +59,20 @@ internal sealed class ConditionalMandatoryValidationServiceTests
     {
         this.checks.Clear();
         this.hasRules = true;
+        this.otherProblem = null;
         this.logger = new Mock<ILogger<ConditionalMandatoryValidationService>>();
         this.rulesLogger = new Mock<ILogger<ConditionalMandatoryRules>>();
         this.editor = new Mock<IDataEditor>();
         this.editor.SetupGet(e => e.Alias).Returns(TextEditor);
+        this.languages = new Mock<ILanguageService>();
+        this.languages.Setup(l => l.GetDefaultIsoCodeAsync()).ReturnsAsync(English);
+        this.store = new Mock<IDocTypeRulesStore>();
+        this.store
+            .Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new Dictionary<Guid, DocTypeRuleSet?>
+            {
+                [Guid.NewGuid()] = new() { Properties = new() { [Guid.NewGuid()] = new() { MandatoryWhen = [new RuleCondition()] } } },
+            });
         this.dataTypes = new Mock<IDataTypeService>();
         this.dataTypes.Setup(d => d.GetAsync(It.IsAny<Guid>())).ReturnsAsync(Mock.Of<IDataType>());
 
@@ -75,8 +90,14 @@ internal sealed class ConditionalMandatoryValidationServiceTests
                 It.IsAny<PropertyValidationContext>()))
             .Returns((IDataEditor _, IDataType _, object? value, bool required, string? regExp, string? message, string? _, PropertyValidationContext context) =>
             {
+                IEnumerable<ValidationResult> results = this.otherProblem is null ? [] : [new ValidationResult(this.otherProblem)];
+                if (!required)
+                {
+                    return results;
+                }
+
                 this.checks.Add(new RequiredCheck(value, required, regExp, message, context));
-                return string.IsNullOrEmpty(value as string) ? [new ValidationResult("missing")] : [];
+                return string.IsNullOrEmpty(value as string) ? results.Append(new ValidationResult("missing")) : results;
             });
 
         this.CreatePage(textVaries: false, toggleVaries: false);
@@ -309,6 +330,90 @@ internal sealed class ConditionalMandatoryValidationServiceTests
     }
 
     /// <summary>
+    /// Umbraco's publish says "default" for a mandatory language. The invariant values go live with the default language
+    /// also when that one is not mandatory, so they are judged then.
+    /// </summary>
+    /// <param name="language">The published language.</param>
+    [TestCase(English)]
+    [TestCase("EN-us")]
+    public void An_invariant_property_is_judged_with_the_default_language_that_is_not_mandatory(string language)
+    {
+        this.Toggle(true);
+        this.content.SetupGet(c => c.Published).Returns(true);
+
+        this.AssertInvalid(Impacts.ImpactExplicit(language, false));
+
+        PropertyValidationContext context = this.checks.Single().Context;
+        Assert.That(context.Culture, Is.Null);
+        Assert.That(context.CulturesBeingValidated, Is.Empty);
+    }
+
+    /// <summary>
+    /// Umbraco does not validate the invariant values there, so another problem with the value, such as its length, is left
+    /// to Umbraco. Only an empty value refuses the publish.
+    /// </summary>
+    /// <param name="value">The text.</param>
+    /// <param name="valid">Whether the language can be published.</param>
+    [TestCase("too long", true)]
+    [TestCase(null, false)]
+    public void Another_problem_with_a_value_does_not_make_it_empty(string? value, bool valid)
+    {
+        this.Toggle(true);
+        this.text.SetValue(value);
+        this.content.SetupGet(c => c.Published).Returns(true);
+        this.otherProblem = "invalid";
+
+        Assert.That(
+            this.Service().IsPropertyDataValid(this.content.Object, out _, Impacts.ImpactExplicit(English, false)),
+            Is.EqualTo(valid));
+    }
+
+    /// <summary>
+    /// Without the default language, the invariant values of a published page do not go live, so they are not judged.
+    /// </summary>
+    [Test]
+    public void An_invariant_property_is_not_judged_with_another_language_of_a_published_page()
+    {
+        this.Toggle(true);
+        this.content.SetupGet(c => c.Published).Returns(true);
+
+        this.AssertValid(Impacts.ImpactExplicit(Danish, false));
+
+        Assert.That(this.checks, Is.Empty);
+    }
+
+    /// <summary>
+    /// A default language that cannot be read is logged, and Umbraco's answer stands.
+    /// </summary>
+    [Test]
+    public void An_unreadable_default_language_leaves_the_answer_to_the_original()
+    {
+        this.Toggle(true);
+        this.content.SetupGet(c => c.Published).Returns(true);
+        this.languages.Setup(l => l.GetDefaultIsoCodeAsync()).ThrowsAsync(new InvalidOperationException("broken"));
+
+        this.AssertValid(Impacts.ImpactExplicit(English, false));
+
+        this.VerifyErrors(this.logger, Times.Once(), this.content.Object.Key.ToString());
+    }
+
+    /// <summary>
+    /// On a site without the rule, a validation reads neither the effective rules nor anything else of the page.
+    /// </summary>
+    [Test]
+    public void Without_a_stored_rule_the_effective_rules_are_not_read()
+    {
+        this.Toggle(true);
+        this.store.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new Dictionary<Guid, DocTypeRuleSet?>());
+
+        this.AssertValid(Impacts.ImpactExplicit(English, true));
+
+        this.rulesService.VerifyNoOtherCalls();
+        this.languages.VerifyNoOtherCalls();
+        this.dataTypes.VerifyNoOtherCalls();
+    }
+
+    /// <summary>
     /// Umbraco always judges an invariant property whose editor merges values per language, such as a block list, and
     /// tells the editor which language is published.
     /// </summary>
@@ -492,6 +597,10 @@ internal sealed class ConditionalMandatoryValidationServiceTests
         services.AddTransient(getRules ?? (_ => this.rulesService.Object));
         services.AddSingleton(Mock.Of<IRuntimeState>(r => r.Level == RuntimeLevel.Run && r.Reason == RuntimeLevelReason.Run));
         services.AddSingleton<RulesStartupState>();
+        services.AddSingleton(this.store.Object);
+        services.AddSingleton(new DocTypeRulesCache(
+            new AppCaches(new ObjectCacheAppCache(), NoAppCache.Instance, new IsolatedCaches(_ => NoAppCache.Instance))));
+        services.AddSingleton(this.languages.Object);
         services.AddSingleton(this.dataTypes.Object);
         services.AddSingleton(new PropertyEditorCollection(new DataEditorCollection(() => [this.editor.Object])));
         services.AddSingleton(this.logger.Object);
