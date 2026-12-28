@@ -418,17 +418,13 @@ describe('mandatory when feature', () => {
 
     it('goes when the condition stops', () => {
       const { target, field } = left();
-      target.validation!.messages.addMessage('server', pathOf('buttonText'), 'Refused');
       target.validation!.messages.addMessage('client', pathOf('summary'), 'Empty');
       field.leave();
-      expect(target.messages).toHaveLength(3);
+      expect(target.messages).toHaveLength(2);
 
       target.change('toggle', false);
 
-      expect(target.messages.map(({ type, path }) => [type, path])).toEqual([
-        ['server', pathOf('buttonText')],
-        ['client', pathOf('summary')],
-      ]);
+      expect(target.messages.map(({ path }) => path)).toEqual([pathOf('summary')]);
     });
 
     it('goes in the language of a property that varies', () => {
@@ -541,6 +537,93 @@ describe('mandatory when feature', () => {
     content.change('toggle', false);
 
     expect(content.messages).toEqual([]);
+  });
+
+  // A dialog never asks the server again and cannot be submitted with a message, so nothing else would remove it.
+  describe.each(['document', 'content', 'settings'] as const)("the server's message in the %s", (part) => {
+    const refused = (rules = buttonText, culture: string | null = null) => {
+      const { feature } = setup(['da']);
+      const target = new FakeTarget(part);
+      target.change('toggle', true, culture);
+      apply(feature, rules, target);
+      target.validation!.messages.addMessage('server', pathOf('buttonText', culture), 'Refused');
+
+      return { feature, target };
+    };
+
+    it.each([
+      ['on the screen', true],
+      ['not on the screen', false],
+    ])('goes when the condition stops, with the field %s', (_, isOnScreen) => {
+      const { feature, target } = refused();
+      if (isOnScreen) {
+        show(feature, 'buttonText', null, part);
+      }
+
+      target.change('toggle', false);
+
+      expect(target.messages).toEqual([]);
+    });
+
+    it('goes when the property is hidden by its own condition', () => {
+      const rules = rulesWith({ buttonTextKey: { mandatoryWhen: [isOn('toggle')], showWhen: [isOn('visible')] } });
+      const { feature } = setup();
+      const target = new FakeTarget(part);
+      target.change('toggle', true);
+      target.change('visible', true);
+      apply(feature, rules, target);
+      target.validation!.messages.addMessage('server', pathOf('buttonText'), 'Refused');
+
+      target.change('visible', false);
+
+      expect(target.messages).toEqual([]);
+    });
+
+    it('goes in the language of a property that varies, and stays in another', () => {
+      const { target } = refused(varyingButtonText, 'da');
+      target.validation!.messages.addMessage('server', pathOf('buttonText', 'en-US'), 'Refused');
+
+      target.change('toggle', false, 'da');
+
+      expect(target.messages.map(({ path }) => path)).toEqual([pathOf('buttonText', 'en-US')]);
+    });
+
+    it('goes alone: a nested block, another property and another type of message keep theirs', () => {
+      const { target } = refused();
+      const nested = `${pathOf('buttonText')}.contentData[0].values[0].value`;
+      target.validation!.messages.addMessage('server', nested, 'Refused');
+      target.validation!.messages.addMessage('server', pathOf('summary'), 'Refused');
+      target.validation!.messages.addMessage('config', pathOf('buttonText'), 'Other');
+
+      target.change('toggle', false);
+
+      expect(target.messages.map(({ type, path }) => [type, path])).toEqual([
+        ['server', nested],
+        ['server', pathOf('summary')],
+        ['config', pathOf('buttonText')],
+      ]);
+    });
+
+    it('stays when the document type itself makes the property mandatory', () => {
+      const { target } = refused();
+      target.types.setValue([typeWith(['buttonText'], { mandatory: true })]);
+
+      target.change('toggle', false);
+
+      expect(target.messages).toHaveLength(1);
+    });
+
+    it('stays when it came after the condition stopped, also when the tab changes', () => {
+      const { feature, target } = refused();
+      const field = show(feature, 'buttonText', null, part);
+      target.change('toggle', false);
+      target.validation!.messages.addMessage('server', pathOf('buttonText'), 'Too long');
+
+      target.change('toggle', '0');
+      field.leave();
+
+      expect(target.messages.map(({ body }) => body)).toEqual(['Too long']);
+    });
   });
 
   describe.each(['content', 'settings'] as const)('the copy on the page of a message in the %s of a block', (part) => {

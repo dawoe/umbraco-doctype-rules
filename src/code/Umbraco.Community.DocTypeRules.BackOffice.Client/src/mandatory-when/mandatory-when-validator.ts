@@ -103,6 +103,17 @@ export function removeEditorMessages(validation: MandatoryWhenValidation | undef
   messages?.removeMessagesByTypeAndPath('client', pathOf(value));
 }
 
+/**
+ * Takes away what the server said about a value. Umbraco does so only when the value changes or the page is published
+ * again; a block in a dialog does neither, and cannot be submitted while the message is there. A message about
+ * something else is back at the next publish.
+ */
+export function removeServerMessages(validation: MandatoryWhenValidation | undefined, value: PropertyValueRef): void {
+  // As above.
+  const messages = validation?.messages as MandatoryWhenValidation['messages'] | undefined;
+  messages?.removeMessagesByTypeAndPath('server', pathOf(value));
+}
+
 /** The path Umbraco gives the editor of the value. */
 const pathOf = ({ alias, culture }: PropertyValueRef): string =>
   `$.values[${UmbDataPathPropertyValueQuery({ alias, culture, segment: null })}].value`;

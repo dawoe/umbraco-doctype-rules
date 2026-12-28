@@ -674,8 +674,8 @@ test.describe('in a block', () => {
       await publishAccepted(page, backend, document);
     });
 
-    // The server's message stays in the dialog, and Umbraco does not close a dialog that has one.
-    test.fixme(`the ${part} dialog of a block closes when the toggle goes off after the page was refused`, async ({
+    // Umbraco does not close a dialog with a message, and the server's would stay.
+    test(`the ${part} dialog of a block closes when the toggle goes off after the page was refused`, async ({
       page,
       backend,
     }) => {
@@ -693,8 +693,7 @@ test.describe('in a block', () => {
     });
   }
 
-  // The server's message and the mark on the block stay until the next publish, which succeeds.
-  test.fixme('the message in an inline block goes when the toggle goes off', async ({ page, backend }) => {
+  test('the message in an inline block goes when the toggle goes off', async ({ page, backend }) => {
     const document = await createBlockPage(backend, 'must block message', { inline: true, on: ['content'] });
     await openDocument(page, document);
     const block = await openPart(page, true, 'content');

@@ -6,6 +6,7 @@ import type { EffectiveRules } from '../rules/types.js';
 import {
   MandatoryWhenValidator,
   removeEditorMessages,
+  removeServerMessages,
   type MandatoryWhenValidation,
   type PropertyValueRef,
 } from './mandatory-when-validator.js';
@@ -149,6 +150,7 @@ export class MandatoryWhenFeature {
   #decide(target: MandatoryWhenTarget, followed: Followed, candidates: Candidate[]): void {
     const read = (alias: string, culture: string | null) => target.getValue(alias, culture);
     const previous = new Set(followed.mandatory.map((candidate) => keyIn(target.part, candidate)));
+    const stoppedNow: Candidate[] = [];
     followed.mandatory = [];
 
     candidates.forEach((candidate) => {
@@ -160,6 +162,10 @@ export class MandatoryWhenFeature {
       } else if (previous.has(key) || followed.stopped.has(key)) {
         // Again when it is there already: the document type can have changed since.
         followed.stopped.set(key, candidate);
+
+        if (previous.has(key) && !candidate.isAlwaysMandatory) {
+          stoppedNow.push(candidate);
+        }
       }
     });
 
@@ -168,6 +174,8 @@ export class MandatoryWhenFeature {
       target.part,
       followed.mandatory.map((candidate) => keyIn(target.part, candidate)),
     );
+    // After the editors heard that they are optional: they validate again when a message goes.
+    stoppedNow.forEach((candidate) => removeServerMessages(target.validation, candidate));
     followed.validator?.removeSolved();
   }
 
