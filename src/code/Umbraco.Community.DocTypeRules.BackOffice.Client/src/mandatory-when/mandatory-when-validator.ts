@@ -16,9 +16,12 @@ export type PropertyValueRef = { alias: string; culture: string | null };
 
 /**
  * Umbraco validates the editors on the screen. This validator speaks for the properties that are mandatory by a rule
- * and are not on the screen, so that a publish stops and their tab shows it. On the screen it speaks only for a property
- * that has no other message: some editors have no check for a missing value, or do not run it when they come. Umbraco
- * shows a message of this type on the field, as it does the server's.
+ * and are not on the screen, so that a publish stops and their tab shows it. It also speaks for a property on the screen
+ * whose editor says nothing: some have no check for a missing value, or do not run it when they come. Umbraco shows a
+ * message of this type on the field, as it does the server's.
+ *
+ * It never speaks beside another message, on the screen or not: one is enough, and an editor that comes back to two
+ * would be marked by the one that goes.
  *
  * It keeps no list of its messages: they are those of its type.
  */
@@ -28,22 +31,30 @@ export class MandatoryWhenValidator extends EventTarget implements UmbValidator 
   readonly isValid = true;
 
   #findMissing: () => PropertyValueRef[];
-  #isOnScreen: (value: PropertyValueRef) => boolean;
   #messages: { unsubscribe(): void };
+  /** What the editors say, by path. */
+  #saidByEditor = new Map<string, string>();
+  /** What the editors took away since the last look, by path. */
+  #takenAway = new Map<string, string>();
 
   /** `findMissing` gives the values that are mandatory and empty now, the same objects as long as the rules are. */
-  constructor(
-    validation: MandatoryWhenValidation,
-    findMissing: () => PropertyValueRef[],
-    isOnScreen: (value: PropertyValueRef) => boolean,
-  ) {
+  constructor(validation: MandatoryWhenValidation, findMissing: () => PropertyValueRef[]) {
     super();
     this.validation = validation;
     this.#findMissing = findMissing;
-    this.#isOnScreen = isOnScreen;
     validation.addValidator(this);
     // Not at once: whoever listens after this would hear the list without our message before the one with it.
-    this.#messages = validation.messages.messages.subscribe(() => queueMicrotask(() => this.removeSolved()));
+    this.#messages = validation.messages.messages.subscribe((messages) => {
+      const saidByEditor = new Map(
+        messages.filter(({ type }) => type === 'client').map(({ path, body }) => [path, body]),
+      );
+      this.#saidByEditor.forEach((body, path) => !saidByEditor.has(path) && this.#takenAway.set(path, body));
+      this.#saidByEditor = saidByEditor;
+      queueMicrotask(() => {
+        this.#replaceTakenAway();
+        this.removeSolved();
+      });
+    });
   }
 
   /**
@@ -62,7 +73,7 @@ export class MandatoryWhenValidator extends EventTarget implements UmbValidator 
     );
   }
 
-  /** Takes away the messages of values that are no longer missing, or that have another message on the screen. */
+  /** Takes away the messages of values that are no longer missing, or that have another message. */
   removeSolved(): void {
     // Umbraco's context has no messages any more once it is destroyed.
     const messages = this.validation.messages as MandatoryWhenValidation['messages'] | undefined;
@@ -80,8 +91,15 @@ export class MandatoryWhenValidator extends EventTarget implements UmbValidator 
     this.validation.removeValidator(this);
   }
 
-  /** Umbraco clears all messages itself in a reset. */
-  reset(): void {}
+  /** Umbraco clears all messages itself in a reset, just before this. None of them is to be replaced. */
+  reset(): void {
+    this.forgetTakenAway();
+  }
+
+  /** Call it when the messages were about another document. */
+  forgetTakenAway(): void {
+    this.#takenAway.clear();
+  }
 
   focusFirstInvalidElement(): void {}
 
@@ -97,17 +115,44 @@ export class MandatoryWhenValidator extends EventTarget implements UmbValidator 
 
     // The rules, the document or the value can be another one by now.
     const missing = this.#findOwn().filter((value) => asked.includes(value));
-    // Umbraco adds no second message of the same type, path and body.
-    missing.forEach((value) =>
-      this.validation.messages.addMessage(MANDATORY_MESSAGE_TYPE, pathOf(value), UMB_VALIDATION_EMPTY_LOCALIZATION_KEY),
-    );
+    missing.forEach((value) => this.#speakFor(value));
 
     if (missing.length > 0) {
       throw new Error('A property that is mandatory by a rule is empty.');
     }
   }
 
-  /** The missing values this validator speaks for. */
+  /**
+   * Repeats what an editor said about a value that is still missing, when that is taken away. Umbraco 17.9 does so with
+   * the message an editor left behind when it is back on the screen and has not heard yet that it is mandatory; some
+   * editors, such as tags, then say nothing until the next publish.
+   */
+  #replaceTakenAway(): void {
+    const takenAway = this.#takenAway;
+
+    if (takenAway.size > 0) {
+      this.#takenAway = new Map();
+      this.#findOwn().forEach((value) => {
+        const body = takenAway.get(pathOf(value));
+
+        if (body !== undefined) {
+          this.#speakFor(value, body);
+        }
+      });
+    }
+  }
+
+  /** Adds a message, unless there is one of ours already, whatever its text. */
+  #speakFor(value: PropertyValueRef, body: string = UMB_VALIDATION_EMPTY_LOCALIZATION_KEY): void {
+    const { messages } = this.validation;
+    const path = pathOf(value);
+
+    if (!messages.getNotFilteredMessages().some((message) => message.type === MANDATORY_MESSAGE_TYPE && message.path === path)) {
+      messages.addMessage(MANDATORY_MESSAGE_TYPE, path, body);
+    }
+  }
+
+  /** The missing values this validator speaks for: those without another message. */
   #findOwn(): PropertyValueRef[] {
     // Umbraco's context has no messages any more once it is destroyed.
     const messages = this.validation.messages as MandatoryWhenValidation['messages'] | undefined;
@@ -122,7 +167,7 @@ export class MandatoryWhenValidator extends EventTarget implements UmbValidator 
         .filter(({ type }) => type !== MANDATORY_MESSAGE_TYPE)
         .map(({ path }) => path),
     );
-    return this.#findMissing().filter((value) => !this.#isOnScreen(value) || !others.has(pathOf(value)));
+    return this.#findMissing().filter((value) => !others.has(pathOf(value)));
   }
 }
 

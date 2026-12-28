@@ -42,8 +42,7 @@ type Followed = {
 
 /**
  * Knows which properties are mandatory now by their "mandatory when" conditions. A property on the screen asks with
- * `mandatory` and switches Umbraco's own mandatory on; on a page a validator adds a message for the others, and for one
- * on the screen whose editor says nothing.
+ * `mandatory` and switches Umbraco's own mandatory on; on a page a validator adds a message for those that have none.
  */
 export class MandatoryWhenFeature {
   #cultures: Observable<readonly string[]>;
@@ -71,6 +70,7 @@ export class MandatoryWhenFeature {
     // The messages are about the previous document, even when the rules are the same.
     followed.mandatory = [];
     followed.stopped.clear();
+    followed.validator?.forgetTakenAway();
     followed.validator?.removeSolved();
 
     if (properties.length === 0) {
@@ -94,8 +94,6 @@ export class MandatoryWhenFeature {
 
     return new Observable<boolean>((subscriber) => {
       this.#rendered.set(key, (this.#rendered.get(key) ?? 0) + 1);
-      // Its editor may have left a message, and one is enough.
-      this.#followed.forEach(({ validator }) => validator?.removeSolved());
       const subscription = isMandatoryNow.subscribe(subscriber);
 
       return () => {
@@ -143,10 +141,8 @@ export class MandatoryWhenFeature {
       followed.validator?.disconnect();
       followed.validator =
         validation &&
-        new MandatoryWhenValidator(
-          validation,
-          () => current.mandatory.filter(({ alias, culture }) => isEmptyValue(target.getValue(alias, culture))),
-          (value) => this.#rendered.has(keyIn(target.part, value)),
+        new MandatoryWhenValidator(validation, () =>
+          current.mandatory.filter(({ alias, culture }) => isEmptyValue(target.getValue(alias, culture))),
         );
     }
 

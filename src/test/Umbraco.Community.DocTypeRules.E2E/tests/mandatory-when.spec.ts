@@ -311,7 +311,9 @@ test.describe('on another tab of a page', () => {
   async function openTabbedPage(page: Page, backend: Backend, purpose: string, dataType?: string): Promise<Document> {
     const type = await createButtonType(backend, purpose, { tabs: true, dataType });
     const document = await backend.createPage(purpose, type);
+    const rules = waitForEffectiveRules(page);
     await openDocument(page, document);
+    await rules;
     await toggle(page).click();
     return document;
   }
@@ -331,7 +333,7 @@ test.describe('on another tab of a page', () => {
     backend,
   }) => {
     const document = await openTabbedPage(page, backend, 'must tab');
-    // The toggle works, so the rules had time to arrive: there is nothing to see before the attempt to publish.
+    // The rules are there and the toggle is on, and still there is nothing to see before the attempt to publish.
     await page.waitForTimeout(SETTLE_MS);
     await expect(tabBadge(page, 'Two')).toHaveCount(0);
 
@@ -438,6 +440,34 @@ test.describe('on another tab of a page', () => {
     await expectMandatory(page);
     await expectRequiredMessage(page);
   });
+
+  // The tags editor has said it itself then. Umbraco keeps that while the tab is closed, and 17.9 takes it away when the
+  // tab is opened, after which the editor says nothing.
+  for (const { when, publishes } of [
+    { when: 'when their tab is closed and opened', publishes: false },
+    { when: 'after a refused publish from another tab', publishes: true },
+  ]) {
+    test(`empty tags keep their message ${when}`, async ({ page, backend }) => {
+      const document = await openTabbedPage(page, backend, 'must tags again', await backend.findDataType('Tags'));
+      await openTab(page, 'Two');
+      await expectMandatory(page);
+      await publishRefused(page, backend, document);
+      await publishRefused(page, backend, document);
+      await expectRequiredMessage(page);
+      await openTab(page, 'One');
+      if (publishes) {
+        await publishRefused(page, backend, document);
+      }
+
+      await openTab(page, 'Two');
+      await expectMandatory(page);
+      await expectRequiredMessage(page);
+
+      // The tab that is open has no badge.
+      await openTab(page, 'One');
+      await expect(tabBadge(page, 'Two')).toHaveText('!');
+    });
+  }
 
   // Umbraco's upload editor has no check of its own.
   test('an empty upload field on the screen is marked by a refused publish, until the toggle goes off', async ({

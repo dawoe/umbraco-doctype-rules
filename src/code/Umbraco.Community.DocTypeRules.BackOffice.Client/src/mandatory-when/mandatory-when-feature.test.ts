@@ -310,13 +310,29 @@ describe('mandatory when feature', () => {
       expect(target.messages).toHaveLength(1);
     });
 
-    it('does not count what the server or Umbraco said as its own', async () => {
+    // The page is refused by that message, and one is enough.
+    it.each(['client', 'server'] as const)('gets no message beside a %s message, which it does not count as its own', async (type) => {
       const { target } = missing();
-      target.validation!.messages.addMessage('server', pathOf('buttonText'), 'Refused');
-      await isValid(target);
-      expect(target.messages).toHaveLength(2);
+      target.validation!.messages.addMessage(type, pathOf('buttonText'), 'Pick one');
+      const types: string[] = [];
+      target.validation!.messages.messages.subscribe((messages) => types.push(...messages.map((message) => message.type)));
+
+      expect(await isValid(target)).toBe(false);
+      expect(await isValid(target)).toBe(false);
+
+      // Not for a moment either.
+      expect(new Set(types)).toEqual(new Set([type]));
 
       target.change('buttonText', 'Read more');
+      expect(target.messages.map((message) => message.type)).toEqual([type]);
+    });
+
+    it('loses ours when a message of another comes later', async () => {
+      const { target } = missing();
+      await isValid(target);
+
+      target.validation!.messages.addMessage('server', pathOf('buttonText'), 'Refused');
+      await new Promise<void>((resolve) => queueMicrotask(resolve));
 
       expect(target.messages.map(({ type }) => type)).toEqual(['server']);
     });
@@ -468,15 +484,87 @@ describe('mandatory when feature', () => {
       expect(target.messages).toEqual([expect.objectContaining(own)]);
     });
 
-    it('loses ours when its tab is opened and its editor left a message there', async () => {
-      const { feature, target, field } = shown();
-      target.validation!.messages.addMessage('client', pathOf('buttonText'), 'Pick one');
-      field.leave();
-      await isValid(target);
+    // Umbraco 17.9 does that when the editor is back on the screen, before the editor hears that it is mandatory.
+    describe('whose editor takes its message away', () => {
+      const withEditorMessage = () => {
+        const { feature, target, field } = shown();
+        target.validation!.messages.addMessage('client', pathOf('buttonText'), 'Pick one');
 
-      show(feature);
+        return { feature, target, field };
+      };
+      const takeAway = (target: FakeTarget) =>
+        target.validation!.messages.removeMessagesByTypeAndPath('client', pathOf('buttonText'));
 
-      expect(target.messages.map(({ type }) => type)).toEqual(['client']);
+      it.each([false, true])('gets its text back while it is still empty, also before it is back (%s)', async (isBack) => {
+        const { feature, target, field } = withEditorMessage();
+        field.leave();
+        if (isBack) {
+          show(feature);
+        }
+
+        takeAway(target);
+        await settled();
+
+        const inItsPlace = [expect.objectContaining({ ...own, body: 'Pick one' })];
+        expect(target.messages).toEqual(inItsPlace);
+        expect(await isValid(target)).toBe(false);
+        expect(target.messages).toEqual(inItsPlace);
+
+        target.change('buttonText', 'Read more');
+        expect(target.messages).toEqual([]);
+      });
+
+      it.each([
+        ['is filled', (target: FakeTarget) => target.change('buttonText', 'Read more')],
+        ['is no longer mandatory', (target: FakeTarget) => target.change('toggle', false)],
+        ['has a message of the server', (target: FakeTarget) => target.validation!.messages.addMessage('server', pathOf('buttonText'), 'Refused')],
+      ])('gets nothing when it %s', async (_, change) => {
+        const { target } = withEditorMessage();
+
+        takeAway(target);
+        change(target);
+        await settled();
+
+        expect(target.messages.map(({ type }) => type)).not.toContain(MANDATORY_MESSAGE_TYPE);
+      });
+
+      it('gets nothing when Umbraco resets the validation, or another document comes', async () => {
+        const { target } = withEditorMessage();
+        target.validation!.reset();
+        await settled();
+        expect(target.messages).toEqual([]);
+
+        const next = withEditorMessage();
+        takeAway(next.target);
+        apply(next.feature, buttonText, next.target);
+        await settled();
+        expect(next.target.messages).toEqual([]);
+      });
+
+      it('gets nothing for the message of another property', async () => {
+        const { target } = withEditorMessage();
+        target.validation!.messages.addMessage('client', pathOf('summary'), 'Too long');
+
+        target.validation!.messages.removeMessagesByTypeAndPath('client', pathOf('summary'));
+        await settled();
+
+        expect(target.messages.map(({ type }) => type)).toEqual(['client']);
+      });
+
+      it('does not go back and forth with an editor that has a text of its own', async () => {
+        const { target } = withEditorMessage();
+        let changes = 0;
+        takeAway(target);
+        await settled();
+        target.validation!.messages.messages.subscribe(() => changes++);
+
+        target.validation!.messages.addMessage('client', pathOf('buttonText'), 'Pick one');
+        await new Promise((resolve) => setTimeout(resolve));
+
+        expect(target.messages.map(({ type }) => type)).toEqual(['client']);
+        // What is there, the editor's message, and ours that goes.
+        expect(changes).toBe(3);
+      });
     });
 
     it.each([
