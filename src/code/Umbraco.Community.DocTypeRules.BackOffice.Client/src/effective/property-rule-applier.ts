@@ -3,6 +3,7 @@ import type { UmbVariantPropertyGuardManager } from '@umbraco-cms/backoffice/pro
 import type { UmbValidationContext } from '@umbraco-cms/backoffice/validation';
 import { UmbVariantId } from '@umbraco-cms/backoffice/variant';
 import type { EffectiveRules } from '../rules/types.js';
+import { handleRemovedContainerRejections, markContainerRemoved } from './removed-container-rejections.js';
 
 /** How long properties stay away at most while the rules load. */
 export const RULES_WAIT_LIMIT_MS = 3000;
@@ -18,9 +19,26 @@ export interface PropertyRuleApplierTarget {
   readonly validation: UmbValidationContext | undefined;
 }
 
+/** The tabs and groups a feature wants to be gone. */
+type ContainerRequest = {
+  containerKeys: string[];
+  /** Gone once it was called: it runs once per request. */
+  onUnsupported?: () => void;
+};
+
+/** A wanted tab or group as it was when the structure last had it. */
+type KnownContainer = {
+  contentType: string;
+  /** Its own id and those of the groups in it. */
+  ids: string[];
+};
+
 const PREFIX = 'DocTypeRules.';
 const LOADING = 'Loading';
 const LOADING_UNIQUE = PREFIX + LOADING;
+
+/** Whether the console was told that this Umbraco version cannot remove tabs and groups; once per page is enough. */
+let isUnsupportedReported = false;
 
 /** The start of the path of a property value, as Umbraco's `UmbDataPathPropertyValueQuery` writes it. */
 const VALUE_PATH =
@@ -32,13 +50,18 @@ const VALUE_PATH =
  * belongs here too.
  *
  * It keeps no list of what it added, because Umbraco clears the guards when another document loads: a feature calls
- * `set` again when it gets the rules of that document.
+ * `set` again when it gets the rules of that document. It does remember the tabs and groups it removes, because the
+ * structure no longer tells which groups were in them.
  */
 export class PropertyRuleApplier {
   #target: PropertyRuleApplierTarget;
   #rules: EffectiveRules | undefined;
   #state: 'idle' | 'holding' | 'limitReached' | 'destroyed' = 'idle';
   #timer: ReturnType<typeof setTimeout> | undefined;
+  #containerRequests = new Map<string, ContainerRequest>();
+  #knownContainers = new Map<string, KnownContainer>();
+  #pendingRemovals = new Set<string>();
+  #structureSubscription: { unsubscribe(): void } | undefined;
 
   constructor(target: PropertyRuleApplierTarget) {
     this.#target = target;
@@ -46,9 +69,7 @@ export class PropertyRuleApplier {
 
   /** Replaces all decisions of the feature. A property that cannot be hidden stays visible, whatever is decided. */
   set(feature: string, decisions: PropertyRuleDecision[]): void {
-    if (!feature || feature.includes('.') || feature === LOADING) {
-      throw new Error(`Doctype Rules: "${feature}" is not a valid feature name.`);
-    }
+    checkFeatureName(feature);
 
     if (this.#state === 'destroyed') {
       return;
@@ -61,6 +82,26 @@ export class PropertyRuleApplier {
     const newlyHidden = this.#replace(propertyViewGuard, feature, hidden);
     this.#replace(propertyWriteGuard, feature, readOnly);
     this.#removeClientMessages(newlyHidden);
+  }
+
+  /**
+   * Replaces the tabs and groups the feature removes from the editor. Their properties are hidden at once, and stay
+   * hidden when the removal fails. One that holds a property that cannot be hidden stays as it is. With `[]` the
+   * properties are no longer hidden; what was removed comes back when Umbraco loads the structure again.
+   *
+   * `onUnsupported` runs at most once per call, when this Umbraco version cannot remove a tab or group.
+   */
+  removeContainers(feature: string, containerKeys: string[], options: { onUnsupported?: () => void } = {}): void {
+    checkFeatureName(feature);
+
+    if (this.#state === 'destroyed') {
+      return;
+    }
+
+    this.#containerRequests.set(feature, { containerKeys, onUnsupported: options.onUnsupported });
+    // Compositions load later, and a structure that loads again has everything back.
+    this.#structureSubscription ??= this.#target.structure.contentTypes.subscribe(() => this.#applyContainers());
+    this.#applyContainers();
   }
 
   /**
@@ -102,6 +143,9 @@ export class PropertyRuleApplier {
    */
   destroy(): void {
     this.#stopWaiting('destroyed');
+    this.#structureSubscription?.unsubscribe();
+    // A removal that still waits for the structure finds nothing to do.
+    this.#containerRequests.clear();
   }
 
   #stopWaiting(state: 'idle' | 'destroyed'): void {
@@ -116,6 +160,117 @@ export class PropertyRuleApplier {
 
   #canHide(propertyKey: string): boolean {
     return this.#rules?.properties[propertyKey]?.canHide !== false;
+  }
+
+  /** Hides the properties of the wanted tabs and groups, and starts the removal of those the structure has. */
+  #applyContainers(): void {
+    this.#updateKnownContainers();
+
+    for (const [feature, { containerKeys }] of this.#containerRequests) {
+      const decisions = containerKeys
+        .flatMap((key) => this.#findHideable(key)?.properties ?? [])
+        .map(({ unique }) => ({ propertyKey: unique, view: false as const }));
+
+      // The slash keeps these apart from the decisions of `set`.
+      this.#removeClientMessages(this.#replace(this.#target.propertyViewGuard, `${feature}/containers`, decisions));
+    }
+
+    for (const key of this.#wantedContainers()) {
+      if (this.#findHideable(key)?.isPresent) {
+        void this.#removeContainer(key);
+      }
+    }
+  }
+
+  #wantedContainers(): Set<string> {
+    return new Set([...this.#containerRequests.values()].flatMap(({ containerKeys }) => containerKeys));
+  }
+
+  #updateKnownContainers(): void {
+    const contentTypes = this.#target.structure.getContentTypes();
+    const wanted = this.#wantedContainers();
+
+    for (const [key, { contentType }] of this.#knownContainers) {
+      // Not when only unwanted: the same document type can be opened again, and Umbraco then keeps the structure.
+      if (!wanted.has(key) && !contentTypes.some(({ unique }) => unique === contentType)) {
+        this.#knownContainers.delete(key);
+      }
+    }
+
+    for (const { unique, containers } of contentTypes) {
+      for (const { id } of containers.filter((container) => wanted.has(container.id))) {
+        const groups = containers.filter(({ parent }) => parent?.id === id);
+        this.#knownContainers.set(id, { contentType: unique, ids: [id, ...groups.map((group) => group.id)] });
+      }
+    }
+  }
+
+  /** The tab or group with its properties; `undefined` when it is not known or holds a property that cannot be hidden. */
+  #findHideable(key: string) {
+    const known = this.#knownContainers.get(key);
+    const contentType = this.#target.structure.getContentTypes().find(({ unique }) => unique === known?.contentType);
+
+    if (!known || !contentType) {
+      return undefined;
+    }
+
+    const properties = contentType.properties.filter(({ container }) => container && known.ids.includes(container.id));
+
+    return properties.every(({ unique }) => this.#canHide(unique))
+      ? { ...known, properties, isPresent: contentType.containers.some(({ id }) => id === key) }
+      : undefined;
+  }
+
+  /** Removes the tab or group once the structure has loaded, if it is then still there and still wanted. */
+  async #removeContainer(key: string): Promise<void> {
+    if (this.#pendingRemovals.has(key)) {
+      return;
+    }
+
+    this.#pendingRemovals.add(key);
+
+    try {
+      const { structure } = this.#target;
+      // When it fails to load, Umbraco refuses every change; the properties are hidden already.
+      const isLoaded = await structure.whenLoaded().then(
+        () => true,
+        () => false,
+      );
+      const container = isLoaded && this.#wantedContainers().has(key) ? this.#findHideable(key) : undefined;
+
+      if (!container?.isPresent) {
+        return;
+      }
+
+      if (typeof structure.removeContainer !== 'function') {
+        this.#reportUnsupported(key);
+        return;
+      }
+
+      await structure.removeContainer(container.contentType, key, { preventRemovingProperties: true });
+      handleRemovedContainerRejections();
+      container.ids.forEach((id) => markContainerRemoved(id));
+    } catch (error) {
+      // It does not mean that this version cannot do it: Umbraco also throws while another document loads.
+      console.error('Doctype Rules: a tab or group could not be removed. Its properties are hidden.', error);
+    } finally {
+      this.#pendingRemovals.delete(key);
+    }
+  }
+
+  #reportUnsupported(key: string): void {
+    if (!isUnsupportedReported) {
+      isUnsupportedReported = true;
+      console.error('Doctype Rules: this Umbraco version cannot remove tabs and groups. Their properties are hidden.');
+    }
+
+    for (const request of this.#containerRequests.values()) {
+      if (request.containerKeys.includes(key)) {
+        const { onUnsupported } = request;
+        request.onUnsupported = undefined;
+        onUnsupported?.();
+      }
+    }
   }
 
   /** Makes the feature's rules on the guard those of the decisions. Returns the decisions that were not there yet. */
@@ -182,5 +337,12 @@ export class PropertyRuleApplier {
       .map((message) => message.path);
 
     new Set(paths).forEach((path) => messages.removeMessagesByTypeAndPath('client', path));
+  }
+}
+
+/** Two features must not get uniques that overlap. */
+function checkFeatureName(feature: string): void {
+  if (!feature || feature.includes('.') || feature.includes('/') || feature === LOADING) {
+    throw new Error(`Doctype Rules: "${feature}" is not a valid feature name.`);
   }
 }
