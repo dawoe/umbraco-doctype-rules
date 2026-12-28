@@ -163,6 +163,31 @@ internal sealed class RuleModelMapperTests
     }
 
     /// <summary>
+    /// What is hidden and read-only is carried to the effective model, and left out when off.
+    /// </summary>
+    [Test]
+    public void Hidden_and_read_only_map_to_the_effective_model()
+    {
+        var on = Guid.NewGuid();
+        var off = Guid.NewGuid();
+        var rules = new EffectiveRules(
+            Guid.NewGuid(),
+            new DocumentRules(),
+            new() { [on] = new() { Hidden = true, ReadOnly = true }, [off] = new() },
+            new() { [on] = new() { Hidden = true }, [off] = new() });
+
+        EffectiveRulesModel model = RuleModelMapper.ToModel(rules);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(JsonSerializer.Serialize(model.Properties[on]), Is.EqualTo("""{"Hidden":true,"ReadOnly":true}"""));
+            Assert.That(JsonSerializer.Serialize(model.Containers[on]), Is.EqualTo("""{"Hidden":true}"""));
+            Assert.That(JsonSerializer.Serialize(model.Properties[off]), Is.EqualTo("{}"));
+            Assert.That(JsonSerializer.Serialize(model.Containers[off]), Is.EqualTo("{}"));
+        });
+    }
+
+    /// <summary>
     /// The user group lists are kept from request to response.
     /// </summary>
     [Test]

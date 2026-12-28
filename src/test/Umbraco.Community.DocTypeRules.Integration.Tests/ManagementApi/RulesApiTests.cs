@@ -2,7 +2,10 @@
 
 using System.Globalization;
 using System.Net;
+using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 using Swashbuckle.AspNetCore.Swagger;
@@ -10,6 +13,7 @@ using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Community.DocTypeRules.BackOffice.Controllers;
+using Umbraco.Community.DocTypeRules.BackOffice.Models;
 using Umbraco.Community.DocTypeRules.Core;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
@@ -599,6 +603,52 @@ internal sealed class RulesApiTests : RulesApiTestBase<GetRulesController>
                     schema.Properties?.ContainsKey("canHide") ?? false,
                     Is.EqualTo(section == "EffectivePropertyRulesModel"),
                     section);
+            }
+        });
+    }
+
+    /// <summary>
+    /// The effective rules leave <c>hidden</c> and <c>readOnly</c> out when off, so the OpenAPI document does not require
+    /// them.
+    /// </summary>
+    [Test]
+    public void Hidden_and_readOnly_are_optional_in_the_openapi_document()
+    {
+        OpenApiDocument document = this.GetRequiredService<ISwaggerProvider>().GetSwagger(DocTypeRulesConstants.ApiName);
+        IOpenApiSchema property = document.Components!.Schemas!["EffectivePropertyRulesModel"];
+        IOpenApiSchema container = document.Components.Schemas["EffectiveContainerRulesModel"];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(property.Properties!.Keys, Is.SupersetOf(new[] { "hidden", "readOnly" }));
+            Assert.That(container.Properties!.Keys, Has.Member("hidden"));
+            Assert.That(property.Required ?? new HashSet<string>(), Has.No.Member("hidden").And.No.Member("readOnly"));
+            Assert.That(container.Required ?? new HashSet<string>(), Has.No.Member("hidden").And.No.Member("readOnly"));
+        });
+    }
+
+    /// <summary>
+    /// Every model with a member that is left out when off has it optional in the OpenAPI document. A model that is
+    /// missing from the list of the document filter fails here.
+    /// </summary>
+    [Test]
+    public void Members_that_are_left_out_when_off_are_optional_in_the_openapi_document()
+    {
+        OpenApiDocument document = this.GetRequiredService<ISwaggerProvider>().GetSwagger(DocTypeRulesConstants.ApiName);
+        var members = typeof(RuleSetModel).Assembly.GetTypes()
+            .Where(type => type.Namespace == typeof(RuleSetModel).Namespace)
+            .SelectMany(type => type.GetProperties()
+                .Where(p => p.GetCustomAttribute<JsonIgnoreAttribute>()?.Condition == JsonIgnoreCondition.WhenWritingDefault)
+                .Select(p => (Model: type.Name, Member: JsonNamingPolicy.CamelCase.ConvertName(p.Name))))
+            .ToArray();
+
+        Assert.That(members, Is.Not.Empty);
+        Assert.Multiple(() =>
+        {
+            foreach ((string model, string member) in members)
+            {
+                IOpenApiSchema schema = document.Components!.Schemas![model];
+                Assert.That(schema.Required ?? new HashSet<string>(), Has.No.Member(member), model);
             }
         });
     }

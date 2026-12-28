@@ -81,10 +81,16 @@ internal static class RuleModelMapper
         Document = ToModel(rules.Document),
         Properties = rules.Properties.ToDictionary(
             pair => pair.Key,
-            pair => new EffectivePropertyRulesModel { CanHide = pair.Value.CanHide, Extra = pair.Value.Extra }),
+            pair => new EffectivePropertyRulesModel
+            {
+                CanHide = pair.Value.CanHide,
+                Hidden = pair.Value.Hidden,
+                ReadOnly = pair.Value.ReadOnly,
+                Extra = pair.Value.Extra,
+            }),
         Containers = rules.Containers.ToDictionary(
             pair => pair.Key,
-            pair => new EffectiveContainerRulesModel { Extra = pair.Value.Extra }),
+            pair => new EffectiveContainerRulesModel { Hidden = pair.Value.Hidden, Extra = pair.Value.Extra }),
     };
 
     private static DocumentRulesModel ToModel(DocumentRules rules) => new()
