@@ -112,6 +112,15 @@ export function comparisonChoices(kind: TriggerKind): ComparisonChoice[] {
   return comparisonsOf(kind).map((comparison) => ({ key: comparison, label: labels[comparison], comparison }));
 }
 
+/** What "Is" shows. Without a known kind that is only the comparison the condition has, to be shown and not changed. */
+export function shownChoices(kind: TriggerKind | undefined, { comparison }: ConditionDraft): ComparisonChoice[] {
+  if (kind) {
+    return comparisonChoices(kind);
+  }
+
+  return comparison ? [{ key: comparison, label: labels[comparison], comparison }] : [];
+}
+
 /** The choice a condition stands for; `undefined` when the kind has none for it. */
 export function choiceOf(kind: TriggerKind, condition: ConditionDraft | undefined): ComparisonChoice | undefined {
   return comparisonChoices(kind).find(
@@ -159,7 +168,7 @@ function toOption(item: unknown): TriggerOption[] {
   return typeof value === 'string' && value ? [{ value, label: typeof name === 'string' && name ? name : value }] : [];
 }
 
-/** Another trigger. Whether the comparison and the value stay is decided by `fitToKind`, when its kind is known. */
+/** Another trigger. Whether the comparison and the value stay is decided by `fitToTrigger`, when its kind is known. */
 export function chooseTrigger(draft: ConditionDraft | undefined, trigger: string): ConditionDraft {
   return draft?.kind ? { ...draft, trigger } : { trigger };
 }
@@ -167,6 +176,18 @@ export function chooseTrigger(draft: ConditionDraft | undefined, trigger: string
 /** The draft with the kind of its trigger. A comparison and value that were chosen for another kind are dropped. */
 export function fitToKind(draft: ConditionDraft, kind: TriggerKind): ConditionDraft {
   return draft.kind && draft.kind !== kind ? { trigger: draft.trigger, kind } : { ...draft, kind };
+}
+
+/** The draft after another trigger was chosen. Of the same kind, it also loses an option the new trigger does not have. */
+export function fitToTrigger(
+  draft: ConditionDraft,
+  kind: TriggerKind,
+  dataTypeValues: Array<{ alias: string; value?: unknown }> | undefined,
+): ConditionDraft {
+  const fitted = fitToKind(draft, kind);
+  const gone = kind === 'list' && optionsOf(dataTypeValues, fitted.value).some(({ missing }) => missing);
+
+  return gone ? { ...fitted, value: undefined } : fitted;
 }
 
 /** Another comparison; the value stays when this one needs a value too. */
@@ -192,4 +213,31 @@ export function completeCondition(draft: ConditionDraft | undefined): StoredCond
   }
 
   return { trigger, comparison, value };
+}
+
+/**
+ * The localization key of the hint that what the box shows is not what the rules have; `undefined` when they agree or
+ * the condition is complete, because a complete one is written at once. `kind` is that of the trigger in the draft,
+ * `undefined` while it is not known.
+ */
+export function incompleteHint(
+  draft: ConditionDraft | undefined,
+  stored: StoredCondition | undefined,
+  kind: TriggerKind | undefined,
+): string | undefined {
+  const complete = !!kind && draft?.kind === kind && !!completeCondition(draft);
+
+  if (!draft || complete || isSame(draft, stored)) {
+    return undefined;
+  }
+
+  return stored ? 'docTypeRules_showWhenIncomplete' : 'docTypeRules_showWhenIncompleteNew';
+}
+
+function isSame(draft: ConditionDraft, stored: StoredCondition | undefined): boolean {
+  return (
+    draft.trigger === stored?.trigger &&
+    draft.comparison === stored.comparison &&
+    (draft.value ?? '') === (stored.value ?? '')
+  );
 }

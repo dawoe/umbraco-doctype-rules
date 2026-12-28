@@ -63,5 +63,7 @@ export default {
     showWhenNotContains: 'does not contain',
     showWhenIsEmpty: 'is empty',
     showWhenIsNotEmpty: 'is not empty',
+    showWhenIncomplete: 'This rule is not complete. Until it is, the rule that was set before stays.',
+    showWhenIncompleteNew: 'This rule is not complete, so nothing is set yet.',
   },
 } as UmbLocalizationDictionary;

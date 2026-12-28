@@ -9,8 +9,11 @@ import {
   comparisonChoices,
   completeCondition,
   fitToKind,
+  fitToTrigger,
+  incompleteHint,
   optionsOf,
   readShowWhen,
+  shownChoices,
   triggerCandidates,
   triggerProperties,
   valueInputOf,
@@ -284,6 +287,84 @@ describe('editing a condition', () => {
       comparison: 'equals',
       value: 'false',
     });
+  });
+});
+
+describe('shownChoices', () => {
+  it('gives the choices of a known kind', () => {
+    expect(shownChoices('list', { trigger: 'a', comparison: 'isEmpty' })).toEqual(comparisonChoices('list'));
+  });
+
+  it('still gives the stored comparison when the kind is not known, as for a deleted trigger', () => {
+    expect(shownChoices(undefined, { trigger: 'gone', comparison: 'notEquals', value: 'a' })).toEqual([
+      { key: 'notEquals', label: 'docTypeRules_showWhenNotEquals', comparison: 'notEquals' },
+    ]);
+    expect(shownChoices(undefined, { trigger: 'gone' })).toEqual([]);
+  });
+});
+
+describe('fitToTrigger', () => {
+  const chosen = { trigger: 'b', comparison: 'contains', value: 'red', kind: 'list' } as const;
+  const items = (...value: string[]) => [{ alias: 'items', value }];
+
+  it('keeps the value when the options of the new trigger have it', () => {
+    expect(fitToTrigger(chosen, 'list', items('blue', 'red'))).toEqual(chosen);
+  });
+
+  it('clears the value when they do not, and keeps the comparison', () => {
+    const fitted = fitToTrigger(chosen, 'list', items('blue'));
+
+    expect(fitted).toMatchObject({ trigger: 'b', comparison: 'contains', kind: 'list' });
+    expect(fitted.value).toBeUndefined();
+  });
+
+  it('keeps the value for a list without options, as for tags', () => {
+    expect(fitToTrigger(chosen, 'list', [])).toEqual(chosen);
+  });
+
+  it('leaves the options of a text trigger out of it', () => {
+    const text = { ...chosen, comparison: 'equals', kind: 'text' } as const;
+
+    expect(fitToTrigger(text, 'text', items('blue'))).toEqual(text);
+  });
+
+  it('drops the comparison and the value for another kind', () => {
+    expect(fitToTrigger(chosen, 'text', items('red'))).toEqual({ trigger: 'b', kind: 'text' });
+  });
+});
+
+describe('incompleteHint', () => {
+  const stored: StoredCondition = { trigger: 'a', comparison: 'equals', value: 'abc' };
+  const draft = { ...stored, kind: 'text' } as const;
+  const keepsOld = 'docTypeRules_showWhenIncomplete';
+  const nothingSet = 'docTypeRules_showWhenIncompleteNew';
+
+  it('is not there for a complete condition', () => {
+    expect(incompleteHint(draft, stored, 'text')).toBeUndefined();
+    expect(incompleteHint({ ...draft, value: 'new' }, stored, 'text')).toBeUndefined();
+    expect(incompleteHint(draft, undefined, 'text')).toBeUndefined();
+  });
+
+  it('is not there for a stored rule that was not touched, also when it no longer fits or its trigger is gone', () => {
+    expect(incompleteHint(stored, stored, undefined)).toBeUndefined();
+    expect(incompleteHint({ ...stored, kind: 'list' }, stored, 'list')).toBeUndefined();
+  });
+
+  it('is not there when nothing is chosen', () => {
+    expect(incompleteHint(undefined, undefined, undefined)).toBeUndefined();
+  });
+
+  it('is there for a trigger without a comparison', () => {
+    expect(incompleteHint({ trigger: 'b', kind: 'number' }, undefined, 'number')).toBe(nothingSet);
+    expect(incompleteHint({ trigger: 'b', kind: 'number' }, stored, 'number')).toBe(keepsOld);
+  });
+
+  it('is there when the value of a stored rule is cleared', () => {
+    expect(incompleteHint({ ...draft, value: '' }, stored, 'text')).toBe(keepsOld);
+  });
+
+  it('is there while the kind of a new trigger is not known, because nothing is written yet', () => {
+    expect(incompleteHint({ ...draft, trigger: 'b' }, stored, undefined)).toBe(keepsOld);
   });
 });
 

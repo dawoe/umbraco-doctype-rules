@@ -116,6 +116,8 @@ describe('entry point', () => {
       'showWhenNotContains',
       'showWhenIsEmpty',
       'showWhenIsNotEmpty',
+      'showWhenIncomplete',
+      'showWhenIncompleteNew',
     ]);
     expect(en.docTypeRules.notAvailableMandatory).toBe('Not available for a mandatory property.');
   });

@@ -25,8 +25,11 @@ import {
   comparisonChoices,
   completeCondition,
   fitToKind,
+  fitToTrigger,
+  incompleteHint,
   optionsOf,
   readShowWhen,
+  shownChoices,
   triggerCandidates,
   triggerProperties,
   valueInputOf,
@@ -166,7 +169,10 @@ export class DocTypeRulesShowWhenEditorElement extends UmbLitElement implements 
       return;
     }
 
-    this._draft = fitToKind(this._draft, triggerKindOf(dataType.editorAlias));
+    const kind = triggerKindOf(dataType.editorAlias);
+    this._draft = this.#triggerChanged
+      ? fitToTrigger(this._draft, kind, dataType.values)
+      : fitToKind(this._draft, kind);
 
     if (this.#triggerChanged) {
       this.#triggerChanged = false;
@@ -267,8 +273,8 @@ export class DocTypeRulesShowWhenEditorElement extends UmbLitElement implements 
 
   #renderComparison(draft: ConditionDraft, kind: TriggerKind | undefined, disabled: boolean) {
     const label = this.localize.term('docTypeRules_showWhenIs');
-    const selected = kind && choiceOf(kind, draft)?.key;
-    const options = (kind ? comparisonChoices(kind) : []).map((choice) => ({
+    const selected = kind ? choiceOf(kind, draft)?.key : draft.comparison;
+    const options = shownChoices(kind, draft).map((choice) => ({
       value: choice.key,
       name: this.localize.term(choice.label),
       selected: choice.key === selected,
@@ -341,13 +347,16 @@ export class DocTypeRulesShowWhenEditorElement extends UmbLitElement implements 
     const kind = dataType && triggerKindOf(dataType.editorAlias);
     const disabled = !kind || !available;
 
-    // New elements for another trigger: a native select that was used does not follow options that change under it.
+    const hint = incompleteHint(draft, this._stored, kind);
+
+    // New elements for another trigger or kind: a native select that was used does not follow options that change under it.
     return html`${this.#renderTrigger(candidates, available)}
     ${repeat(
       draft ? [draft] : [],
-      ({ trigger }) => trigger,
+      ({ trigger }) => `${trigger}|${kind}`,
       (item) => html`${this.#renderComparison(item, kind, disabled)} ${this.#renderValue(item, kind, disabled)}`,
     )}
+    ${hint ? html`<p data-mark="dtr-show-when-incomplete">${this.localize.term(hint)}</p>` : nothing}
     ${this._stored
       ? html`<uui-button
           data-mark="dtr-show-when-remove"
