@@ -2,6 +2,7 @@
 
 using System.Text.Json;
 using Umbraco.Community.DocTypeRules.BackOffice.Models;
+using Umbraco.Community.DocTypeRules.Core.Conditions;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 
 namespace Umbraco.Community.DocTypeRules.BackOffice.Tests;
@@ -241,6 +242,58 @@ internal sealed class RuleModelMapperTests
         {
             Assert.That(rules.Properties[property].ShowWhen?.Select(c => (c.Trigger, c.Comparison, c.Value)), Is.EqualTo(expected));
             Assert.That(response.ShowWhen?.Select(c => (c.Trigger, c.Comparison, c.Value)), Is.EqualTo(expected));
+        });
+    }
+
+    /// <summary>
+    /// The resolved conditions of the effective rules map member for member; none stays none.
+    /// </summary>
+    [Test]
+    public void Effective_ShowWhen_maps_member_for_member()
+    {
+        var conditional = Guid.NewGuid();
+        var plain = Guid.NewGuid();
+        var rules = new EffectiveRules(
+            Guid.NewGuid(),
+            new DocumentRules(),
+            new()
+            {
+                [conditional] = new()
+                {
+                    ShowWhen =
+                    [
+                        new()
+                        {
+                            TriggerAlias = "a",
+                            Kind = TriggerKind.Number,
+                            Comparison = ConditionComparison.NotEquals,
+                            Value = "1",
+                            VariesByCulture = true,
+                        },
+                        new()
+                        {
+                            TriggerAlias = "b",
+                            Kind = TriggerKind.Other,
+                            Comparison = ConditionComparison.IsEmpty,
+                            TriggerVariesByCulture = true,
+                        },
+                    ],
+                },
+                [plain] = new(),
+            },
+            []);
+
+        EffectiveRulesModel model = RuleModelMapper.ToModel(rules);
+
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                JsonSerializer.Serialize(model.Properties[conditional], web),
+                Is.EqualTo(
+                    """{"showWhen":[{"triggerAlias":"a","kind":"number","comparison":"notEquals","value":"1","variesByCulture":true},"""
+                    + """{"triggerAlias":"b","kind":"other","comparison":"isEmpty","triggerVariesByCulture":true}]}"""));
+            Assert.That(model.Properties[plain].ShowWhen, Is.Null);
         });
     }
 }

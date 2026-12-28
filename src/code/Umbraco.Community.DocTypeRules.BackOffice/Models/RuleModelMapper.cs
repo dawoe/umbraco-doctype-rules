@@ -1,5 +1,6 @@
 // Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Umbraco.Community.DocTypeRules.Core.Conditions;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 
 namespace Umbraco.Community.DocTypeRules.BackOffice.Models;
@@ -80,10 +81,25 @@ internal static class RuleModelMapper
         Document = ToModel(rules.Document),
         Properties = rules.Properties.ToDictionary(
             pair => pair.Key,
-            pair => new EffectivePropertyRulesModel { CanHide = pair.Value.CanHide, Extra = pair.Value.Extra }),
+            pair => new EffectivePropertyRulesModel
+            {
+                CanHide = pair.Value.CanHide,
+                ShowWhen = pair.Value.ShowWhen?.ConvertAll(ToModel),
+                Extra = pair.Value.Extra,
+            }),
         Containers = rules.Containers.ToDictionary(
             pair => pair.Key,
             pair => new EffectiveContainerRulesModel { Extra = pair.Value.Extra }),
+    };
+
+    private static EffectiveConditionModel ToModel(EffectiveCondition condition) => new()
+    {
+        TriggerAlias = condition.TriggerAlias,
+        Kind = condition.Kind,
+        Comparison = condition.Comparison,
+        Value = condition.Value,
+        VariesByCulture = condition.VariesByCulture,
+        TriggerVariesByCulture = condition.TriggerVariesByCulture,
     };
 
     private static DocumentRulesModel ToModel(DocumentRules rules) => new()

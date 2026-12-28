@@ -6,8 +6,10 @@ using Moq;
 using Umbraco.Cms.Core.Events;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Notifications;
+using Umbraco.Cms.Core.Services;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
+using static Umbraco.Community.DocTypeRules.Infrastructure.Tests.Conditions.ConditionTestTypes;
 
 namespace Umbraco.Community.DocTypeRules.Infrastructure.Tests.Rules;
 
@@ -26,7 +28,7 @@ internal sealed class ContentTypeHandlerTests
         store
             .Setup(s => s.GetManyAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("boom"));
-        var handler = new ContentTypeSavedHandler(store.Object, NullLogger<ContentTypeSavedHandler>.Instance);
+        var handler = new ContentTypeSavedHandler(store.Object, Mock.Of<IContentTypeService>(), NullLogger<ContentTypeSavedHandler>.Instance);
         var notification = new ContentTypeSavedNotification(Mock.Of<IContentType>(t => t.Key == Guid.NewGuid()), new EventMessages());
 
         Assert.DoesNotThrowAsync(() => handler.HandleAsync(notification, CancellationToken.None));
@@ -49,8 +51,8 @@ internal sealed class ContentTypeHandlerTests
         store
             .Setup(s => s.SaveAsync(first, It.IsAny<DocTypeRuleSet>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("boom"));
-        var handler = new ContentTypeSavedHandler(store.Object, NullLogger<ContentTypeSavedHandler>.Instance);
-        var notification = new ContentTypeSavedNotification([Type(first), Type(second)], new EventMessages());
+        var handler = new ContentTypeSavedHandler(store.Object, Mock.Of<IContentTypeService>(), NullLogger<ContentTypeSavedHandler>.Instance);
+        var notification = new ContentTypeSavedNotification([Bare(first), Bare(second)], new EventMessages());
 
         await handler.HandleAsync(notification, CancellationToken.None);
 
@@ -169,6 +171,144 @@ internal sealed class ContentTypeHandlerTests
         VerifyLogged(logger, LogLevel.Error, boundary);
     }
 
+    /// <summary>
+    /// A condition on a property that is no longer on the type is removed, and that is logged.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_condition_on_a_removed_trigger_is_removed_and_logged()
+    {
+        ContentType type = Type("page");
+        PropertyType property = Add(type, "b");
+        var store = StoreOf(new() { [type.Key] = Conditional(property.Key, Guid.NewGuid()) });
+        var logger = new Mock<ILogger<ContentTypeSavedHandler>>();
+
+        await Saved(store, logger.Object, [type], type);
+
+        store.Verify(
+            s => s.SaveAsync(type.Key, It.Is<DocTypeRuleSet>(r => r.Properties[property.Key].ShowWhen == null), It.IsAny<CancellationToken>()),
+            Times.Once);
+        logger.Verify(
+            l => l.Log(
+                LogLevel.Warning,
+                It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((state, _) => state!.ToString() ==
+                    $"Doctype Rules: removed \"show only when\" from property {property.Key} of document type {type.Key}: the property it depended on is gone."),
+                It.IsAny<Exception?>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+    }
+
+    /// <summary>
+    /// A trigger that is removed from a composition takes the conditions on the types that use it with it.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_trigger_removed_from_a_composition_is_removed_from_the_types_that_use_it()
+    {
+        ContentType composition = Type("seo");
+        ContentType type = Type("page");
+        PropertyType property = Add(type, "b");
+        Assert.That(type.AddContentType(composition), Is.True);
+        var store = StoreOf(new() { [type.Key] = Conditional(property.Key, Guid.NewGuid()) });
+
+        await Saved(store, NullLogger<ContentTypeSavedHandler>.Instance, [composition, type, Type("other")], composition);
+
+        store.Verify(
+            s => s.SaveAsync(type.Key, It.Is<DocTypeRuleSet>(r => r.Properties[property.Key].ShowWhen == null), It.IsAny<CancellationToken>()),
+            Times.Once);
+        store.Verify(s => s.SaveAsync(It.IsAny<Guid>(), It.IsAny<DocTypeRuleSet>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// A condition whose trigger is still there, on the type or on a composition, stays, and nothing is written. The
+    /// rules of the properties of a type that only uses the saved one are not pruned.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_condition_whose_trigger_exists_is_kept()
+    {
+        ContentType composition = Type("seo");
+        PropertyType trigger = Add(composition, "a");
+        ContentType type = Type("page");
+        PropertyType property = Add(type, "b");
+        Assert.That(type.AddContentType(composition), Is.True);
+        DocTypeRuleSet rules = Conditional(property.Key, trigger.Key);
+        rules.Properties[property.Key].ShowWhen!.Add(null!);
+        rules.Properties[Guid.NewGuid()] = new PropertyRules();
+        var store = StoreOf(new() { [type.Key] = rules });
+
+        await Saved(store, NullLogger<ContentTypeSavedHandler>.Instance, [composition, type], composition);
+
+        store.Verify(s => s.SaveAsync(It.IsAny<Guid>(), It.IsAny<DocTypeRuleSet>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>
+    /// When the other document types cannot be read, the saved ones are still pruned.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_failing_read_of_the_document_types_does_not_stop_the_prune()
+    {
+        ContentType type = Type("page");
+        PropertyType property = Add(type, "b");
+        DocTypeRuleSet rules = Conditional(property.Key, Guid.NewGuid());
+        var gone = Guid.NewGuid();
+        rules.Properties[gone] = new PropertyRules();
+        var store = StoreOf(new() { [type.Key] = rules });
+        var contentTypes = new Mock<IContentTypeService>();
+        contentTypes.Setup(s => s.GetAll()).Throws(new InvalidOperationException("boom"));
+        var logger = new Mock<ILogger<ContentTypeSavedHandler>>();
+        var handler = new ContentTypeSavedHandler(store.Object, contentTypes.Object, logger.Object);
+
+        await handler.HandleAsync(new ContentTypeSavedNotification(type, new EventMessages()), CancellationToken.None);
+
+        store.Verify(
+            s => s.SaveAsync(
+                type.Key,
+                It.Is<DocTypeRuleSet>(r => !r.Properties.ContainsKey(gone) && r.Properties[property.Key].ShowWhen == null),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+        logger.Verify(
+            l => l.Log(
+                LogLevel.Error,
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.IsAny<Exception?>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+    }
+
+    private static Mock<IDocTypeRulesStore> StoreOf(Dictionary<Guid, DocTypeRuleSet> rules)
+    {
+        var store = new Mock<IDocTypeRulesStore>();
+        store
+            .Setup(s => s.GetManyAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> keys, CancellationToken _) =>
+                rules.Where(pair => keys.Contains(pair.Key)).ToDictionary());
+        return store;
+    }
+
+    private static DocTypeRuleSet Conditional(Guid property, Guid trigger) => new()
+    {
+        Properties = new()
+        {
+            [property] = new() { ShowWhen = [new() { Trigger = trigger, Comparison = ConditionComparison.IsEmpty }] },
+        },
+    };
+
+    private static Task Saved(
+        Mock<IDocTypeRulesStore> store,
+        ILogger<ContentTypeSavedHandler> logger,
+        IContentType[] all,
+        IContentType saved)
+    {
+        var contentTypes = new Mock<IContentTypeService>();
+        contentTypes.Setup(s => s.GetAll()).Returns(all);
+        return new ContentTypeSavedHandler(store.Object, contentTypes.Object, logger)
+            .HandleAsync(new ContentTypeSavedNotification(saved, new EventMessages()), CancellationToken.None);
+    }
+
     private static Mock<IDocTypeRulesStore> Store(Dictionary<Guid, DocTypeRuleSet?> rules)
     {
         var store = new Mock<IDocTypeRulesStore>();
@@ -197,6 +337,6 @@ internal sealed class ContentTypeHandlerTests
     // Rules of a property the type does not have, so pruning saves the set.
     private static DocTypeRuleSet Outdated() => new() { Properties = new() { [Guid.NewGuid()] = new PropertyRules() } };
 
-    private static IContentType Type(Guid key) => Mock.Of<IContentType>(t =>
+    private static IContentType Bare(Guid key) => Mock.Of<IContentType>(t =>
         t.Key == key && t.PropertyTypes == Array.Empty<IPropertyType>() && t.PropertyGroups == new PropertyGroupCollection());
 }

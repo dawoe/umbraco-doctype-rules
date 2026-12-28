@@ -8,6 +8,7 @@ using Umbraco.Cms.Core.Notifications;
 using Umbraco.Community.DocTypeRules.Core.Creation;
 using Umbraco.Community.DocTypeRules.Core.Protection;
 using Umbraco.Community.DocTypeRules.Core.Rules;
+using Umbraco.Community.DocTypeRules.Infrastructure.Conditions;
 using Umbraco.Community.DocTypeRules.Infrastructure.Creation;
 using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
 using Umbraco.Community.DocTypeRules.Infrastructure.Protection;
@@ -33,6 +34,7 @@ internal static class UmbracoBuilderExtensions
         AddRulesService(builder);
         AddProtection(builder);
         AddCreation(builder);
+        AddConditionalDisplay(builder);
         return builder;
     }
 
@@ -121,5 +123,15 @@ internal static class UmbracoBuilderExtensions
         builder.AddNotificationAsyncHandler<ContentSavingNotification, CreationNotificationHandler>();
         builder.AddNotificationAsyncHandler<ContentCopyingNotification, CreationNotificationHandler>();
         builder.AddNotificationAsyncHandler<ContentMovingNotification, CreationNotificationHandler>();
+    }
+
+    /// <summary>
+    /// Registers what resolves the "show only when" rules and warns about those that are ignored.
+    /// </summary>
+    /// <param name="builder">The Umbraco builder.</param>
+    private static void AddConditionalDisplay(IUmbracoBuilder builder)
+    {
+        builder.Services.AddSingleton<IEffectiveRulesContributor, ShowWhenContributor>();
+        builder.Services.AddSingleton<IRuleWarningProvider, ShowWhenWarningProvider>();
     }
 }

@@ -58,6 +58,7 @@ internal sealed class ConfigureSwaggerOptions : IConfigureOptions<SwaggerGenOpti
             typeof(ContainerRulesModel),
             typeof(EffectivePropertyRulesModel),
             typeof(EffectiveContainerRulesModel),
+            typeof(EffectiveConditionModel),
         ];
 
         /// <inheritdoc />

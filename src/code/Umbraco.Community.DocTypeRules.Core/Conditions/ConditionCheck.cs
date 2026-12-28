@@ -80,9 +80,25 @@ internal static class ConditionCheck
     /// <param name="property">The property the condition is on.</param>
     /// <param name="condition">The condition.</param>
     /// <returns>The first problem found, or <see cref="ConditionProblem.None"/>.</returns>
-    public static ConditionProblem Check(IContentType contentType, IPropertyType property, RuleCondition condition)
+    public static ConditionProblem Check(IContentType contentType, IPropertyType property, RuleCondition condition) =>
+        Check(contentType, property, FindTrigger(contentType, condition), condition);
+
+    /// <summary>
+    /// Checks a condition of which the trigger is already looked up, for a caller that checks several:
+    /// <see cref="IContentTypeComposition.CompositionPropertyTypes"/> copies every property each time it is read.
+    /// </summary>
+    /// <param name="contentType">The type the check is for, which decides what varies.</param>
+    /// <param name="property">The property the condition is on.</param>
+    /// <param name="trigger">The trigger; null when the type and its compositions do not have it.</param>
+    /// <param name="condition">The condition.</param>
+    /// <returns>The first problem found, or <see cref="ConditionProblem.None"/>.</returns>
+    public static ConditionProblem Check(
+        IContentType contentType,
+        IPropertyType property,
+        IPropertyType? trigger,
+        RuleCondition condition)
     {
-        if (FindTrigger(contentType, condition) is not { } trigger)
+        if (trigger is null)
         {
             return ConditionProblem.TriggerMissing;
         }

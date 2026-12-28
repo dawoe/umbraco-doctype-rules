@@ -2,6 +2,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Umbraco.Community.DocTypeRules.Core.Conditions;
 
 namespace Umbraco.Community.DocTypeRules.Core.Rules;
 
@@ -14,6 +15,12 @@ internal sealed class EffectivePropertyRules
     /// Gets or sets a value indicating whether a rule can hide the property: false when it cannot, otherwise null.
     /// </summary>
     public bool? CanHide { get; set; }
+
+    /// <summary>
+    /// Gets or sets the conditions that must hold for the property to show; null when it always shows.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<EffectiveCondition>? ShowWhen { get; set; }
 
     /// <summary>
     /// Gets or sets the stored members this version does not know.
