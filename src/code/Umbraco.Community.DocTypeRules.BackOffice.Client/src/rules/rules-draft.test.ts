@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { PropertyKeyReference } from './property-key-references.js';
+import { propertyKeyReferences, type PropertyKeyReference } from './property-key-references.js';
 import { RulesDraft } from './rules-draft.js';
 import { emptyRuleSet, type RuleSet } from './types.js';
 
@@ -500,4 +500,56 @@ describe('RulesDraft key references', () => {
     draft.rekey([one, { unique: 'newest', alias: 'title' }], []);
     expect(draft.getProperty('p1')).toEqual({ trigger: 'newest' });
   });
+});
+
+describe('RulesDraft with the key references of the package', () => {
+  it('a "show only when" rule on an unsaved property follows its unsaved trigger to the key it gets', () => {
+    const draft = new RulesDraft();
+    draft.noteAliases([
+      { unique: 'new-controlled', alias: 'subtitle' },
+      { unique: 'new-trigger', alias: 'title' },
+    ]);
+    draft.setProperty('new-controlled', 'subtitle', {
+      other: 1,
+      showWhen: [{ trigger: 'new-trigger', comparison: 'equals', value: 'abc' }],
+    });
+
+    draft.rekey(
+      [
+        { unique: 'controlled', alias: 'subtitle' },
+        { unique: 'trigger', alias: 'title' },
+      ],
+      [],
+    );
+
+    expect(draft.get().properties).toEqual({
+      controlled: { other: 1, showWhen: [{ trigger: 'trigger', comparison: 'equals', value: 'abc' }] },
+    });
+  });
+
+  const references = propertyKeyReferences.filter(
+    (reference) => reference.read({ showWhen: [{ trigger: 'a' }] }).length > 0,
+  );
+
+  it('has one reference for "show only when", which reads every trigger', () => {
+    expect(references).toHaveLength(1);
+    expect(references[0]!.read({ showWhen: [{ trigger: 'a' }, { trigger: 'b' }] })).toEqual(['a', 'b']);
+  });
+
+  it('rewrites into a new section and leaves the given one alone', () => {
+    const section = { showWhen: [{ trigger: 'a' }, { trigger: 'b' }] };
+
+    expect(references[0]!.rewrite(section, new Map([['a', 'A']]))).toEqual({
+      showWhen: [{ trigger: 'A' }, { trigger: 'b' }],
+    });
+    expect(section).toEqual({ showWhen: [{ trigger: 'a' }, { trigger: 'b' }] });
+  });
+
+  it.each([{ x: 1 }, { showWhen: null }, { showWhen: 'a' }, { showWhen: [null] }, { showWhen: [{ comparison: 'equals' }] }])(
+    'leaves %j as it is',
+    (section) => {
+      expect(references[0]!.read(section)).toEqual([]);
+      expect(references[0]!.rewrite(section, new Map([['a', 'A']]))).toBe(section);
+    },
+  );
 });

@@ -99,6 +99,23 @@ describe('entry point', () => {
       'creationBoundaries',
       'creationBoundariesDescription',
       'notAvailableMandatory',
+      'showWhenHeadline',
+      'showWhenDescription',
+      'showWhenProperty',
+      'showWhenNone',
+      'showWhenIs',
+      'showWhenValue',
+      'showWhenRemove',
+      'showWhenNoLongerOption',
+      'showWhenNotAvailable',
+      'showWhenOn',
+      'showWhenOff',
+      'showWhenEquals',
+      'showWhenNotEquals',
+      'showWhenContains',
+      'showWhenNotContains',
+      'showWhenIsEmpty',
+      'showWhenIsNotEmpty',
     ]);
     expect(en.docTypeRules.notAvailableMandatory).toBe('Not available for a mandatory property.');
   });

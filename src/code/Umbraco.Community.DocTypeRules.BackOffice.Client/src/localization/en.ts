@@ -45,5 +45,23 @@ export default {
     creationBoundariesDescription:
       'The nearest page of one of these types above the new page marks the part of the site in which only one is allowed.',
     notAvailableMandatory: 'Not available for a mandatory property.',
+    showWhenHeadline: 'Show only when',
+    showWhenDescription:
+      'The property is shown only while another property of this type has the value below. It keeps its value while hidden. This tidies the screen; it is not access control.',
+    showWhenProperty: 'Property',
+    showWhenNone: 'None',
+    showWhenIs: 'Is',
+    showWhenValue: 'Value',
+    showWhenRemove: 'Remove',
+    showWhenNoLongerOption: '{0} (no longer an option)',
+    showWhenNotAvailable: '{0} (not available)',
+    showWhenOn: 'is on',
+    showWhenOff: 'is off',
+    showWhenEquals: 'equals',
+    showWhenNotEquals: 'does not equal',
+    showWhenContains: 'contains',
+    showWhenNotContains: 'does not contain',
+    showWhenIsEmpty: 'is empty',
+    showWhenIsNotEmpty: 'is not empty',
   },
 } as UmbLocalizationDictionary;
