@@ -86,7 +86,7 @@ Rules have no save button. A workspace context on the document type workspace (`
 
 Controls reach the context with `UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT`. The context refuses changes until the stored rules are loaded, and the two Rules tabs render controls only then.
 
-Once the document type's Rules tab is there, it stays while the document type is open: switching "element type" on leaves only the controls for element types, or a short text when there are none, and switching it off brings the others back. This is because Umbraco 17 cannot take a workspace view away (see `not-element-type.condition.ts`).
+Once the document type's Rules tab is there, it stays while the document type is open: switching "element type" on leaves only the controls for element types (the package has one: tabs and groups), and switching it off brings the others back. This is because Umbraco 17 cannot take a workspace view away (see `not-element-type.condition.ts`).
 
 ## Rules in the content editor
 
@@ -250,13 +250,12 @@ Hide and read-only per user group (what editors get is in the [README](README.md
 
 - A tidy-screen feature, not access control. Nothing is enforced on the server.
 - A hidden property is still validated, by its pattern and by its property editor.
-- A control on a Rules tab can show an old selection when the rules of the open document type are loaded again while it is on screen, which happens when the same type is saved in another open workspace. A click then writes the old selection with that change.
+- A control on a Rules tab can show an old selection when the rules of the open document type are loaded again while it is on screen, which happens when the same type is saved in another open workspace. A click changes only the user group that was clicked, and the control then shows what is stored.
 - The user groups in the pickers are requested once per browser page. A failed request is tried again by the next picker.
 - After a tab or group was removed, a change to the document type does not reach the open page. With the rule gone, the tab or group comes back when Umbraco loads the structure again.
 - A tab or group that is not saved yet and has no properties is not kept by Umbraco, and its rule goes with it.
 - Removing tabs and groups uses `structure.removeContainer`, which is not a documented extension point. Run `tests/group-rules.spec.ts` for every Umbraco version.
 - Umbraco's own error "Sorter could not find the container element" is in the browser console now and then during the tests.
-- There is no browser test that opens a page of another document type in the same editor after a tab was removed.
 
 API and extensions:
 

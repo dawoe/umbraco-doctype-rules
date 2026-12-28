@@ -66,7 +66,7 @@ npm run test:e2e
 
 - The API controllers are `internal`; `DocTypeRulesControllerFeatureProvider` makes MVC find them, so a new one must derive from `DocTypeRulesControllerBase`.
 - The API has its own models: a typed member added to a rules section class must also be added to its model and to `RuleModelMapper`, or a save through the API drops it.
-- Umbraco's Management API makes every non-nullable property required in all OpenAPI documents, ours too. `OptionalRulesDocumentFilter` (in `ConfigureSwaggerOptions`) undoes that for members that are left out when off, in the models in its list; a new section model must be added there. Only `DocumentRulesModel` has such members, so for the other models assert it with the first one.
+- Umbraco's Management API makes every non-nullable property required in all OpenAPI documents, ours too. `OptionalRulesDocumentFilter` (in `ConfigureSwaggerOptions`) undoes that for members that are left out when off, in the models in its list; a new section model must be added there. `DocumentRulesModel`, `EffectivePropertyRulesModel` and `EffectiveContainerRulesModel` have such members; assert it for them as `RulesApiTests` does. `PropertyRulesModel` and `ContainerRulesModel` have none.
 - The effective rules of properties and containers have their own classes and models: a typed member of `PropertyRules` or `ContainerRules` no longer passes through as an unknown member, and does not reach the content editor until a contributor copies it.
 - An effective rules contributor must not change the stored sections (its context, and `effective.Document`): the document types of one request share them.
 - The OpenAPI operation id is the action name in camel case; it becomes the function name in the generated client.
@@ -138,7 +138,7 @@ npm run test:e2e
 - The applier's `removeContainers` hides the properties under the uniques `DocTypeRules.<feature>/containers.`, apart from those of `set`; so a feature name may not contain `/`.
 - Warning providers are synchronous: `GroupRulesWarningProvider` blocks on Umbraco's user group service.
 - The user group pickers request the groups once per browser page; a new group shows after a refresh.
-- A Rules tab control has no observable per property or container: after the rules are loaded again while it is on screen, it can show the old selection until it renders.
+- A Rules tab control has no observable per property or container: after the rules are loaded again while it is on screen, it can show the old selection until it renders. So on a change, read the stored value again and apply only what the user switched; never store what the control shows.
 - E2E: Umbraco refuses to delete a user who has logged in; the clean-up uses the test site's own endpoint.
 - E2E: the trace of a failed test holds the typed password of its test user, and CI uploads traces. Never log or copy a password.
 - E2E: no check of a validation pattern was found in Umbraco's client, only on the server. A test of a client message uses a maximum length.

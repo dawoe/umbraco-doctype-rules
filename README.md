@@ -218,7 +218,7 @@ Doctype Rules brings ideas from these packages together in one place:
 - [Umbraco.Community.AdminOnly](https://www.nuget.org/packages/Umbraco.Community.AdminOnly) (hiding tabs and properties from non-admins)
 - [Our.Umbraco.ConditionalDisplayers](https://www.nuget.org/packages/Our.Umbraco.ConditionalDisplayers) (showing properties based on other values)
 
-Inspiration for [Hide and read-only per user group](#hide-and-read-only-per-user-group): [Umbraco.Community.AdminOnly](https://www.nuget.org/packages/Umbraco.Community.AdminOnly) (hiding for non-administrators) and [Umbraco.Community.PropertyVisibility](https://www.nuget.org/packages/Umbraco.Community.PropertyVisibility) (removing tabs and groups from the editor). No code is copied.
+Inspiration for [Hide and read-only per user group](#hide-and-read-only-per-user-group): [Umbraco.Community.PropertyVisibility](https://www.nuget.org/packages/Umbraco.Community.PropertyVisibility) (removing tabs and groups from the editor). No code is copied.
 
 ## License
 
