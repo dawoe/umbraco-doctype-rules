@@ -61,6 +61,20 @@ internal sealed class ConditionEvaluatorTests
         Assert.That(ConditionEvaluator.Evaluate(TriggerKind.Boolean, 1, ConditionComparison.Equals, "true"), Is.True);
 
     /// <summary>
+    /// A decimal is rendered in its shortest form, because the backoffice cannot tell 1.0 from 1.
+    /// </summary>
+    [Test]
+    public void A_decimal_is_read_in_its_shortest_form() =>
+        Assert.Multiple(() =>
+        {
+            Assert.That(ConditionEvaluator.Evaluate(TriggerKind.Boolean, 1.0m, ConditionComparison.Equals, "true"), Is.True);
+            Assert.That(ConditionEvaluator.Evaluate(TriggerKind.Text, 1.50m, ConditionComparison.Equals, "1.5"), Is.True);
+            Assert.That(
+                ConditionEvaluator.Evaluate(TriggerKind.List, new[] { 1.0m }, ConditionComparison.Contains, "1"),
+                Is.True);
+        });
+
+    /// <summary>
     /// A list of options can be passed as it is.
     /// </summary>
     [Test]

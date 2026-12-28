@@ -88,11 +88,12 @@ internal static class ConditionEvaluator
     private static bool TryParseNumber(string? text, out decimal number) =>
         decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out number);
 
-    // Null for what is not a single value.
+    // Null for what is not a single value. A number gets its shortest form: the client cannot tell 1.0 from 1.
     private static string? ScalarText(object? actual) => actual switch
     {
         string text => text,
         bool flag => flag ? "true" : "false",
+        decimal number => number.ToString("0.############################", CultureInfo.InvariantCulture),
         IFormattable number => number.ToString(null, CultureInfo.InvariantCulture),
         _ => null,
     };
@@ -123,6 +124,7 @@ internal static class ConditionEvaluator
     {
         JsonValueKind.String => entry.GetString(),
         JsonValueKind.Null => null,
+        JsonValueKind.Number => ScalarText(Unwrap(entry)),
         _ => entry.GetRawText(),
     };
 
