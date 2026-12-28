@@ -14,6 +14,8 @@ import {
 } from '@playwright/test';
 import { UiHelpers } from '@umbraco/playwright-testhelpers';
 import { randomUUID } from 'crypto';
+import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { dirname, join } from 'path';
 import { STORAGE_STATE } from '../playwright.config';
 
 export { expect };
@@ -31,6 +33,13 @@ const CONTENT_LIST_VIEW = 'c0808dd3-8133-4e4b-8ce8-e2bea84a96a4';
  * its cache is cleared, although it was stored. Seen on Umbraco 17.9.0 in 4 of 24 creates without this wait, in none with.
  */
 const LANGUAGE_SETTLE_MS = 2000;
+
+// The clean-up steps that failed, for the next test to finish. The site sometimes stops answering a delete, and what
+// that leaves behind would fail the leftovers check of a run whose tests all pass on a retry.
+const UNFINISHED_CLEAN_UP = join(dirname(STORAGE_STATE), 'unfinished-clean-up.json');
+const RULES_STEP = 'rules/';
+// Short, so that a site that still does not answer costs the next test little of its own time.
+const EARLIER_CLEAN_UP_TIMEOUT_MS = 5000;
 /** Uncaught errors from here fail the test. */
 const PACKAGE_BUNDLE = '/App_Plugins/DocTypeRules/';
 /** So does this error of Umbraco: it comes from a tab or group that the package removed. */
@@ -509,63 +518,100 @@ export class Backend {
 
   async cleanUp(): Promise<void> {
     const failures: string[] = [];
+    const unfinished: string[] = [];
+    const remove = async (path: string): Promise<void> => {
+      if (!(await this.#delete(path, failures))) {
+        unfinished.push(path);
+      }
+    };
 
     // Rules first: a protection rule refuses the deletes below.
     for (const id of [...this.#documentTypes, ...this.#elementTypes]) {
-      await this.#removeRules(id, failures);
+      if (!(await this.#removeRules(id, failures))) {
+        unfinished.push(`${RULES_STEP}${id}`);
+      }
     }
 
     for (const id of this.#documents.reverse()) {
-      await this.#delete(`document/${id}`, failures);
+      await remove(`document/${id}`);
     }
     // Newest first: a type that composes another goes before it. Data types go after the document types that use them
     // and before the element types that they use.
     for (const id of this.#documentTypes.reverse()) {
-      await this.#delete(`document-type/${id}`, failures);
+      await remove(`document-type/${id}`);
     }
     for (const id of this.#dataTypes.reverse()) {
-      await this.#delete(`data-type/${id}`, failures);
+      await remove(`data-type/${id}`);
     }
     for (const id of this.#elementTypes.reverse()) {
-      await this.#delete(`document-type/${id}`, failures);
+      await remove(`document-type/${id}`);
     }
     for (const isoCode of this.#languages) {
-      await this.#delete(`language/${isoCode}`, failures);
+      await remove(`language/${isoCode}`);
       // Not `page.waitForTimeout`: it throws when the page is closed already, and then nothing reports the failures.
       await new Promise((resolve) => setTimeout(resolve, LANGUAGE_SETTLE_MS));
     }
     // Users after the pages they changed. Umbraco's own endpoint refuses a user who has logged in, so the test site has
     // one of its own (`test-sites/Website-V17/DocTypeRulesE2E`).
     for (const id of this.#users) {
-      await this.#delete(`dtr-e2e/user/${id}`, failures);
+      await remove(`dtr-e2e/user/${id}`);
     }
     for (const id of this.#userGroups) {
-      await this.#delete(`user-group/${id}`, failures);
+      await remove(`user-group/${id}`);
+    }
+    if (unfinished.length > 0) {
+      writeFileSync(UNFINISHED_CLEAN_UP, JSON.stringify([...readUnfinishedCleanUp(), ...unfinished]));
     }
     expect(failures, 'test data that could not be deleted').toEqual([]);
   }
 
-  async #removeRules(documentTypeId: string, failures: string[]): Promise<void> {
+  /**
+   * Does the clean-up steps again that failed in an earlier test, in their order. The test that left them has failed
+   * already; what still fails here stays for the next test, and in the end for the leftovers check.
+   */
+  async finishEarlierCleanUp(): Promise<void> {
+    const steps = readUnfinishedCleanUp();
+    if (steps.length === 0) {
+      return;
+    }
+    const ignored: string[] = [];
+    const unfinished: string[] = [];
+    for (const step of steps) {
+      const done = step.startsWith(RULES_STEP)
+        ? await this.#removeRules(step.substring(RULES_STEP.length), ignored)
+        : await this.#delete(step, ignored, EARLIER_CLEAN_UP_TIMEOUT_MS);
+      if (!done) {
+        unfinished.push(step);
+      }
+    }
+    writeFileSync(UNFINISHED_CLEAN_UP, JSON.stringify(unfinished));
+  }
+
+  async #removeRules(documentTypeId: string, failures: string[]): Promise<boolean> {
     try {
       // A test may have deleted the type already.
       if ((await this.page.request.get(`${MANAGEMENT_API}/document-type/${documentTypeId}`, { headers: HEADERS })).status() !== 404) {
         await this.putRules(documentTypeId, {});
       }
+      return true;
     } catch (error) {
       failures.push(`rules of ${documentTypeId}: ${error}`);
+      return false;
     }
   }
 
   /** Adds what went wrong to `failures`, so that one failed delete does not leave the rest behind. */
-  async #delete(path: string, failures: string[]): Promise<void> {
+  async #delete(path: string, failures: string[], timeout?: number): Promise<boolean> {
     try {
-      const response = await this.page.request.delete(`${MANAGEMENT_API}/${path}`, { headers: HEADERS });
-      if (![200, 404].includes(response.status())) {
-        failures.push(`${path}: ${response.status()}`);
+      const response = await this.page.request.delete(`${MANAGEMENT_API}/${path}`, { headers: HEADERS, timeout });
+      if ([200, 404].includes(response.status())) {
+        return true;
       }
+      failures.push(`${path}: ${response.status()}`);
     } catch (error) {
       failures.push(`${path}: ${error}`);
     }
+    return false;
   }
 
   /** Remembers the document types that the backoffice creates, so that they are removed too. */
@@ -580,6 +626,10 @@ export class Backend {
   #rememberDocumentType(id: string, isElement: boolean): void {
     (isElement ? this.#elementTypes : this.#documentTypes).push(id);
   }
+}
+
+function readUnfinishedCleanUp(): string[] {
+  return existsSync(UNFINISHED_CLEAN_UP) ? JSON.parse(readFileSync(UNFINISHED_CLEAN_UP, 'utf8')) : [];
 }
 
 /** The value of a block list property, for `createPage`; with cultures when the element types vary by culture. */
@@ -911,6 +961,7 @@ export const test = base.extend<Fixtures>({
   backend: [
     async ({ page }, use) => {
       const backend = new Backend(page);
+      await backend.finishEarlierCleanUp();
       await use(backend);
       await backend.cleanUp();
     },
