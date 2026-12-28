@@ -111,8 +111,11 @@ internal static class UmbracoBuilderExtensions
     /// Registers what resolves the user group rules for the current user.
     /// </summary>
     /// <param name="builder">The Umbraco builder.</param>
-    private static void AddGroupRules(IUmbracoBuilder builder) =>
+    private static void AddGroupRules(IUmbracoBuilder builder)
+    {
         builder.Services.AddSingleton<IEffectiveRulesContributor, GroupRulesContributor>();
+        builder.Services.AddSingleton<IRuleWarningProvider, GroupRulesWarningProvider>();
+    }
 
     /// <summary>
     /// Registers what the creation restrictions need, and the filter and the handler that enforce them.

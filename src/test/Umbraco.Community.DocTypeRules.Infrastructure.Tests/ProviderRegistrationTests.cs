@@ -107,10 +107,10 @@ internal sealed class ProviderRegistrationTests
     }
 
     /// <summary>
-    /// The infrastructure composer registers the contributor of the user group rules.
+    /// The infrastructure composer registers the contributor and the warning provider of the user group rules.
     /// </summary>
     [Test]
-    public void Infrastructure_composer_registers_the_group_rules_contributor()
+    public void Infrastructure_composer_registers_the_group_rules()
     {
         var services = new ServiceCollection();
         var builder = new Mock<IUmbracoBuilder>();
@@ -122,6 +122,9 @@ internal sealed class ProviderRegistrationTests
         Assert.That(
             services.Where(d => d.ServiceType == typeof(IEffectiveRulesContributor)).Select(d => d.ImplementationType),
             Is.EqualTo(new[] { typeof(GroupRulesContributor) }));
+        Assert.That(
+            services.Where(d => d.ServiceType == typeof(IRuleWarningProvider)).Select(d => d.ImplementationType),
+            Is.EqualTo(new[] { typeof(GroupRulesWarningProvider) }));
     }
 
     private static void AssertComposerRegisters<TProvider>(IComposer composer)

@@ -5,7 +5,8 @@ export type ClientOptions = {
 };
 
 export type ContainerRulesModel = {
-    [key: string]: unknown;
+    hideForGroups?: Array<string> | null;
+    [key: string]: unknown | Array<string> | null | undefined;
 };
 
 export type CreationMode = 'onceInCms' | 'onceUnderParent' | 'onceUnderAncestor';
@@ -25,12 +26,15 @@ export type DocumentRulesModel = {
 };
 
 export type EffectiveContainerRulesModel = {
-    [key: string]: unknown;
+    hidden?: boolean;
+    [key: string]: unknown | boolean | undefined;
 };
 
 export type EffectivePropertyRulesModel = {
     canHide?: boolean | null;
-    [key: string]: unknown | boolean | null | undefined;
+    hidden?: boolean;
+    readOnly?: boolean;
+    [key: string]: unknown | boolean | null | boolean | undefined;
 };
 
 export type EffectiveRulesModel = {
@@ -58,7 +62,9 @@ export type ProblemDetails = {
 };
 
 export type PropertyRulesModel = {
-    [key: string]: unknown;
+    hideForGroups?: Array<string> | null;
+    readOnlyForGroups?: Array<string> | null;
+    [key: string]: unknown | Array<string> | null | Array<string> | null | undefined;
 };
 
 export type ProtectedTypesResponseModel = {
@@ -96,6 +102,15 @@ export type RulesResponseModel = {
 
 export type UpdateRulesRequestModel = {
     rules: RuleSetModel;
+};
+
+export type UserGroupModel = {
+    alias: string;
+    name: string;
+};
+
+export type UserGroupsResponseModel = {
+    items: Array<UserGroupModel>;
 };
 
 export type GetRulesData = {
@@ -233,3 +248,30 @@ export type GetProtectedTypesResponses = {
 };
 
 export type GetProtectedTypesResponse = GetProtectedTypesResponses[keyof GetProtectedTypesResponses];
+
+export type GetUserGroupsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/umbraco/doctyperules/api/v1/user-groups';
+};
+
+export type GetUserGroupsErrors = {
+    /**
+     * The resource is protected and requires an authentication token
+     */
+    401: unknown;
+    /**
+     * The authenticated user does not have access to this resource
+     */
+    403: unknown;
+};
+
+export type GetUserGroupsResponses = {
+    /**
+     * OK
+     */
+    200: UserGroupsResponseModel;
+};
+
+export type GetUserGroupsResponse = GetUserGroupsResponses[keyof GetUserGroupsResponses];

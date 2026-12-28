@@ -49,6 +49,34 @@ internal sealed class RuleWarningsApiTests : RulesApiTestBase<GetRulesController
         AssertWarnings(await ReadJsonAsync(put, HttpStatusCode.OK), type);
     }
 
+    /// <summary>
+    /// A rule that names a user group that does not exist is saved, and warned about.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Put_UnknownUserGroup_ReturnsItsWarning()
+    {
+        await this.AuthenticateInNewGroupAsync(Constants.Applications.Settings, "dtrWarnUnknownGroup");
+        IContentType type = await this.CreateTypeAsync("dtrWarnUnknownGroup");
+        Guid key = type.PropertyTypes.Single().Key;
+        var body = new JsonObject
+        {
+            ["rules"] = new JsonObject
+            {
+                ["schemaVersion"] = 1,
+                ["document"] = new JsonObject(),
+                ["properties"] = new JsonObject { [key.ToString()] = new JsonObject { ["hideForGroups"] = new JsonArray("dtrNoSuchGroup") } },
+                ["containers"] = new JsonObject(),
+            },
+        };
+
+        using HttpResponseMessage put = await this.PutRulesAsync(type.Key, body);
+
+        JsonNode response = await ReadJsonAsync(put, HttpStatusCode.OK);
+        JsonNode warning = response["warnings"]!.AsArray().Single(w => w!["code"]!.GetValue<string>() == "unknownUserGroup")!;
+        Assert.That(warning["propertyKey"]?.GetValue<Guid>(), Is.EqualTo(key), response.ToJsonString());
+    }
+
     /// <inheritdoc />
     protected override void CustomTestSetup(IUmbracoBuilder builder)
     {
