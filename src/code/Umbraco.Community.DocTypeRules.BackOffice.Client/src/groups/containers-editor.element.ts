@@ -58,7 +58,8 @@ export class DocTypeRulesContainersEditorElement extends UmbLitElement implement
     return html`<umb-property-layout
       class=${container.depth ? 'nested' : ''}
       data-mark=${`dtr-container:${container.id}`}
-      label=${name}>
+      label=${name}
+      description=${this.localize.term('docTypeRules_hideForGroups')}>
       <div slot="editor">
         <doc-type-rules-user-group-input
           label=${`${this.localize.term('docTypeRules_hideForGroups')}: ${name}`}

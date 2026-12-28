@@ -62,8 +62,11 @@ export class DocTypeRulesPropertyGroupsEditorElement extends UmbLitElement imple
     const label = this.localize.term(`docTypeRules_${member}`);
     const section = this.propertyUnique ? this.#context?.getProperty(this.propertyUnique) : undefined;
 
-    return html`<umb-property-layout label=${label} description=${this.localize.term(`docTypeRules_${member}Description`)}>
-      <div slot="editor" data-mark=${mark}>
+    return html`<umb-property-layout
+      data-mark=${mark}
+      label=${label}
+      description=${this.localize.term(`docTypeRules_${member}Description`)}>
+      <div slot="editor">
         <doc-type-rules-user-group-input
           label=${label}
           .value=${(section?.[member] as string[] | undefined) ?? []}
