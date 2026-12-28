@@ -41,7 +41,7 @@ internal sealed class GroupAliasesTests
     }
 
     /// <summary>
-    /// An alias is a string of 1 to 255 characters that is not white space.
+    /// An alias is a string of 1 to 255 characters, without white space at its start or end.
     /// </summary>
     [Test]
     public void IsValid_rejects_empty_white_space_and_too_long()
@@ -51,6 +51,9 @@ internal sealed class GroupAliasesTests
             Assert.That(GroupAliases.IsValid(null!), Is.False);
             Assert.That(GroupAliases.IsValid(string.Empty), Is.False);
             Assert.That(GroupAliases.IsValid("  "), Is.False);
+            Assert.That(GroupAliases.IsValid(" editor"), Is.False);
+            Assert.That(GroupAliases.IsValid("editor\t"), Is.False);
+            Assert.That(GroupAliases.IsValid("chief editor"), Is.True);
             Assert.That(GroupAliases.IsValid(new string('x', 256)), Is.False);
             Assert.That(GroupAliases.IsValid(new string('x', 255)), Is.True);
         });

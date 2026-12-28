@@ -108,7 +108,7 @@ internal static class UmbracoBuilderExtensions
     }
 
     /// <summary>
-    /// Registers what resolves the user group rules for the current user.
+    /// Registers what resolves the user group rules for the current user, and what warns about those that do less than they seem to.
     /// </summary>
     /// <param name="builder">The Umbraco builder.</param>
     private static void AddGroupRules(IUmbracoBuilder builder)

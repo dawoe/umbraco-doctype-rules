@@ -19,6 +19,7 @@ namespace Umbraco.Community.DocTypeRules.Infrastructure.Tests.Rules;
 /// </summary>
 internal sealed class DocTypeRulesServiceTests
 {
+    private static readonly string?[] InvalidAliases = [null, string.Empty, new string('x', 256), " editor"];
     private readonly Dictionary<Guid, IContentType> contentTypes = [];
     private readonly Dictionary<Guid, DocTypeRuleSet> stored = [];
     private Mock<IContentTypeService> contentTypeService = null!;
@@ -577,18 +578,18 @@ internal sealed class DocTypeRulesServiceTests
     }
 
     /// <summary>
-    /// A user group alias that is empty or too long is rejected, in every list.
+    /// A user group alias that is missing, empty, too long or not trimmed is rejected, in every list.
     /// </summary>
     /// <param name="list">The list that holds the alias.</param>
-    /// <param name="length">The length of the alias.</param>
+    /// <param name="alias">The alias.</param>
     /// <returns>A task.</returns>
     [Test]
     public async Task Save_rejects_an_invalid_user_group_alias(
         [Values("hide", "readOnly", "container")] string list,
-        [Values(0, 256)] int length)
+        [ValueSource(nameof(InvalidAliases))] string? alias)
     {
         TestType type = this.Add("page");
-        List<string> aliases = ["editor", new string('x', length)];
+        List<string> aliases = ["editor", alias!];
         var rules = new DocTypeRuleSet();
         string subject;
         if (list == "container")
@@ -607,7 +608,7 @@ internal sealed class DocTypeRulesServiceTests
         await this.AssertInvalidAsync(
             type.Key,
             rules,
-            $"{subject} names a user group alias that is empty or longer than 255 characters.");
+            $"{subject} names a user group alias that is empty, longer than 255 characters, or has white space at its start or end.");
     }
 
     /// <summary>

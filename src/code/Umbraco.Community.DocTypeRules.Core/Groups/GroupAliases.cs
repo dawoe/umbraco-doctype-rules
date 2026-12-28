@@ -25,8 +25,12 @@ internal static class GroupAliases
     /// Whether a rule can name this alias.
     /// </summary>
     /// <param name="alias">The alias.</param>
-    /// <returns>True when it is not empty or white space and not longer than <see cref="MaximumLength"/>.</returns>
-    public static bool IsValid(string alias) => !string.IsNullOrWhiteSpace(alias) && alias.Length <= MaximumLength;
+    /// <returns>True when it is not empty, not longer than <see cref="MaximumLength"/>, and has no white space at its start or end.</returns>
+    public static bool IsValid(string alias) =>
+        !string.IsNullOrWhiteSpace(alias)
+        && alias.Length <= MaximumLength
+        && !char.IsWhiteSpace(alias[0])
+        && !char.IsWhiteSpace(alias[^1]);
 
     /// <summary>
     /// Whether a rule applies to a user: at least one of the user's groups is listed.

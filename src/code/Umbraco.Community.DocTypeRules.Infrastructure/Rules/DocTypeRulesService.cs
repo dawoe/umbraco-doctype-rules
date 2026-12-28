@@ -130,7 +130,7 @@ internal sealed class DocTypeRulesService(
     {
         static bool HasInvalid(List<string>? aliases) => aliases is not null && !aliases.TrueForAll(GroupAliases.IsValid);
 
-        const string Problem = "names a user group alias that is empty or longer than 255 characters.";
+        const string Problem = "names a user group alias that is empty, longer than 255 characters, or has white space at its start or end.";
         return
         [
             .. rules.Properties
