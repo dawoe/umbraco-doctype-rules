@@ -1023,6 +1023,27 @@ internal sealed class DocTypeRulesServiceTests
     }
 
     /// <summary>
+    /// A composition can still have rules for a property that is now the type's own; the rules being saved count.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_ignores_the_rule_of_a_composition_for_an_own_property_in_a_cycle()
+    {
+        TestType composition = this.Add("seo");
+        TestType type = this.Add("page", composition);
+        Guid a = AddProperty(type, "a");
+        Guid b = AddProperty(type, "b");
+        this.stored[composition.Key] = ShowWhen(a, EqualsX(composition.Property));
+        DocTypeRuleSet rules = ShowWhen(a, EqualsX(b));
+        rules.Properties[b] = new() { ShowWhen = [EqualsX(a)] };
+
+        await this.AssertInvalidAsync(
+            type.Key,
+            rules,
+            "Show only when: 'a' depends on 'b', which depends on 'a'. These properties would hide each other.");
+    }
+
+    /// <summary>
     /// The stored rules are read for conditions only.
     /// </summary>
     /// <returns>A task.</returns>
