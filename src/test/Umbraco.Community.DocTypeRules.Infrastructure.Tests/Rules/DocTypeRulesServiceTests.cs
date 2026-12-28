@@ -523,6 +523,117 @@ internal sealed class DocTypeRulesServiceTests
     }
 
     /// <summary>
+    /// A user group given twice, in any case, is stored once in each list.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_stores_duplicate_user_group_aliases_once()
+    {
+        TestType type = this.Add("page");
+        var rules = new DocTypeRuleSet
+        {
+            Properties = { [type.Property] = new() { HideForGroups = ["a", "A"], ReadOnlyForGroups = ["b", "B"] } },
+            Containers = { [type.Container] = new() { HideForGroups = ["c", "C"] } },
+        };
+
+        SaveRulesResult result = await this.service.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved));
+            Assert.That(rules.Properties[type.Property].HideForGroups, Is.EqualTo(new[] { "a" }));
+            Assert.That(rules.Properties[type.Property].ReadOnlyForGroups, Is.EqualTo(new[] { "b" }));
+            Assert.That(rules.Containers[type.Container].HideForGroups, Is.EqualTo(new[] { "c" }));
+        });
+    }
+
+    /// <summary>
+    /// An empty list of user groups says nothing, so it is not stored and a set holding only that is empty.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_drops_empty_lists_of_user_groups()
+    {
+        TestType type = this.Add("page");
+        var rules = new DocTypeRuleSet
+        {
+            Properties = { [type.Property] = new() { HideForGroups = [], ReadOnlyForGroups = [] } },
+            Containers = { [type.Container] = new() { HideForGroups = [] } },
+        };
+
+        SaveRulesResult result = await this.service.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved));
+            Assert.That(rules.Properties[type.Property].HideForGroups, Is.Null);
+            Assert.That(rules.Properties[type.Property].ReadOnlyForGroups, Is.Null);
+            Assert.That(rules.Containers[type.Container].HideForGroups, Is.Null);
+            Assert.That(rules.IsEmpty, Is.True);
+        });
+        this.store.Verify(
+            s => s.SaveAsync(type.Key, It.Is<DocTypeRuleSet>(r => r.IsEmpty), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    /// <summary>
+    /// A user group alias that is empty or too long is rejected, in every list.
+    /// </summary>
+    /// <param name="list">The list that holds the alias.</param>
+    /// <param name="length">The length of the alias.</param>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_rejects_an_invalid_user_group_alias(
+        [Values("hide", "readOnly", "container")] string list,
+        [Values(0, 256)] int length)
+    {
+        TestType type = this.Add("page");
+        List<string> aliases = ["editor", new string('x', length)];
+        var rules = new DocTypeRuleSet();
+        string subject;
+        if (list == "container")
+        {
+            rules.Containers[type.Container] = new() { HideForGroups = aliases };
+            subject = $"The tab or group {type.Container}";
+        }
+        else
+        {
+            rules.Properties[type.Property] = list == "hide"
+                ? new() { HideForGroups = aliases }
+                : new() { ReadOnlyForGroups = aliases };
+            subject = $"The property {type.Property}";
+        }
+
+        await this.AssertInvalidAsync(
+            type.Key,
+            rules,
+            $"{subject} names a user group alias that is empty or longer than 255 characters.");
+    }
+
+    /// <summary>
+    /// A user group does not have to exist, and a mandatory property can have a hide list: the rules say what was chosen.
+    /// </summary>
+    /// <param name="mandatory">Whether the property is mandatory.</param>
+    /// <returns>A task.</returns>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Save_stores_unknown_user_groups_also_for_a_mandatory_property(bool mandatory)
+    {
+        TestType type = this.Add("page");
+        type.ContentType.PropertyTypes.Single().Mandatory = mandatory;
+        var rules = new DocTypeRuleSet { Properties = { [type.Property] = new() { HideForGroups = ["noSuchGroup"] } } };
+
+        SaveRulesResult result = await this.service.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved));
+            Assert.That(rules.Properties[type.Property].HideForGroups, Is.EqualTo(new[] { "noSuchGroup" }));
+        });
+        this.store.Verify(s => s.SaveAsync(type.Key, rules, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
     /// Contributors run in the order they are registered in, each on the result of the one before it.
     /// </summary>
     /// <returns>A task.</returns>

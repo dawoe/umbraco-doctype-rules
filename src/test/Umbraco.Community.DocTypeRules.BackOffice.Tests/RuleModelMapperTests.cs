@@ -163,6 +163,37 @@ internal sealed class RuleModelMapperTests
     }
 
     /// <summary>
+    /// The user group lists are kept from request to response.
+    /// </summary>
+    [Test]
+    public void User_group_lists_map_in_both_directions()
+    {
+        var property = Guid.NewGuid();
+        var container = Guid.NewGuid();
+        List<string> hide = ["editor"];
+        List<string> readOnly = ["writer"];
+        List<string> containerHide = ["translator"];
+        var model = new RuleSetModel
+        {
+            Properties = { [property] = new() { HideForGroups = hide, ReadOnlyForGroups = readOnly } },
+            Containers = { [container] = new() { HideForGroups = containerHide } },
+        };
+
+        DocTypeRuleSet rules = RuleModelMapper.ToRules(model);
+        RuleSetModel response = RuleModelMapper.ToResponse(rules, []).Rules;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.Properties[property].HideForGroups, Is.EqualTo(hide));
+            Assert.That(rules.Properties[property].ReadOnlyForGroups, Is.EqualTo(readOnly));
+            Assert.That(rules.Containers[container].HideForGroups, Is.EqualTo(containerHide));
+            Assert.That(response.Properties[property].HideForGroups, Is.EqualTo(hide));
+            Assert.That(response.Properties[property].ReadOnlyForGroups, Is.EqualTo(readOnly));
+            Assert.That(response.Containers[container].HideForGroups, Is.EqualTo(containerHide));
+        });
+    }
+
+    /// <summary>
     /// A warning keeps the property or the container it is about.
     /// </summary>
     [Test]

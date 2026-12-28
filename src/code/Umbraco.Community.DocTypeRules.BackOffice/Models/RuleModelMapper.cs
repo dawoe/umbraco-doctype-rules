@@ -30,10 +30,15 @@ internal static class RuleModelMapper
         },
         Properties = model.Properties
             .Where(pair => pair.Value is not null)
-            .ToDictionary(pair => pair.Key, pair => new PropertyRules { Extra = pair.Value.Extra }),
+            .ToDictionary(pair => pair.Key, pair => new PropertyRules
+            {
+                HideForGroups = pair.Value.HideForGroups,
+                ReadOnlyForGroups = pair.Value.ReadOnlyForGroups,
+                Extra = pair.Value.Extra,
+            }),
         Containers = model.Containers
             .Where(pair => pair.Value is not null)
-            .ToDictionary(pair => pair.Key, pair => new ContainerRules { Extra = pair.Value.Extra }),
+            .ToDictionary(pair => pair.Key, pair => new ContainerRules { HideForGroups = pair.Value.HideForGroups, Extra = pair.Value.Extra }),
         Extra = model.Extra,
     };
 
@@ -95,8 +100,15 @@ internal static class RuleModelMapper
     };
 
     private static Dictionary<Guid, PropertyRulesModel> ToModels(Dictionary<Guid, PropertyRules> sections) =>
-        sections.ToDictionary(pair => pair.Key, pair => new PropertyRulesModel { Extra = pair.Value.Extra });
+        sections.ToDictionary(pair => pair.Key, pair => new PropertyRulesModel
+        {
+            HideForGroups = pair.Value.HideForGroups,
+            ReadOnlyForGroups = pair.Value.ReadOnlyForGroups,
+            Extra = pair.Value.Extra,
+        });
 
     private static Dictionary<Guid, ContainerRulesModel> ToModels(Dictionary<Guid, ContainerRules> sections) =>
-        sections.ToDictionary(pair => pair.Key, pair => new ContainerRulesModel { Extra = pair.Value.Extra });
+        sections.ToDictionary(
+            pair => pair.Key,
+            pair => new ContainerRulesModel { HideForGroups = pair.Value.HideForGroups, Extra = pair.Value.Extra });
 }

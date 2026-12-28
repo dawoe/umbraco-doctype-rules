@@ -11,6 +11,18 @@ namespace Umbraco.Community.DocTypeRules.BackOffice.Models;
 internal sealed class PropertyRulesModel
 {
     /// <summary>
+    /// Gets or sets the aliases of the user groups that do not see the property. It tidies the screen; it is not access control.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? HideForGroups { get; set; }
+
+    /// <summary>
+    /// Gets or sets the aliases of the user groups that cannot edit the property. It tidies the screen; it is not access control.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? ReadOnlyForGroups { get; set; }
+
+    /// <summary>
     /// Gets or sets the members this version does not know; they are stored and returned unchanged.
     /// </summary>
     [JsonExtensionData]

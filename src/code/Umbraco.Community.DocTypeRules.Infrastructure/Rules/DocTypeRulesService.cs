@@ -3,6 +3,7 @@
 using Microsoft.Extensions.Logging;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Services;
+using Umbraco.Community.DocTypeRules.Core.Groups;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 
 namespace Umbraco.Community.DocTypeRules.Infrastructure.Rules;
@@ -93,11 +94,14 @@ internal sealed class DocTypeRulesService(
         foreach (PropertyRules section in rules.Properties.Values)
         {
             section.Extra = EffectiveOnlyMembers.RemoveFrom(section.Extra);
+            section.HideForGroups = GroupAliases.Normalize(section.HideForGroups);
+            section.ReadOnlyForGroups = GroupAliases.Normalize(section.ReadOnlyForGroups);
         }
 
         foreach (ContainerRules section in rules.Containers.Values)
         {
             section.Extra = EffectiveOnlyMembers.RemoveFrom(section.Extra);
+            section.HideForGroups = GroupAliases.Normalize(section.HideForGroups);
         }
     }
 
@@ -120,6 +124,22 @@ internal sealed class DocTypeRulesService(
         }
 
         return merged;
+    }
+
+    private static IEnumerable<string> ValidateGroupAliases(DocTypeRuleSet rules)
+    {
+        static bool HasInvalid(List<string>? aliases) => aliases is not null && !aliases.TrueForAll(GroupAliases.IsValid);
+
+        const string Problem = "names a user group alias that is empty or longer than 255 characters.";
+        return
+        [
+            .. rules.Properties
+                .Where(pair => HasInvalid(pair.Value.HideForGroups) || HasInvalid(pair.Value.ReadOnlyForGroups))
+                .Select(pair => $"The property {pair.Key} {Problem}"),
+            .. rules.Containers
+                .Where(pair => HasInvalid(pair.Value.HideForGroups))
+                .Select(pair => $"The tab or group {pair.Key} {Problem}"),
+        ];
     }
 
     private List<RuleWarning> GetWarnings(DocTypeRuleSet rules, IContentType contentType)
@@ -161,6 +181,8 @@ internal sealed class DocTypeRulesService(
                 .Where(key => !containers.Contains(key))
                 .Select(key => $"The container {key} is not a tab or group of this document type."),
         ];
+
+        errors.AddRange(ValidateGroupAliases(rules));
 
         if (contentType.IsElement && !rules.Document.IsEmpty)
         {

@@ -11,6 +11,12 @@ namespace Umbraco.Community.DocTypeRules.Core.Rules;
 internal sealed class ContainerRules
 {
     /// <summary>
+    /// Gets or sets the aliases of the user groups that do not see the tab or group. It tidies the screen; it is not access control.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? HideForGroups { get; set; }
+
+    /// <summary>
     /// Gets or sets the members this version does not know.
     /// </summary>
     [JsonExtensionData]
@@ -21,5 +27,6 @@ internal sealed class ContainerRules
     /// into account here, or a set holding only that member is deleted instead of saved.
     /// </summary>
     [JsonIgnore]
-    public bool IsEmpty => this.Extra is null || this.Extra.Count == 0;
+    public bool IsEmpty => (this.Extra is null || this.Extra.Count == 0)
+        && this.HideForGroups is null or { Count: 0 };
 }

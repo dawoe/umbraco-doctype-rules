@@ -319,6 +319,54 @@ internal sealed class RuleSetSerializerTests
         });
     }
 
+    /// <summary>
+    /// A user group list is a typed member that survives a round trip and is data.
+    /// </summary>
+    /// <param name="section">The sections of the stored JSON that hold the list.</param>
+    /// <param name="member">The member name.</param>
+    [TestCase("properties", "hideForGroups")]
+    [TestCase("properties", "readOnlyForGroups")]
+    [TestCase("containers", "hideForGroups")]
+    public void A_user_group_list_round_trips(string section, string member)
+    {
+        string entry = $"\"{section}\":{{\"{PropertyKey}\":{{\"{member}\":[\"editor\"]}}}}";
+        string json = EmptyJson.Replace($"\"{section}\":{{}}", entry, StringComparison.Ordinal);
+
+        DocTypeRuleSet set = this.serializer.Deserialize(json, Guid.NewGuid());
+
+        var key = new Guid(PropertyKey);
+        List<string>? list = (section, member) switch
+        {
+            ("containers", _) => set.Containers[key].HideForGroups,
+            (_, "hideForGroups") => set.Properties[key].HideForGroups,
+            _ => set.Properties[key].ReadOnlyForGroups,
+        };
+        Assert.Multiple(() =>
+        {
+            Assert.That(list, Is.EqualTo(new[] { "editor" }));
+            Assert.That(set.IsEmpty, Is.False);
+            Assert.That(this.serializer.Serialize(set), Is.EqualTo(json));
+        });
+    }
+
+    /// <summary>
+    /// Lists that are not set are not written, and empty lists are not data.
+    /// </summary>
+    [Test]
+    public void Sections_without_user_group_lists_do_not_write_them()
+    {
+        var set = new DocTypeRuleSet();
+        set.Properties[new Guid(PropertyKey)] = new PropertyRules();
+        set.Containers[new Guid(PropertyKey)] = new ContainerRules();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(this.serializer.Serialize(set), Does.Not.Contain("ForGroups"));
+            Assert.That(new PropertyRules { HideForGroups = [], ReadOnlyForGroups = [] }.IsEmpty, Is.True);
+            Assert.That(new ContainerRules { HideForGroups = [] }.IsEmpty, Is.True);
+        });
+    }
+
     private void VerifyWarnings(Times times) =>
         this.logger.Verify(
             l => l.Log(

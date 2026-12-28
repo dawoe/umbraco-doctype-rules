@@ -183,6 +183,59 @@ internal sealed class RulesApiTests : RulesApiTestBase<GetRulesController>
     }
 
     /// <summary>
+    /// The user group lists of properties and containers are saved and returned.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task User_group_lists_are_saved_and_returned()
+    {
+        await this.SignInAsync("dtrGroupLists");
+        IContentType type = await this.CreateTypeAsync("dtrGroupLists");
+        string property = type.PropertyTypes.Single().Key.ToString();
+        string container = type.PropertyGroups.Single().Key.ToString();
+        JsonNode body = Body();
+        body["rules"]!["properties"]![property] = new JsonObject
+        {
+            ["hideForGroups"] = new JsonArray("editor"),
+            ["readOnlyForGroups"] = new JsonArray("writer"),
+        };
+        body["rules"]!["containers"]![container] = new JsonObject { ["hideForGroups"] = new JsonArray("translator") };
+
+        using HttpResponseMessage put = await this.PutRulesAsync(type.Key, body);
+        using HttpResponseMessage get = await this.GetAsync($"/document-type/{type.Key}");
+
+        JsonNode saved = await ReadJsonAsync(put, HttpStatusCode.OK);
+        JsonNode read = await ReadJsonAsync(get, HttpStatusCode.OK);
+        Assert.Multiple(() =>
+        {
+            foreach (JsonNode json in new[] { saved, read })
+            {
+                Assert.That(JsonNode.DeepEquals(json["rules"], body["rules"]), Is.True, json.ToJsonString());
+            }
+        });
+    }
+
+    /// <summary>
+    /// An empty user group alias is a 400, and nothing is stored.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Put_EmptyUserGroupAlias_Returns400()
+    {
+        await this.SignInAsync("dtrGroupEmpty");
+        IContentType type = await this.CreateTypeAsync("dtrGroupEmpty");
+        string property = type.PropertyTypes.Single().Key.ToString();
+        JsonNode body = Body();
+        body["rules"]!["properties"]![property] = new JsonObject { ["hideForGroups"] = new JsonArray(string.Empty) };
+
+        using HttpResponseMessage response = await this.PutRulesAsync(type.Key, body);
+
+        JsonNode json = await ReadJsonAsync(response, HttpStatusCode.BadRequest);
+        Assert.That(json["detail"]!.GetValue<string>(), Does.Contain("user group alias"));
+        Assert.That(await this.IsStoredAsync(type.Key), Is.False);
+    }
+
+    /// <summary>
     /// Null sections are read as absent, not stored as null.
     /// </summary>
     /// <returns>A task.</returns>
