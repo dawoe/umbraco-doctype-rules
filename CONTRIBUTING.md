@@ -206,6 +206,7 @@ Tests of the protection rules:
 - CI runs the query and handler tests on SQLite only. The query tests were run once by hand on SQL Server; the handler tests have not been.
 - There is no E2E test for bulk Unpublish, Empty recycle bin, the schedule dialog or multi-language pages.
 - One E2E run had a transient 404 (`ContentTypeNotFound`) on creating a page right after its document type was created. It did not happen again in four full runs. The cause is unknown and there is no retry.
+- In one full E2E run, the menu of a trashed page did not offer Umbraco's own Restore action ("a protected page does not offer unpublish, trash and delete"), although the server had answered every request. The file passed when it was run again. The cause is unknown.
 
 Creation restrictions (what editors see is in the [README](README.md#creation-restrictions)):
 
