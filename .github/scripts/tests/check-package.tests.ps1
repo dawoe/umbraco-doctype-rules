@@ -40,6 +40,7 @@ $complete = @(
     'staticwebassets/App_Plugins/DocTypeRules/rules.requests-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/icon-names-AbC123_-.js',
     'staticwebassets/App_Plugins/DocTypeRules/decorate-AbC123_-.js',
+    'staticwebassets/App_Plugins/DocTypeRules/trigger-kinds-AbC123_-.js',
     'logo.png',
     'readme.md'
 )
@@ -139,7 +140,8 @@ foreach ($chunk in @(
         'element-type-controls',
         'rules.requests',
         'icon-names',
-        'decorate'
+        'decorate',
+        'trigger-kinds'
     )) {
     Invoke-Case "missing shared chunk $chunk" {
         param($root)

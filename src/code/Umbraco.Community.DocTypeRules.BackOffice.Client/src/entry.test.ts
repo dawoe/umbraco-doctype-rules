@@ -6,6 +6,7 @@ import { manifests } from './manifests.js';
 // The manifests hold these classes themselves, and their Umbraco modules do not load here.
 vi.mock('./effective/block-rules.context.js', () => ({ DocTypeRulesBlockRulesContext: class {} }));
 vi.mock('./effective/effective-rules.context.js', () => ({ DocTypeRulesEffectiveRulesContext: class {} }));
+vi.mock('./show-when/show-when.context.js', () => ({ DocTypeRulesShowWhenBlockContext: class {}, DocTypeRulesShowWhenDocumentContext: class {} }));
 
 describe('entry point', () => {
   it('registers every package manifest on init', () => {

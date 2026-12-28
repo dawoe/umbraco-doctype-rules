@@ -59,6 +59,7 @@ vi.mock('@umbraco-cms/backoffice/validation', () => ({ UMB_VALIDATION_CONTEXT: '
 vi.mock('@umbraco-cms/backoffice/variant', () => ({ UmbVariantId: class {} }));
 // The manifests hold this class itself, and its Umbraco modules do not load here.
 vi.mock('./block-rules.context.js', () => ({ DocTypeRulesBlockRulesContext: class {} }));
+vi.mock('../show-when/show-when.context.js', () => ({ DocTypeRulesShowWhenBlockContext: class {}, DocTypeRulesShowWhenDocumentContext: class {} }));
 vi.mock('../rules/rules.requests.js', () => ({ createLoadEffectiveRules: () => mocks.send }));
 
 type Data = { unique: string; documentType: { unique: string }; values?: string[] };

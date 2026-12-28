@@ -60,7 +60,8 @@ $expectedPatterns = @(
     'staticwebassets/App_Plugins/DocTypeRules/element-type-controls-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/rules.requests-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/icon-names-????????.js',
-    'staticwebassets/App_Plugins/DocTypeRules/decorate-????????.js'
+    'staticwebassets/App_Plugins/DocTypeRules/decorate-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/trigger-kinds-????????.js'
 )
 
 $clientPrefix = 'staticwebassets/App_Plugins/DocTypeRules/'
