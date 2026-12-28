@@ -287,7 +287,9 @@ test.describe('in the document type editor', () => {
     const settings = await openPropertySettings(page, 'title');
     await settings.getByRole('tab', { name: 'Rules' }).click();
 
-    await expect(settings.getByTestId('dtr-not-available')).toHaveText('Not available for a mandatory property.');
+    // In the control of the test site: every control that cannot be used shows the text.
+    const control = settings.locator('dtr-e2e-property-marker');
+    await expect(control.getByTestId('dtr-not-available')).toHaveText('Not available for a mandatory property.');
   });
 
   /** Opens an element type and waits until the package has seen it. */
