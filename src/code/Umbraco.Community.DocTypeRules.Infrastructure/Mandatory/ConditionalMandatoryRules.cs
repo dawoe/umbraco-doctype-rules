@@ -1,0 +1,57 @@
+// Copyright (c) Dave Woestenborghs and contributors. Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Collections.Frozen;
+using Microsoft.Extensions.Logging;
+using Umbraco.Cms.Core.Services;
+using Umbraco.Community.DocTypeRules.Core.Rules;
+using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
+
+namespace Umbraco.Community.DocTypeRules.Infrastructure.Mandatory;
+
+/// <summary>
+/// Reads the rules that <see cref="ConditionalMandatoryValidationService"/> enforces. Rules that cannot be read make
+/// nothing mandatory.
+/// </summary>
+/// <param name="service">The rules service; lazy, because it depends on services that depend on property editors.</param>
+/// <param name="runtimeState">Umbraco's runtime level and the reason for it.</param>
+/// <param name="startup">Tells whether Umbraco's start-up is done.</param>
+/// <param name="logger">The logger.</param>
+internal sealed class ConditionalMandatoryRules(
+    Lazy<IDocTypeRulesService> service,
+    IRuntimeState runtimeState,
+    RulesStartupState startup,
+    ILogger<ConditionalMandatoryRules> logger)
+{
+    /// <summary>
+    /// Gets the effective rules of the properties of a document type that a rule can make mandatory.
+    /// </summary>
+    /// <param name="contentTypeKey">The key of the document type or element type.</param>
+    /// <returns>The rules by property type key; empty while Umbraco starts and when they cannot be read.</returns>
+    public IReadOnlyDictionary<Guid, EffectivePropertyRules> Get(Guid contentTypeKey)
+    {
+        // Package migrations can publish content before the rules table is there.
+        if (startup.IsStarting(runtimeState))
+        {
+            return FrozenDictionary<Guid, EffectivePropertyRules>.Empty;
+        }
+
+        try
+        {
+            // Umbraco's validation is synchronous. The rules are the same for everyone, so no user groups.
+            IReadOnlyList<EffectiveRules> effective =
+                service.Value.GetEffectiveAsync([contentTypeKey], [], CancellationToken.None).GetAwaiter().GetResult();
+            return effective
+                .SelectMany(rules => rules.Properties)
+                .Where(pair => pair.Value.MandatoryWhen is { Count: > 0 })
+                .ToDictionary(pair => pair.Key, pair => pair.Value);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(
+                ex,
+                "Doctype Rules: the rules of document type {DocumentTypeKey} cannot be read, so no property is mandatory through \"mandatory when\".",
+                contentTypeKey);
+            return FrozenDictionary<Guid, EffectivePropertyRules>.Empty;
+        }
+    }
+}

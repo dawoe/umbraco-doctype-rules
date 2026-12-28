@@ -150,12 +150,14 @@ internal static class UmbracoBuilderExtensions
     }
 
     /// <summary>
-    /// Registers what resolves the "mandatory when" rules and warns about those that are ignored.
+    /// Registers what resolves the "mandatory when" rules and warns about those that are ignored, and adds the rules to
+    /// Umbraco's property validation, which refuses a publish.
     /// </summary>
     /// <param name="builder">The Umbraco builder.</param>
     private static void AddConditionalMandatory(IUmbracoBuilder builder)
     {
         builder.Services.AddSingleton<IEffectiveRulesContributor, MandatoryWhenContributor>();
         builder.Services.AddSingleton<IRuleWarningProvider, MandatoryWhenWarningProvider>();
+        PropertyValidationDecoration.Decorate(builder.Services);
     }
 }

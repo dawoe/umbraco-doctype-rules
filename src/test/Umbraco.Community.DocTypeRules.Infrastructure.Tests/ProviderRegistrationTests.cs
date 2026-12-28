@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Umbraco.Cms.Core.Composing;
 using Umbraco.Cms.Core.DependencyInjection;
+using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Services.Filters;
 using Umbraco.Community.DocTypeRules.Core.Persistence;
 using Umbraco.Community.DocTypeRules.Core.Rules;
@@ -115,6 +116,7 @@ internal sealed class ProviderRegistrationTests
     public void Infrastructure_composer_registers_the_contributors_and_warning_providers()
     {
         var services = new ServiceCollection();
+        services.AddSingleton(Mock.Of<IPropertyValidationService>());
         var builder = new Mock<IUmbracoBuilder>();
         builder.SetupGet(b => b.Services).Returns(services);
         builder.Setup(b => b.WithCollectionBuilder<ContentTypeFilterCollectionBuilder>()).Returns(new ContentTypeFilterCollectionBuilder());
