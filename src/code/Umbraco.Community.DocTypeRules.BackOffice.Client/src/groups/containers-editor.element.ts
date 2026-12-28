@@ -6,8 +6,8 @@ import type { DocTypeRulesDocumentEditorElement } from '../rules/extension-types
 import { UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT } from '../rules/rules-workspace.context-token.js';
 import '../rules/views/not-available.element.js';
 import { containersList, type ContainerRow } from './containers-list.js';
-import type { DocTypeRulesUserGroupInputElement } from './user-group-input.element.js';
 import './user-group-input.element.js';
+import { toggleUserGroup, type UserGroupChange } from './user-group-options.js';
 
 /**
  * The tabs and groups of the document type on its Rules tab, each with the user groups it is hidden for. Those of
@@ -44,16 +44,19 @@ export class DocTypeRulesContainersEditorElement extends UmbLitElement implement
     });
   }
 
-  #onChange(containerId: string, event: Event) {
-    const { value } = event.target as DocTypeRulesUserGroupInputElement;
-    this.#context?.setContainer(containerId, { hideForGroups: value.length ? value : undefined });
+  #hiddenFor(containerId: string): string[] | undefined {
+    return this.#context?.getContainer(containerId).hideForGroups as string[] | undefined;
+  }
+
+  #onChange(containerId: string, { alias, on }: UserGroupChange) {
+    // On what is stored now, not on what the picker shows: the rules can be loaded again without a new render.
+    this.#context?.setContainer(containerId, { hideForGroups: toggleUserGroup(this.#hiddenFor(containerId), alias, on) });
     // There is no observable per tab or group: the section is read again when rendering.
     this.requestUpdate();
   }
 
   #renderContainer(container: ContainerRow) {
     const name = container.name ? this.localize.string(container.name) : this.localize.term('docTypeRules_containerUnnamed');
-    const hidden = this.#context?.getContainer(container.id).hideForGroups as string[] | undefined;
 
     return html`<umb-property-layout
       class=${container.depth ? 'nested' : ''}
@@ -63,9 +66,9 @@ export class DocTypeRulesContainersEditorElement extends UmbLitElement implement
       <div slot="editor">
         <doc-type-rules-user-group-input
           label=${`${this.localize.term('docTypeRules_hideForGroups')}: ${name}`}
-          .value=${hidden ?? []}
+          .value=${this.#hiddenFor(container.id) ?? []}
           ?disabled=${!container.canHide}
-          @change=${(event: Event) => this.#onChange(container.id, event)}></doc-type-rules-user-group-input>
+          @change=${(event: CustomEvent<UserGroupChange>) => this.#onChange(container.id, event.detail)}></doc-type-rules-user-group-input>
         ${container.canHide
           ? nothing
           : html`<doc-type-rules-not-available

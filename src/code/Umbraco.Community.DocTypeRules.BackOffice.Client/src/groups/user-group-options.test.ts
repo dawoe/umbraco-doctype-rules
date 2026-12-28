@@ -31,6 +31,11 @@ describe('toggleUserGroup', () => {
     expect(toggleUserGroup(['a', 'b', 'c'], 'B', false)).toEqual(['a', 'c']);
   });
 
+  it('starts a list when nothing is stored', () => {
+    expect(toggleUserGroup(undefined, 'a', true)).toEqual(['a']);
+    expect(toggleUserGroup(undefined, 'a', false)).toBeUndefined();
+  });
+
   it('changes nothing when the alias to add is there', () => {
     expect(toggleUserGroup(['a', 'b'], 'A', true)).toEqual(['a', 'b']);
   });

@@ -2,12 +2,13 @@ import { css, customElement, html, property, repeat, state } from '@umbraco-cms/
 import type { UUIBooleanInputEvent } from '@umbraco-cms/backoffice/external/uui';
 import { UmbLitElement } from '@umbraco-cms/backoffice/lit-element';
 import type { UserGroup } from '../rules/rules.api.js';
-import { toggleUserGroup, userGroupOptions, type UserGroupOption } from './user-group-options.js';
+import { toggleUserGroup, userGroupOptions, type UserGroupChange, type UserGroupOption } from './user-group-options.js';
 import { sharedUserGroups } from './user-groups.js';
 
 /**
- * A checkbox for every user group, to choose the groups a rule applies to. Fires `change` when the selection changes;
- * `value` holds the chosen aliases.
+ * A checkbox for every user group, to choose the groups a rule applies to. Fires `change` when the selection changes,
+ * with a `UserGroupChange` as its detail. `value` holds the chosen aliases as shown, which can be older than what is
+ * stored: apply the detail to the stored aliases, and do not store `value`.
  */
 @customElement('doc-type-rules-user-group-input')
 export class DocTypeRulesUserGroupInputElement extends UmbLitElement {
@@ -33,7 +34,7 @@ export class DocTypeRulesUserGroupInputElement extends UmbLitElement {
   }
 
   async #load() {
-    this._groups = await sharedUserGroups(this).get();
+    this._groups = await sharedUserGroups().get(this);
     this._failed = !this._groups;
   }
 
@@ -48,8 +49,9 @@ export class DocTypeRulesUserGroupInputElement extends UmbLitElement {
     // Only this element's own change event leaves it.
     event.stopPropagation();
 
-    this.value = toggleUserGroup(this.value, alias, event.target.checked) ?? [];
-    this.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+    const detail: UserGroupChange = { alias, on: event.target.checked };
+    this.value = toggleUserGroup(this.value, detail.alias, detail.on) ?? [];
+    this.dispatchEvent(new CustomEvent<UserGroupChange>('change', { detail, bubbles: true, composed: true }));
   }
 
   override render() {

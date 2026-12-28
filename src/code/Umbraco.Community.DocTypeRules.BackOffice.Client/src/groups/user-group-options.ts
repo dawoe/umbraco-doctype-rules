@@ -2,6 +2,9 @@ import type { UserGroup } from '../rules/rules.api.js';
 
 export type UserGroupOption = { alias: string; label: string; selected: boolean; unknown: boolean };
 
+/** What a user switched in a picker. */
+export type UserGroupChange = { alias: string; on: boolean };
+
 // Aliases are compared ignoring case, as the server does.
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -26,7 +29,7 @@ export function userGroupOptions(
 }
 
 /** The stored value after an alias is switched on or off, `undefined` when no alias is left. */
-export function toggleUserGroup(value: string[], alias: string, on: boolean): string[] | undefined {
+export function toggleUserGroup(value: string[] = [], alias: string, on: boolean): string[] | undefined {
   const present = value.some((stored) => same(stored, alias));
   const next = on ? (present ? value : [...value, alias]) : value.filter((stored) => !same(stored, alias));
 

@@ -5,8 +5,8 @@ import type { DocTypeRulesPropertyEditorElement } from '../rules/extension-types
 import { observePropertyMandatory } from '../rules/property-mandatory.js';
 import { UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT } from '../rules/rules-workspace.context-token.js';
 import '../rules/views/not-available.element.js';
-import type { DocTypeRulesUserGroupInputElement } from './user-group-input.element.js';
 import './user-group-input.element.js';
+import { toggleUserGroup, type UserGroupChange } from './user-group-options.js';
 
 type GroupsMember = 'hideForGroups' | 'readOnlyForGroups';
 
@@ -45,14 +45,19 @@ export class DocTypeRulesPropertyGroupsEditorElement extends UmbLitElement imple
     }).passContextAliasMatches();
   }
 
-  #onChange(member: GroupsMember, event: Event) {
+  #groups(member: GroupsMember): string[] | undefined {
+    const section = this.propertyUnique ? this.#context?.getProperty(this.propertyUnique) : undefined;
+    return section?.[member] as string[] | undefined;
+  }
+
+  #onChange(member: GroupsMember, { alias, on }: UserGroupChange) {
     if (!this.propertyUnique) {
       return;
     }
 
-    const { value } = event.target as DocTypeRulesUserGroupInputElement;
+    // On what is stored now, not on what the picker shows: the rules can be loaded again without a new render.
     this.#context?.setProperty(this.propertyUnique, this.propertyAlias, {
-      [member]: value.length ? value : undefined,
+      [member]: toggleUserGroup(this.#groups(member), alias, on),
     });
     // There is no observable per property: the section is read again when rendering.
     this.requestUpdate();
@@ -60,7 +65,6 @@ export class DocTypeRulesPropertyGroupsEditorElement extends UmbLitElement imple
 
   #renderGroups(member: GroupsMember, mark: string, disabled = false) {
     const label = this.localize.term(`docTypeRules_${member}`);
-    const section = this.propertyUnique ? this.#context?.getProperty(this.propertyUnique) : undefined;
 
     return html`<umb-property-layout
       data-mark=${mark}
@@ -69,9 +73,9 @@ export class DocTypeRulesPropertyGroupsEditorElement extends UmbLitElement imple
       <div slot="editor">
         <doc-type-rules-user-group-input
           label=${label}
-          .value=${(section?.[member] as string[] | undefined) ?? []}
+          .value=${this.#groups(member) ?? []}
           ?disabled=${disabled}
-          @change=${(event: Event) => this.#onChange(member, event)}></doc-type-rules-user-group-input>
+          @change=${(event: CustomEvent<UserGroupChange>) => this.#onChange(member, event.detail)}></doc-type-rules-user-group-input>
         ${disabled ? html`<doc-type-rules-not-available></doc-type-rules-not-available>` : nothing}
       </div>
     </umb-property-layout>`;
