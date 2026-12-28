@@ -427,8 +427,8 @@ test.describe('on another tab of a page', () => {
     await expectRequiredMessage(page);
   });
 
-  // The badge is there, but Umbraco's tags editor starts as valid and shows no message before the next publish.
-  test.fixme('empty tags on a tab that was never opened have a message when it is opened', async ({ page, backend }) => {
+  // Umbraco's tags editor says nothing itself before the next publish.
+  test('empty tags on a tab that was never opened have a message when it is opened', async ({ page, backend }) => {
     const document = await openTabbedPage(page, backend, 'must tags closed', await backend.findDataType('Tags'));
     await publishRefused(page, backend, document);
     await expect(tabBadge(page, 'Two')).toHaveText('!');
@@ -439,15 +439,47 @@ test.describe('on another tab of a page', () => {
     await expectRequiredMessage(page);
   });
 
-  // Umbraco's upload editor has no check of its own, so the server refuses with a general error and marks nothing.
-  test.fixme('an empty upload field on the screen is marked by a refused publish', async ({ page, backend }) => {
+  // Umbraco's upload editor has no check of its own.
+  test('an empty upload field on the screen is marked by a refused publish, until the toggle goes off', async ({
+    page,
+    backend,
+  }) => {
     const document = await openTabbedPage(page, backend, 'must upload', await backend.findDataType('Upload File'));
     await openTab(page, 'Two');
     await expectMandatory(page);
 
     await publishRefused(page, backend, document);
-
     await expectRequiredMessage(page);
+
+    // Its tab is closed and opened again.
+    await openTab(page, 'One');
+    await expect(tabBadge(page, 'Two')).toHaveText('!');
+    await openTab(page, 'Two');
+    await expectRequiredMessage(page);
+
+    await openTab(page, 'One');
+    await toggle(page).click();
+    await expect(tabBadge(page, 'Two')).toHaveCount(0);
+    await openTab(page, 'Two');
+    await expectNotMandatory(page);
+    await expectNoMessage(page);
+    await publishAccepted(page, backend, document);
+  });
+
+  test('an editor with its own text for a missing value keeps that as its only message', async ({ page, backend }) => {
+    const dataType = await backend.findDataType('Dropdown multiple');
+    const document = await openTabbedPage(page, backend, 'must own text', dataType);
+    await openTab(page, 'Two');
+    await expectMandatory(page);
+
+    await publishRefused(page, backend, document);
+    await expectRequiredMessage(page, 'buttonText', 'Please select an item in the list.');
+    await publishRefused(page, backend, document);
+    await expectRequiredMessage(page, 'buttonText', 'Please select an item in the list.');
+
+    await openTab(page, 'One');
+    await openTab(page, 'Two');
+    await expectRequiredMessage(page, 'buttonText', 'Please select an item in the list.');
   });
 });
 

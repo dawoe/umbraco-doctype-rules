@@ -42,7 +42,8 @@ type Followed = {
 
 /**
  * Knows which properties are mandatory now by their "mandatory when" conditions. A property on the screen asks with
- * `mandatory` and switches Umbraco's own mandatory on; for the others on a page a validator adds a message.
+ * `mandatory` and switches Umbraco's own mandatory on; on a page a validator adds a message for the others, and for one
+ * on the screen whose editor says nothing.
  */
 export class MandatoryWhenFeature {
   #cultures: Observable<readonly string[]>;
@@ -93,7 +94,7 @@ export class MandatoryWhenFeature {
 
     return new Observable<boolean>((subscriber) => {
       this.#rendered.set(key, (this.#rendered.get(key) ?? 0) + 1);
-      // Before the editor hears it: Umbraco adds no message of its own next to one with the same path and text.
+      // Its editor may have left a message, and one is enough.
       this.#followed.forEach(({ validator }) => validator?.removeSolved());
       const subscription = isMandatoryNow.subscribe(subscriber);
 
@@ -141,7 +142,12 @@ export class MandatoryWhenFeature {
       const current = followed;
       followed.validator?.disconnect();
       followed.validator =
-        validation && new MandatoryWhenValidator(validation, () => this.#findMissing(target, current.mandatory));
+        validation &&
+        new MandatoryWhenValidator(
+          validation,
+          () => current.mandatory.filter(({ alias, culture }) => isEmptyValue(target.getValue(alias, culture))),
+          (value) => this.#rendered.has(keyIn(target.part, value)),
+        );
     }
 
     return followed;
@@ -199,13 +205,6 @@ export class MandatoryWhenFeature {
 
   #publish(part: RulesTargetPart, mandatory: string[]): void {
     this.#mandatory.update({ [part]: mandatory });
-  }
-
-  #findMissing(target: MandatoryWhenTarget, mandatory: Candidate[]): PropertyValueRef[] {
-    return mandatory.filter(
-      (candidate) =>
-        !this.#rendered.has(keyIn(target.part, candidate)) && isEmptyValue(target.getValue(candidate.alias, candidate.culture)),
-    );
   }
 
   #leave(key: string): void {

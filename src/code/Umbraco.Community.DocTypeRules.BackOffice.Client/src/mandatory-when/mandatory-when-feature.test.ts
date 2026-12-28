@@ -287,34 +287,6 @@ describe('mandatory when feature', () => {
       expect(target.messages).toEqual([]);
     });
 
-    it('loses the message when it comes on the screen, before it hears that it is mandatory', async () => {
-      const { feature, target } = missing();
-      await isValid(target);
-      const messagesWhenHeard: number[] = [];
-
-      const subscription = feature
-        .mandatory('document', 'buttonText', null)
-        .subscribe(() => messagesWhenHeard.push(target.messages.length));
-
-      // Umbraco's own validator of the editor decides from here on, and would not add a message that is there.
-      expect(messagesWhenHeard).toEqual([0]);
-      expect(await isValid(target)).toBe(true);
-
-      subscription.unsubscribe();
-      expect(await isValid(target)).toBe(false);
-    });
-
-    it('is on the screen as long as one of its two views is', async () => {
-      const { feature, target } = missing();
-      const left = show(feature);
-      const right = show(feature);
-
-      left.leave();
-      expect(await isValid(target)).toBe(true);
-      right.leave();
-      expect(await isValid(target)).toBe(false);
-    });
-
     it('loses the message Umbraco left there when the condition stops holding', () => {
       const { feature, target } = missing();
       const { leave } = show(feature);
@@ -399,6 +371,209 @@ describe('mandatory when feature', () => {
       await isValid(target);
 
       expect(field.focusFirstInvalidElement).toHaveBeenCalled();
+    });
+  });
+
+  // Umbraco's tags editor says nothing until the next publish when its tab is opened, and its upload editor never does.
+  describe('a property on the screen', () => {
+    /** What Umbraco's validator of an editor does: its message is there before `validate` returns. */
+    const addEditor = (target: FakeTarget, body = 'Pick one', culture: string | null = null) => {
+      const path = pathOf('buttonText', culture);
+      const editor = {
+        isValid: false,
+        validate: () => {
+          target.validation!.messages.addMessage('client', path, body);
+          return Promise.reject();
+        },
+        focusFirstInvalidElement() {},
+        reset() {},
+        destroy() {},
+      };
+      target.validation!.addValidator(editor as never);
+
+      return editor;
+    };
+    const shown = (rules = buttonText, culture: string | null = null) => {
+      const { feature } = setup(['en-US', 'da']);
+      const target = new FakeTarget();
+      vi.spyOn(target.validation!, 'addValidator');
+      target.change('toggle', true, culture);
+      apply(feature, rules, target);
+
+      return { feature, target, field: show(feature, 'buttonText', culture) };
+    };
+    const own = { type: MANDATORY_MESSAGE_TYPE, path: pathOf('buttonText'), body: '#validation_invalidEmpty' };
+    const settled = () => new Promise<void>((resolve) => queueMicrotask(resolve));
+
+    it('gets one message when its editor says nothing', async () => {
+      const { target } = shown();
+
+      expect(await isValid(target)).toBe(false);
+      expect(await isValid(target)).toBe(false);
+
+      expect(target.messages).toEqual([expect.objectContaining(own)]);
+    });
+
+    it.each(['before', 'after'])('keeps only the message of an editor that was added %s ours', async (order) => {
+      const { feature } = setup();
+      const target = new FakeTarget();
+      target.change('toggle', true);
+      if (order === 'before') {
+        addEditor(target);
+      }
+      apply(feature, buttonText, target);
+      show(feature);
+      if (order === 'after') {
+        addEditor(target);
+      }
+      const types: string[] = [];
+      target.validation!.messages.messages.subscribe((messages) => types.push(...messages.map(({ type }) => type)));
+
+      expect(await isValid(target)).toBe(false);
+      await settled();
+
+      // Not for a moment either.
+      expect(new Set(types)).toEqual(new Set(['client']));
+      expect(target.messages).toHaveLength(1);
+    });
+
+    it.each(['client', 'server'] as const)('loses ours when a %s message comes later', async (type) => {
+      const { target } = shown();
+      await isValid(target);
+
+      target.validation!.messages.addMessage(type, pathOf('buttonText'), 'Later');
+      await settled();
+
+      expect(target.messages.map(({ body }) => body)).toEqual(['Later']);
+    });
+
+    it('keeps ours when a message about something else comes', async () => {
+      const { target } = shown();
+      await isValid(target);
+
+      target.validation!.messages.addMessage('client', pathOf('summary'), 'Too long');
+      await settled();
+
+      expect(target.messages).toHaveLength(2);
+    });
+
+    it('keeps the message it got before its tab was opened', async () => {
+      const { feature, target, field } = shown();
+      field.leave();
+      await isValid(target);
+
+      show(feature);
+      await settled();
+
+      expect(target.messages).toEqual([expect.objectContaining(own)]);
+    });
+
+    it('loses ours when its tab is opened and its editor left a message there', async () => {
+      const { feature, target, field } = shown();
+      target.validation!.messages.addMessage('client', pathOf('buttonText'), 'Pick one');
+      field.leave();
+      await isValid(target);
+
+      show(feature);
+
+      expect(target.messages.map(({ type }) => type)).toEqual(['client']);
+    });
+
+    it.each([
+      ['it is filled', (target: FakeTarget) => target.change('buttonText', 'Read more')],
+      ['the condition stops holding', (target: FakeTarget) => target.change('toggle', false)],
+      ['it leaves the document type', (target: FakeTarget) => target.types.setValue([typeWith([])])],
+    ])('loses the message when %s, on the screen and after its tab was closed', async (_, change) => {
+      for (const isClosed of [false, true]) {
+        const { target, field } = shown();
+        await isValid(target);
+        expect(target.messages).toHaveLength(1);
+        if (isClosed) {
+          field.leave();
+        }
+
+        change(target);
+
+        expect(target.messages).toEqual([]);
+        expect(await isValid(target)).toBe(true);
+      }
+    });
+
+    it('loses the message when it is hidden by its own condition', async () => {
+      const rules = rulesWith({ buttonTextKey: { mandatoryWhen: [isOn('toggle')], showWhen: [isOn('visible')] } });
+      const { feature, target } = shown();
+      target.change('visible', true);
+      apply(feature, rules, target);
+      await isValid(target);
+      expect(target.messages).toHaveLength(1);
+
+      target.change('visible', false);
+
+      expect(target.messages).toEqual([]);
+    });
+
+    it.each([
+      ['the next document', (feature: MandatoryWhenFeature, target: FakeTarget) => apply(feature, buttonText, target)],
+      ['other rules', (feature: MandatoryWhenFeature, target: FakeTarget) => apply(feature, undefined, target)],
+      ['the end of the feature', (feature: MandatoryWhenFeature) => feature.stop()],
+    ])('loses the message with %s, also when that comes while Umbraco validates', async (_, change) => {
+      const { feature, target } = shown();
+      await isValid(target);
+      expect(target.messages).toHaveLength(1);
+      change(feature, target);
+      expect(target.messages).toEqual([]);
+
+      const during = shown();
+      const validating = isValid(during.target);
+      change(during.feature, during.target);
+      await validating;
+      await settled();
+
+      expect(during.target.messages).toEqual([]);
+    });
+
+    it.each([
+      ['is filled', (target: FakeTarget) => target.change('buttonText', 'Read more')],
+      ['becomes optional', (target: FakeTarget) => target.change('toggle', false)],
+    ])('gets no message when it %s while Umbraco validates', async (_, change) => {
+      const { target } = shown();
+
+      const validating = isValid(target);
+      change(target);
+
+      expect(await validating).toBe(true);
+      expect(target.messages).toEqual([]);
+    });
+
+    it('is judged in the languages that are validated', async () => {
+      const { target } = shown(varyingButtonText, 'da');
+
+      expect(await isValidIn(target, [variant('en-US')])).toBe(true);
+      expect(await isValidIn(target, [variant('da')])).toBe(false);
+
+      expect(target.messages.map(({ path }) => path)).toEqual([pathOf('buttonText', 'da')]);
+    });
+
+    it('is left to its editor and the server in a block', async () => {
+      const { feature } = setup();
+      const target = new FakeTarget('content');
+      target.change('toggle', true);
+      apply(feature, buttonText, target);
+      show(feature, 'buttonText', null, 'content');
+
+      await isValid(target);
+
+      expect(target.messages).toEqual([]);
+    });
+
+    it('hears nothing more after Umbraco destroyed the validation', async () => {
+      const { feature, target } = shown();
+
+      const validating = isValid(target);
+      target.validation!.destroy();
+      feature.destroy();
+
+      await expect(validating).resolves.toBe(false);
     });
   });
 
@@ -723,6 +898,7 @@ describe('mandatory when feature', () => {
     const { heard, leave } = show(feature);
     leave();
     await isValid(target);
+    expect(target.messages).toHaveLength(1);
     const visible = show(feature, 'buttonText');
     const getValue = vi.spyOn(target, 'getValue');
 
