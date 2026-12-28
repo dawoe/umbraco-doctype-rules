@@ -11,6 +11,7 @@ using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Conditions;
 using Umbraco.Community.DocTypeRules.Infrastructure.Creation;
 using Umbraco.Community.DocTypeRules.Infrastructure.Groups;
+using Umbraco.Community.DocTypeRules.Infrastructure.Mandatory;
 using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
 using Umbraco.Community.DocTypeRules.Infrastructure.Protection;
 using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
@@ -37,6 +38,7 @@ internal static class UmbracoBuilderExtensions
         AddCreation(builder);
         AddGroupRules(builder);
         AddConditionalDisplay(builder);
+        AddConditionalMandatory(builder);
         return builder;
     }
 
@@ -145,5 +147,15 @@ internal static class UmbracoBuilderExtensions
     {
         builder.Services.AddSingleton<IEffectiveRulesContributor, ShowWhenContributor>();
         builder.Services.AddSingleton<IRuleWarningProvider, ShowWhenWarningProvider>();
+    }
+
+    /// <summary>
+    /// Registers what resolves the "mandatory when" rules and warns about those that are ignored.
+    /// </summary>
+    /// <param name="builder">The Umbraco builder.</param>
+    private static void AddConditionalMandatory(IUmbracoBuilder builder)
+    {
+        builder.Services.AddSingleton<IEffectiveRulesContributor, MandatoryWhenContributor>();
+        builder.Services.AddSingleton<IRuleWarningProvider, MandatoryWhenWarningProvider>();
     }
 }

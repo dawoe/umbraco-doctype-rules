@@ -385,4 +385,50 @@ internal sealed class RuleModelMapperTests
             Assert.That(model.Properties[plain].ShowWhen, Is.Null);
         });
     }
+
+    /// <summary>
+    /// The resolved conditions that make a property mandatory map member for member, apart from the ones that show it.
+    /// </summary>
+    [Test]
+    public void Effective_MandatoryWhen_maps_member_for_member()
+    {
+        var conditional = Guid.NewGuid();
+        var plain = Guid.NewGuid();
+        var rules = new EffectiveRules(
+            Guid.NewGuid(),
+            new DocumentRules(),
+            new()
+            {
+                [conditional] = new()
+                {
+                    MandatoryWhen =
+                    [
+                        new()
+                        {
+                            TriggerAlias = "a",
+                            Kind = TriggerKind.Number,
+                            Comparison = ConditionComparison.NotEquals,
+                            Value = "1",
+                            VariesByCulture = true,
+                            TriggerVariesByCulture = true,
+                        },
+                    ],
+                },
+                [plain] = new(),
+            },
+            []);
+
+        EffectiveRulesModel model = RuleModelMapper.ToModel(rules);
+
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                JsonSerializer.Serialize(model.Properties[conditional], web),
+                Is.EqualTo(
+                    """{"mandatoryWhen":[{"triggerAlias":"a","kind":"number","comparison":"notEquals","value":"1","variesByCulture":true"""
+                    + ""","triggerVariesByCulture":true}]}"""));
+            Assert.That(JsonSerializer.Serialize(model.Properties[plain], web), Is.EqualTo("{}"));
+        });
+    }
 }

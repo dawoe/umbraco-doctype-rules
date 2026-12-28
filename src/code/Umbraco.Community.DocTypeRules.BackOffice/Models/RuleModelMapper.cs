@@ -90,6 +90,7 @@ internal static class RuleModelMapper
                 Hidden = pair.Value.Hidden,
                 ReadOnly = pair.Value.ReadOnly,
                 ShowWhen = pair.Value.ShowWhen?.ConvertAll(ToModel),
+                MandatoryWhen = pair.Value.MandatoryWhen?.ConvertAll(ToModel),
                 Extra = pair.Value.Extra,
             }),
         Containers = rules.Containers.ToDictionary(

@@ -71,8 +71,76 @@ internal sealed class HideEligibilityTests
             }
         }
 
-        Assert.That(HideEligibility.CanHide(owner.PropertyGroups[container], owner), Is.EqualTo(expected));
+        Assert.That(
+            HideEligibility.CanHide(owner.PropertyGroups[container], owner, new Dictionary<Guid, PropertyRules>()),
+            Is.EqualTo(expected));
     }
+
+    /// <summary>
+    /// A property is hidden for user groups only when it is not mandatory in Umbraco and has no "mandatory when" rule.
+    /// "Show only when" does not look at that rule.
+    /// </summary>
+    /// <param name="mandatory">Whether the property is mandatory in Umbraco.</param>
+    /// <param name="hasRule">Whether the property has a "mandatory when" rule.</param>
+    /// <param name="expected">Whether the property can be hidden for user groups.</param>
+    [TestCase(false, false, true)]
+    [TestCase(false, true, false)]
+    [TestCase(true, false, false)]
+    [TestCase(true, true, false)]
+    public void A_property_can_be_hidden_for_groups_unless_it_can_be_mandatory(bool mandatory, bool hasRule, bool expected)
+    {
+        PropertyType property = Property("title", mandatory);
+        PropertyRules rules = hasRule ? MandatoryWhen() : new PropertyRules { HideForGroups = ["editor"] };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(HideEligibility.CanHideForGroups(property, rules), Is.EqualTo(expected));
+            Assert.That(HideEligibility.CanHide(property), Is.EqualTo(!mandatory));
+        });
+    }
+
+    /// <summary>
+    /// A rule counts when it is stored, also when it cannot be used; no section, no list and only null entries are no rule.
+    /// </summary>
+    [Test]
+    public void A_stored_mandatory_when_rule_counts()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(HideEligibility.HasMandatoryWhen(MandatoryWhen()), Is.True);
+            Assert.That(HideEligibility.HasMandatoryWhen(null), Is.False);
+            Assert.That(HideEligibility.HasMandatoryWhen(new PropertyRules()), Is.False);
+            Assert.That(HideEligibility.HasMandatoryWhen(new PropertyRules { MandatoryWhen = [null!] }), Is.False);
+            Assert.That(HideEligibility.CanHideForGroups(Property("title", mandatory: false), null), Is.True);
+        });
+    }
+
+    /// <summary>
+    /// A tab or group that holds a property with a "mandatory when" rule cannot be hidden, a tab also when a group in it does.
+    /// </summary>
+    /// <param name="container">The alias of the container that is hidden.</param>
+    /// <param name="expected">Whether the container can be hidden.</param>
+    [TestCase("tab", false)]
+    [TestCase("tab/group", false)]
+    [TestCase("group", true)]
+    public void A_container_with_a_mandatory_when_rule_in_it_cannot_be_hidden(string container, bool expected)
+    {
+        var owner = new ContentType(ShortStringHelper, -1) { Alias = "page", Name = "page" };
+        owner.PropertyGroups.Add(new PropertyGroup(false) { Alias = "tab", Name = "tab", Type = PropertyGroupType.Tab });
+        owner.PropertyGroups.Add(new PropertyGroup(false) { Alias = "tab/group", Name = "group", Type = PropertyGroupType.Group });
+        owner.PropertyGroups.Add(new PropertyGroup(false) { Alias = "group", Name = "group", Type = PropertyGroupType.Group });
+        PropertyType conditional = Property("conditional", mandatory: false);
+        conditional.Key = Guid.NewGuid();
+        PropertyType plain = Property("plain", mandatory: false);
+        plain.Key = Guid.NewGuid();
+        Assert.That(owner.AddPropertyType(conditional, "tab/group"), Is.True);
+        Assert.That(owner.AddPropertyType(plain, "group"), Is.True);
+        var rules = new Dictionary<Guid, PropertyRules> { [conditional.Key] = MandatoryWhen(), [plain.Key] = new() };
+
+        Assert.That(HideEligibility.CanHide(owner.PropertyGroups[container], owner, rules), Is.EqualTo(expected));
+    }
+
+    private static PropertyRules MandatoryWhen() => new() { MandatoryWhen = [new() { Trigger = Guid.NewGuid() }] };
 
     private static PropertyType Property(string alias, bool mandatory) =>
         new(ShortStringHelper, "Umbraco.TextBox", ValueStorageType.Nvarchar) { Alias = alias, Name = alias, Mandatory = mandatory };
