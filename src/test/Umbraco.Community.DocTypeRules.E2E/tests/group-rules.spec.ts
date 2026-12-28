@@ -38,6 +38,7 @@ import type { Locator, Page } from '@playwright/test';
 const SETTLE_MS = 1000;
 const TIDY_TEXT = 'Hiding tidies the screen. It does not protect the value.';
 const NOT_AVAILABLE_TEXT = 'Not available for a mandatory property.';
+const NOT_AVAILABLE_CONTAINER_TEXT = 'Not available: it holds a mandatory property.';
 const DIGITS_ONLY = '^[0-9]+$';
 
 const contentTab = (root: Page | Locator, name: string): Locator => root.getByTestId(`content-tab:tab/${name.toLowerCase()}`);
@@ -154,6 +155,72 @@ test.describe('on a page', () => {
     await expectProperties(page, ['composed', 'own']);
   });
 
+  // With one tab left Umbraco shows no tabs, only what is in it.
+  for (const left of [['Second'], ['Second', 'Third']]) {
+    test(`the second tab shows when the first tab is hidden, with ${left.length} left`, async ({ page, backend, restricted }) => {
+      const names = ['First', ...left];
+      const type = await backend.createDocumentType('group first tab', {
+        containers: names.map((name) => ({ name, type: 'Tab' })),
+        properties: names.map((name) => ({ alias: `in${name}`, container: name })),
+      });
+      await backend.putRules(type.id, { containers: { [type.containers.First]: { hideForGroups: [restricted.group.alias] } } });
+      const document = await backend.createPage('group first tab', type);
+
+      await openDocument(restricted.page, document);
+      await expectProperties(restricted.page, ['inSecond'], ['inFirst']);
+      await expect(contentTab(restricted.page, 'First')).toHaveCount(0);
+      await expect(contentTab(restricted.page, 'Third')).toHaveCount(left.length - 1);
+      // The editor did not end on the text for an address that does not exist.
+      await restricted.page.waitForTimeout(SETTLE_MS);
+      await expectProperties(restricted.page, ['inSecond'], ['inFirst']);
+
+      await openDocument(page, document);
+      await expectProperties(page, ['inFirst']);
+      await expect(contentTab(page, 'First')).toBeVisible();
+    });
+  }
+
+  test('a page of another document type shows its own tabs after a tab was removed', async ({ backend, restricted }) => {
+    const create = (purpose: string, last: string) =>
+      backend.createDocumentType(purpose, {
+        containers: [
+          { name: 'First', type: 'Tab' },
+          { name: 'Technical', type: 'Tab' },
+          { name: last, type: 'Tab' },
+        ],
+        properties: [
+          { alias: `first${last}`, container: 'First' },
+          { alias: `technical${last}`, container: 'Technical' },
+          { alias: `last${last}`, container: last },
+        ],
+      });
+    const type = await create('group removed tab', 'One');
+    const otherType = await create('group own tabs', 'Two');
+    await backend.putRules(type.id, { containers: { [type.containers.Technical]: { hideForGroups: [restricted.group.alias] } } });
+    const document = await backend.createPage('group removed tab', type);
+    const other = await backend.createPage('group own tabs', otherType);
+    const expectWithoutTechnical = async (): Promise<void> => {
+      await expectProperties(restricted.page, ['firstOne']);
+      await expect(contentTab(restricted.page, 'One')).toBeVisible();
+      await expect(contentTab(restricted.page, 'Technical')).toHaveCount(0);
+    };
+
+    await openDocument(restricted.page, document);
+    await expectWithoutTechnical();
+
+    await openInTree(restricted.page, other);
+    await expectProperties(restricted.page, ['firstTwo'], ['firstOne']);
+    await expect(contentTab(restricted.page, 'One')).toHaveCount(0);
+    await contentTab(restricted.page, 'Technical').click();
+    await expectProperties(restricted.page, ['technicalTwo']);
+    await contentTab(restricted.page, 'Two').click();
+    await expectProperties(restricted.page, ['lastTwo']);
+    await contentTab(restricted.page, 'First').click();
+
+    await openInTree(restricted.page, document);
+    await expectWithoutTechnical();
+  });
+
   /** Opens a page through the tree: Umbraco keeps the editor and its contexts. */
   async function openInTree(page: Page, document: Document): Promise<void> {
     await page.getByRole('link', { name: document.name, exact: true }).click();
@@ -256,7 +323,7 @@ async function expectNeverThere(page: Page, there: string, aliases: string[]): P
 }
 
 test.describe('in a block', () => {
-  /** An element type with a hidden property and a hidden group. The aliases start with `prefix`. */
+  /** An element type with a hidden property, a hidden group and a read-only property. The aliases start with `prefix`. */
   async function createHidingElementType(backend: Backend, prefix: string, group: UserGroup): Promise<DocumentType> {
     const type = await backend.createDocumentType(`group ${prefix}`, {
       containers: [
@@ -267,12 +334,13 @@ test.describe('in a block', () => {
         { alias: `${prefix}Title`, container: 'Shown' },
         { alias: `${prefix}Secret`, container: 'Shown' },
         { alias: `${prefix}Internal`, container: 'Internal' },
+        { alias: `${prefix}Legal`, container: 'Shown' },
       ],
       isElement: true,
     });
     const hide = { hideForGroups: [group.alias] };
     await backend.putRules(type.id, {
-      properties: { [type.properties[1]]: hide },
+      properties: { [type.properties[1]]: hide, [type.properties[3]]: { readOnlyForGroups: [group.alias] } },
       containers: { [type.containers.Internal]: hide },
     });
     return type;
@@ -285,7 +353,7 @@ test.describe('in a block', () => {
     const dataType = await backend.createBlockListDataType('group blocks', content.id, { inline, settings: settings.id });
     const part = (type: DocumentType, prefix: string): BlockPartDefinition => ({
       contentType: type.id,
-      values: [{ alias: `${prefix}Title`, value: `${prefix} title` }],
+      values: ['Title', 'Secret', 'Internal', 'Legal'].map((name) => ({ alias: `${prefix}${name}`, value: `${prefix} ${name}` })),
     });
     return createPageWithBlock(backend, dataType, {
       ...part(content, 'content'),
@@ -341,6 +409,53 @@ test.describe('in a block', () => {
       const other = await openBlock(page, inline);
       await expectProperties(other, ['contentTitle', 'contentSecret', 'contentInternal']);
       await expectProperties(await openSettings(page, other, inline), ['settingsTitle', 'settingsSecret', 'settingsInternal']);
+    });
+  }
+
+  for (const inline of [false, true]) {
+    test(`a read-only property in a block cannot be changed, and hidden and read-only values stay after a save, ${
+      inline ? 'inline' : 'in its dialog'
+    }`, async ({ page, backend, restricted }) => {
+      const document = await createBlockPage(backend, restricted.group, inline);
+      const input = (root: Locator, alias: string) => contentProperty(root, alias).locator('input');
+
+      await openDocument(restricted.page, document);
+      let block = await openBlock(restricted.page, inline);
+      for (const prefix of ['content', 'settings']) {
+        if (prefix === 'settings') {
+          block = await openSettings(restricted.page, block, inline);
+        }
+        await expectProperties(block, [`${prefix}Title`, `${prefix}Legal`], [`${prefix}Secret`, `${prefix}Internal`]);
+        await expect(input(block, `${prefix}Legal`)).toHaveValue(`${prefix} Legal`);
+        await expect(input(block, `${prefix}Legal`)).not.toBeEditable();
+        await input(block, `${prefix}Title`).fill(`${prefix} changed`);
+      }
+      await dialog(restricted.page).getByTestId('workspace-action:Umb.WorkspaceAction.Block.SubmitUpdate').click();
+      await expect(dialog(restricted.page)).toHaveCount(0);
+      const saved = waitForSave(restricted.page);
+      await saveButton(restricted.page).click();
+      expect((await saved).status()).toBe(200);
+
+      const { contentData, settingsData } = (await backend.getDocument(document)).values[0].value as Record<
+        'contentData' | 'settingsData',
+        Array<{ values: PropertyValue[] }>
+      >;
+      const stored = [...contentData, ...settingsData].flatMap(({ values }) => values).map(({ alias, value }) => [alias, value]);
+      expect(Object.fromEntries(stored)).toEqual({
+        contentTitle: 'content changed',
+        contentSecret: 'content Secret',
+        contentInternal: 'content Internal',
+        contentLegal: 'content Legal',
+        settingsTitle: 'settings changed',
+        settingsSecret: 'settings Secret',
+        settingsInternal: 'settings Internal',
+        settingsLegal: 'settings Legal',
+      });
+
+      await openDocument(page, document);
+      const other = await openBlock(page, inline);
+      await expect(input(other, 'contentLegal')).toBeEditable();
+      await expect(input(await openSettings(page, other, inline), 'settingsLegal')).toBeEditable();
     });
   }
 
@@ -484,6 +599,49 @@ test.describe('in the document type editor', () => {
     await expect(userGroupOption(containerRow(page, type.group!), group.alias).locator('input')).not.toBeChecked();
   });
 
+  test('a click in a picker that shows an old selection keeps what was stored since', async ({ page, backend }) => {
+    const type = await backend.createDocumentType('group stale', { properties: ['title'] });
+    await backend.putRules(type.id, {
+      properties: { [type.properties[0]]: { hideForGroups: ['editor'] } },
+      containers: { [type.group!]: { hideForGroups: ['editor'] } },
+    });
+    const newer = { hideForGroups: ['editor', 'writer'] };
+    // What the rules context gets when the type is saved in another workspace; nothing tells the picker.
+    const change = (control: Locator, setter: 'setProperty' | 'setContainer', args: unknown[]): Promise<void> =>
+      control.evaluate(
+        async (element, { setter, args }) => {
+          type Host = { getContext(alias: string, options: object): Promise<Record<string, (...args: unknown[]) => void>> };
+          const context = await (element as unknown as Host).getContext('DocTypeRules.WorkspaceContext', {
+            passContextAliasMatches: true,
+          });
+          context[setter](...args);
+        },
+        { setter, args },
+      );
+    await openDocumentType(page, type.id);
+    const settings = await openPropertyRules(page, 'title');
+    await expect(userGroupOption(hideForGroups(settings), 'editor').locator('input')).toBeChecked();
+    await change(settings.locator('doc-type-rules-property-groups-editor'), 'setProperty', [type.properties[0], 'title', newer]);
+    await expect(userGroupOption(hideForGroups(settings), 'writer').locator('input')).not.toBeChecked();
+    await pick(hideForGroups(settings), 'translator');
+    await expect(userGroupOption(hideForGroups(settings), 'writer').locator('input')).toBeChecked();
+    await submit(settings);
+    await rulesTab(page).click();
+    const row = containerRow(page, type.group!);
+    await expect(userGroupOption(row, 'editor').locator('input')).toBeChecked();
+    await change(page.locator('doc-type-rules-containers-editor'), 'setContainer', [type.group, newer]);
+    await expect(userGroupOption(row, 'writer').locator('input')).not.toBeChecked();
+    await pick(row, 'editor', false);
+    await expect(userGroupOption(row, 'writer').locator('input')).toBeChecked();
+
+    await saveWithRules(page, type.id);
+
+    expect(await backend.getRules(type.id)).toMatchObject({
+      properties: { [type.properties[0]]: { hideForGroups: ['editor', 'writer', 'translator'] } },
+      containers: { [type.group!]: { hideForGroups: ['writer'] } },
+    });
+  });
+
   test('the hide picker follows the mandatory switch', async ({ page, backend }) => {
     const type = await backend.createDocumentType('group mandatory', { properties: ['title'] });
     await openDocumentType(page, type.id);
@@ -497,6 +655,32 @@ test.describe('in the document type editor', () => {
     await expect(userGroupOption(hideForGroups(settings), 'editor').locator('input')).toBeDisabled();
     await expect(hideForGroups(settings).getByTestId('dtr-not-available')).toHaveText(NOT_AVAILABLE_TEXT);
     await expect(userGroupOption(readOnlyForGroups(settings), 'editor').locator('input')).toBeEnabled();
+  });
+
+  test('a tab or group that holds a mandatory property cannot be hidden', async ({ page, backend }) => {
+    const type = await backend.createDocumentType('group holds mandatory', {
+      containers: [
+        { name: 'Main', type: 'Tab' },
+        { name: 'Required', type: 'Group', tab: 'Main' },
+        { name: 'Optional', type: 'Group', tab: 'Main' },
+      ],
+      properties: [
+        { alias: 'title', container: 'Required', mandatory: true },
+        { alias: 'intro', container: 'Optional' },
+      ],
+    });
+    await openDocumentType(page, type.id);
+
+    await rulesTab(page).click();
+
+    for (const name of ['Main', 'Required']) {
+      const row = containerRow(page, type.containers[name]);
+      await expect(userGroupOption(row, 'editor').locator('input')).toBeDisabled();
+      await expect(row.getByTestId('dtr-not-available')).toHaveText(NOT_AVAILABLE_CONTAINER_TEXT);
+    }
+    const optional = containerRow(page, type.containers.Optional);
+    await expect(userGroupOption(optional, 'editor').locator('input')).toBeEnabled();
+    await expect(optional.getByTestId('dtr-not-available')).toHaveCount(0);
   });
 
   test('a stored hide rule on a mandatory property shows a warning', async ({ page, backend }) => {
