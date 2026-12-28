@@ -740,14 +740,32 @@ describe('property rule applier: containers', () => {
     expect(error).toHaveBeenCalledTimes(1);
   });
 
-  it('only hides the properties of a structure that fails to load', async () => {
+  it('only hides the properties of a structure that fails to load, and warns once', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { applier, view, structure } = setupContainers(page);
 
+    applier.removeContainers('Groups', ['content', 'seo']);
+    await structure.fail();
+    structure.set(page, composition);
+    await settle();
+
+    expect(view.uniques()).toEqual([rule('title'), rule('robots'), rule('description')]);
+    expect(structure.removeContainer).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Doctype Rules'), new Error('not loaded'));
+    warn.mockRestore();
+  });
+
+  it('does not warn about a structure that fails after destroy', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { applier, structure } = setupContainers(page);
     applier.removeContainers('Groups', ['content']);
+
+    applier.destroy();
     await structure.fail();
 
-    expect(view.uniques()).toEqual([rule('title')]);
-    expect(structure.removeContainer).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('keeps the decisions of the same feature and of other features apart', async () => {

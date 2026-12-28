@@ -61,6 +61,8 @@ export class PropertyRuleApplier {
   #containerRequests = new Map<string, ContainerRequest>();
   #knownContainers = new Map<string, KnownContainer>();
   #pendingRemovals = new Set<string>();
+  /** Whether the console was told that the structure failed to load; that does not change any more. */
+  #isLoadFailureReported = false;
   #structureSubscription: { unsubscribe(): void } | undefined;
 
   constructor(target: PropertyRuleApplierTarget) {
@@ -191,7 +193,8 @@ export class PropertyRuleApplier {
     const wanted = this.#wantedContainers();
 
     for (const [key, { contentType }] of this.#knownContainers) {
-      // Not when only unwanted: the same document type can be opened again, and Umbraco then keeps the structure.
+      // Not when only unwanted: a feature can want it again while its type is still loaded, and the structure then no
+      // longer tells which groups were in it.
       if (!wanted.has(key) && !contentTypes.some(({ unique }) => unique === contentType)) {
         this.#knownContainers.delete(key);
       }
@@ -234,7 +237,10 @@ export class PropertyRuleApplier {
       // When it fails to load, Umbraco refuses every change; the properties are hidden already.
       const isLoaded = await structure.whenLoaded().then(
         () => true,
-        () => false,
+        (error) => {
+          this.#reportLoadFailure(error);
+          return false;
+        },
       );
       const container = isLoaded && this.#wantedContainers().has(key) ? this.#findHideable(key) : undefined;
 
@@ -255,6 +261,13 @@ export class PropertyRuleApplier {
       console.error('Doctype Rules: a tab or group could not be removed. Its properties are hidden.', error);
     } finally {
       this.#pendingRemovals.delete(key);
+    }
+  }
+
+  #reportLoadFailure(error: unknown): void {
+    if (this.#state !== 'destroyed' && !this.#isLoadFailureReported) {
+      this.#isLoadFailureReported = true;
+      console.warn('Doctype Rules: tabs and groups are not removed, because the document type did not load. Their properties are hidden.', error);
     }
   }
 
