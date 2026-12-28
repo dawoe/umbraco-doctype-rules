@@ -1,12 +1,14 @@
 // The client's copy of the server's ConditionEvaluator. Both run the cases of condition-cases.json, so a change starts
-// with a case there. Two things are not pinned by those cases and may differ from the server:
+// with a case there. Known differences from the server, which no case pins:
 // - numbers beyond what a double holds exactly (2^53, or as many digits as that);
-// - list entries that are objects.
+// - list entries that are objects;
+// - numbers below 1e-6 rendered as text ("1e-7" here, "0.0000001" there);
+// - case folding of polytonic Greek.
 
 import { comparisonsOf, type ConditionComparison, type TriggerKind } from './trigger-kinds.js';
 
-// What the server's number parser takes.
-const numberSyntax = /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/;
+// What the server's number parser takes: of the white space only tab to carriage return and the space.
+const numberSyntax = /^[\t-\r ]*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?[\t-\r ]*$/;
 
 /**
  * Answers whether a condition holds for the value of its trigger; false for a comparison the kind does not allow.
@@ -60,10 +62,19 @@ function isEqual(kind: TriggerKind, raw: unknown, expected: string): boolean {
     }
 
     if (kind === 'number') {
-        return numberSyntax.test(text) && numberSyntax.test(expected) && Number(text) === Number(expected);
+        const number = parseNumber(text);
+
+        return number !== null && number === parseNumber(expected);
     }
 
     return foldCase(text.trim()) === foldCase(expected.trim());
+}
+
+// Null for what is not a number, or too large to be one.
+function parseNumber(text: string): number | null {
+    const number = numberSyntax.test(text) ? Number(text) : Number.NaN;
+
+    return Number.isFinite(number) ? number : null;
 }
 
 function isOn(raw: unknown): boolean {
@@ -92,10 +103,15 @@ function hasOption(raw: unknown, expected: string): boolean {
 }
 
 function options(raw: unknown): string[] {
-    const entries = typeof raw === 'string' ? splitOptions(raw) : Array.isArray(raw) ? raw : [raw];
+    // An object that is the whole value has no options; only one that is an entry has a text.
+    const entries =
+        typeof raw === 'string'
+            ? splitOptions(raw).map(entryText)
+            : Array.isArray(raw)
+              ? raw.map(entryText)
+              : [scalarText(raw)];
 
     return entries
-        .map(entryText)
         .map((entry) => entry?.trim() ?? '')
         .filter((entry) => entry !== '');
 }

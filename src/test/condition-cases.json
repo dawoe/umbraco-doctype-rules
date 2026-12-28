@@ -142,5 +142,11 @@
   {"name": "parity-other-spaced object text is empty", "kind": "other", "comparison": "isEmpty", "browser": " {} ", "stored": " {} ", "expected": true},
   {"name": "parity-boolean-1.0", "kind": "boolean", "comparison": "equals", "value": "true", "browser": 1.0, "stored": 1.0, "expected": true},
   {"name": "parity-text-number-1.0", "kind": "text", "comparison": "equals", "value": "1", "browser": 1.0, "stored": 1.0, "expected": true},
-  {"name": "parity-list-number-1.0", "kind": "list", "comparison": "contains", "value": "1", "browser": [1.0], "stored": "[1.0]", "expected": true}
+  {"name": "parity-list-number-1.0", "kind": "list", "comparison": "contains", "value": "1", "browser": [1.0], "stored": "[1.0]", "expected": true},
+  {"name": "parity-list-object is empty", "kind": "list", "comparison": "isEmpty", "browser": {}, "stored": {}, "expected": true},
+  {"name": "parity-list-object is not empty", "kind": "list", "comparison": "isNotEmpty", "browser": {}, "stored": {}, "expected": false},
+  {"name": "parity-list-object contains nothing", "kind": "list", "comparison": "contains", "value": "{}", "browser": {}, "stored": {}, "expected": false},
+  {"name": "parity-list-object notContains", "kind": "list", "comparison": "notContains", "value": "{}", "browser": {}, "stored": {}, "expected": true},
+  {"name": "parity-number-non-breaking spaces do not parse", "kind": "number", "comparison": "equals", "value": "1", "browser": "\u00a01\u00a0", "stored": "\u00a01\u00a0", "expected": false},
+  {"name": "parity-number-overflow equals nothing", "kind": "number", "comparison": "equals", "value": "1e400", "browser": "1e400", "stored": "1e400", "expected": false}
 ]
