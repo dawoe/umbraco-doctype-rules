@@ -334,7 +334,7 @@ The creation restrictions refuse in two places. Umbraco runs content type filter
 
 The message texts can change.
 
-`PUT` replaces the whole set. It is rejected when a property or container key does not belong to the document type itself, when an element type gets document rules, or when a `showWhen` does not fit the document type. A `showWhen` on a mandatory property is accepted, with a warning, and ignored.
+`PUT` replaces the whole set. It is rejected when a property or container key does not belong to the document type itself, when an element type gets document rules, or when a `showWhen` does not fit the document type, also one that did when it was stored. A `showWhen` on a mandatory property is accepted, with a warning, and ignored.
 
 ## Add a rule inside this package
 

@@ -27,6 +27,7 @@ import {
   fitToKind,
   fitToTrigger,
   incompleteHint,
+  isStale,
   optionsOf,
   readShowWhen,
   shownChoices,
@@ -273,10 +274,12 @@ export class DocTypeRulesShowWhenEditorElement extends UmbLitElement implements 
 
   #renderComparison(draft: ConditionDraft, kind: TriggerKind | undefined, disabled: boolean) {
     const label = this.localize.term('docTypeRules_showWhenIs');
-    const selected = kind ? choiceOf(kind, draft)?.key : draft.comparison;
+    const selected = (kind && choiceOf(kind, draft)?.key) ?? draft.comparison;
     const options = shownChoices(kind, draft).map((choice) => ({
       value: choice.key,
-      name: this.localize.term(choice.label),
+      name: choice.missing
+        ? this.localize.term('docTypeRules_showWhenNotAvailable', this.localize.term(choice.label))
+        : this.localize.term(choice.label),
       selected: choice.key === selected,
     }));
 
@@ -357,6 +360,9 @@ export class DocTypeRulesShowWhenEditorElement extends UmbLitElement implements 
       (item) => html`${this.#renderComparison(item, kind, disabled)} ${this.#renderValue(item, kind, disabled)}`,
     )}
     ${hint ? html`<p data-mark="dtr-show-when-incomplete">${this.localize.term(hint)}</p>` : nothing}
+    ${isStale(draft, this._stored, kind)
+      ? html`<p data-mark="dtr-show-when-stale">${this.localize.term('docTypeRules_showWhenStale')}</p>`
+      : nothing}
     ${this._stored
       ? html`<uui-button
           data-mark="dtr-show-when-remove"

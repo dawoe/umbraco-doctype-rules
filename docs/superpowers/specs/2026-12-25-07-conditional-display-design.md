@@ -257,6 +257,12 @@ Also different, or not said above:
    no fixed options.
 8. **The clean-up reads all document types** on each save of a document type, to find those that use it.
 9. **The C# evaluator is not called by the product yet.** It is there for spec 8 and is held equal by the shared table.
+10. **A rule that no longer fits blocks later saves.** After the trigger's property editor or a variation changed, the
+    stored rule is ignored with a warning, and the rules of that document type cannot be saved again until it is
+    changed or removed: the save is refused with the reason. A rule on a property that became mandatory is the
+    exception. When the comparison or the value no longer fits, the box shows the stored comparison and says so.
+11. **The editor drops the rule of a deleted trigger too.** After the save of the document type, the open draft removes
+    it as the server does, so a later save of other rules does not send it again.
 
 Not tested in a browser: the settings part of a block, a trigger on a composition, and a page whose rule is ignored
 because the property became mandatory. Unit and integration tests cover them.

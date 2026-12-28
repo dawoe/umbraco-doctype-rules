@@ -190,6 +190,8 @@ A rule that cannot be used is ignored, and the property is shown. The Rules tab 
 - the comparison no longer fits the trigger, because its property editor changed;
 - the trigger or the property started to vary in a way that no longer fits.
 
+The last two also stop later saves: until the rule is changed or removed, the rules of that document type cannot be saved again. The document type itself is saved, and a message gives the reason. The box of the property says that its rule no longer fits, or shows the property it depends on as not available. A rule on a property that became mandatory does not stop anything.
+
 When the trigger is removed from the document type or the composition, the rule is removed with it, and the log has a warning. When the rules cannot be loaded, every property is shown.
 
 Limits:

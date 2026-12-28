@@ -11,6 +11,7 @@ import {
   fitToKind,
   fitToTrigger,
   incompleteHint,
+  isStale,
   optionsOf,
   readShowWhen,
   shownChoices,
@@ -261,6 +262,10 @@ describe('editing a condition', () => {
   it.each([
     ['1.5', true],
     ['-2', true],
+    [' 5 ', true],
+    ['1e28', true],
+    ['1e30', false],
+    ['0x10', false],
     ['1,5', false],
     ['abc', false],
   ])('takes %s as a number: %s', (value, complete) => {
@@ -300,6 +305,20 @@ describe('shownChoices', () => {
       { key: 'notEquals', label: 'docTypeRules_showWhenNotEquals', comparison: 'notEquals' },
     ]);
     expect(shownChoices(undefined, { trigger: 'gone' })).toEqual([]);
+  });
+
+  it.each<[TriggerKind, StoredCondition]>([
+    ['list', { trigger: 'a', comparison: 'equals', value: 'abc' }],
+    ['boolean', { trigger: 'a', comparison: 'equals', value: 'abc' }],
+  ])('adds the comparison that %s does not have, marked, after the others', (kind, condition) => {
+    expect(shownChoices(kind, condition)).toEqual([
+      ...comparisonChoices(kind),
+      { key: 'equals', label: 'docTypeRules_showWhenEquals', comparison: 'equals', missing: true },
+    ]);
+  });
+
+  it('adds nothing while no comparison is chosen', () => {
+    expect(shownChoices('list', { trigger: 'a' })).toEqual(comparisonChoices('list'));
   });
 });
 
@@ -365,6 +384,32 @@ describe('incompleteHint', () => {
 
   it('is there while the kind of a new trigger is not known, because nothing is written yet', () => {
     expect(incompleteHint({ ...draft, trigger: 'b' }, stored, undefined)).toBe(keepsOld);
+  });
+});
+
+describe('isStale', () => {
+  const stored: StoredCondition = { trigger: 'a', comparison: 'equals', value: 'abc' };
+
+  it('is true for a stored rule that the kind of its trigger has no comparison for', () => {
+    expect(isStale(stored, stored, 'list')).toBe(true);
+    expect(isStale({ ...stored, kind: 'boolean' }, stored, 'boolean')).toBe(true);
+  });
+
+  it('is true when only the value no longer fits', () => {
+    expect(isStale(stored, stored, 'number')).toBe(true);
+  });
+
+  it('is false for a rule that fits, while the kind is not known and without a rule', () => {
+    expect(isStale(stored, stored, 'text')).toBe(false);
+    expect(isStale(stored, stored, undefined)).toBe(false);
+    expect(isStale(undefined, undefined, 'list')).toBe(false);
+  });
+
+  it('is false once the rule is edited: then it is complete, or the other hint is there', () => {
+    const edited = { trigger: 'a', kind: 'list', comparison: 'contains' } as const;
+
+    expect(isStale(edited, stored, 'list')).toBe(false);
+    expect(incompleteHint(edited, stored, 'list')).toBeDefined();
   });
 });
 

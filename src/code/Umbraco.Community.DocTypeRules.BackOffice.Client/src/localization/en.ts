@@ -65,5 +65,7 @@ export default {
     showWhenIsNotEmpty: 'is not empty',
     showWhenIncomplete: 'This rule is not complete. Until it is, the rule that was set before stays.',
     showWhenIncompleteNew: 'This rule is not complete, so nothing is set yet.',
+    showWhenStale:
+      'This rule no longer fits the property it depends on, so it is ignored. Change or remove it: until then the rules of this document type cannot be saved.',
   },
 } as UmbLocalizationDictionary;

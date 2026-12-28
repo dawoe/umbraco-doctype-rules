@@ -1,3 +1,4 @@
+import { parseNumber } from '../conditions/condition-evaluator.js';
 import { comparisonsOf, needsValue, type ConditionComparison, type TriggerKind } from '../conditions/trigger-kinds.js';
 
 /** A condition as the rules of a property store it. */
@@ -15,8 +16,14 @@ export type TriggerProperty = {
 
 type Variation = Pick<TriggerProperty, 'variesByCulture' | 'variesBySegment'>;
 
-/** One entry of "Is"; the label is a localization key. */
-export type ComparisonChoice = { key: string; label: string; comparison: ConditionComparison; value?: string };
+/** One entry of "Is"; the label is a localization key. `missing` marks a comparison the trigger does not have. */
+export type ComparisonChoice = {
+  key: string;
+  label: string;
+  comparison: ConditionComparison;
+  value?: string;
+  missing?: true;
+};
 
 export type ValueInput = 'none' | 'text' | 'number' | 'options';
 
@@ -112,13 +119,20 @@ export function comparisonChoices(kind: TriggerKind): ComparisonChoice[] {
   return comparisonsOf(kind).map((comparison) => ({ key: comparison, label: labels[comparison], comparison }));
 }
 
-/** What "Is" shows. Without a known kind that is only the comparison the condition has, to be shown and not changed. */
-export function shownChoices(kind: TriggerKind | undefined, { comparison }: ConditionDraft): ComparisonChoice[] {
-  if (kind) {
-    return comparisonChoices(kind);
+/**
+ * What "Is" shows. Without a known kind that is only the comparison the condition has, to be shown and not changed. A
+ * comparison the kind does not have is added and marked: without it, another one would look chosen.
+ */
+export function shownChoices(kind: TriggerKind | undefined, draft: ConditionDraft): ComparisonChoice[] {
+  const { comparison } = draft;
+  const own = comparison ? [{ key: comparison, label: labels[comparison], comparison }] : [];
+
+  if (!kind) {
+    return own;
   }
 
-  return comparison ? [{ key: comparison, label: labels[comparison], comparison }] : [];
+  const choices = comparisonChoices(kind);
+  return choiceOf(kind, draft) ? choices : [...choices, ...own.map((choice) => ({ ...choice, missing: true as const }))];
 }
 
 /** The choice a condition stands for; `undefined` when the kind has none for it. */
@@ -208,7 +222,7 @@ export function completeCondition(draft: ConditionDraft | undefined): StoredCond
     return { trigger, comparison };
   }
 
-  if (!value?.trim() || (kind === 'number' && !Number.isFinite(Number(value)))) {
+  if (!value?.trim() || (kind === 'number' && parseNumber(value) === null)) {
     return undefined;
   }
 
@@ -232,6 +246,18 @@ export function incompleteHint(
   }
 
   return stored ? 'docTypeRules_showWhenIncomplete' : 'docTypeRules_showWhenIncompleteNew';
+}
+
+/**
+ * Whether the stored rule, not touched yet, no longer fits its trigger: the server ignores it and refuses to save it
+ * again. `kind` is that of the trigger, `undefined` while it is not known.
+ */
+export function isStale(
+  draft: ConditionDraft | undefined,
+  stored: StoredCondition | undefined,
+  kind: TriggerKind | undefined,
+): boolean {
+  return !!draft && !!kind && isSame(draft, stored) && !completeCondition({ ...draft, kind });
 }
 
 function isSame(draft: ConditionDraft, stored: StoredCondition | undefined): boolean {

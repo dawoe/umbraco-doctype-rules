@@ -7,6 +7,8 @@
 
 import { comparisonsOf, type ConditionComparison, type TriggerKind } from './trigger-kinds.js';
 
+// Just above the largest number the server's decimal holds.
+const numberLimit = 2 ** 96;
 // What the server's number parser takes: of the white space only tab to carriage return and the space.
 const numberSyntax = /^[\t-\r ]*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?[\t-\r ]*$/;
 
@@ -70,11 +72,11 @@ function isEqual(kind: TriggerKind, raw: unknown, expected: string): boolean {
     return foldCase(text.trim()) === foldCase(expected.trim());
 }
 
-// Null for what is not a number, or too large to be one.
-function parseNumber(text: string): number | null {
+/** The number the server reads in a text; null for what is not a number to it, or too large to be one. */
+export function parseNumber(text: string): number | null {
     const number = numberSyntax.test(text) ? Number(text) : Number.NaN;
 
-    return Number.isFinite(number) ? number : null;
+    return Math.abs(number) < numberLimit ? number : null;
 }
 
 function isOn(raw: unknown): boolean {

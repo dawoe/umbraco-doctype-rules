@@ -148,5 +148,7 @@
   {"name": "parity-list-object contains nothing", "kind": "list", "comparison": "contains", "value": "{}", "browser": {}, "stored": {}, "expected": false},
   {"name": "parity-list-object notContains", "kind": "list", "comparison": "notContains", "value": "{}", "browser": {}, "stored": {}, "expected": true},
   {"name": "parity-number-non-breaking spaces do not parse", "kind": "number", "comparison": "equals", "value": "1", "browser": "\u00a01\u00a0", "stored": "\u00a01\u00a0", "expected": false},
-  {"name": "parity-number-overflow equals nothing", "kind": "number", "comparison": "equals", "value": "1e400", "browser": "1e400", "stored": "1e400", "expected": false}
+  {"name": "parity-number-overflow equals nothing", "kind": "number", "comparison": "equals", "value": "1e400", "browser": "1e400", "stored": "1e400", "expected": false},
+  {"name": "parity-number-large exponent parses", "kind": "number", "comparison": "equals", "value": "1e28", "browser": "1e28", "stored": "1e28", "expected": true},
+  {"name": "parity-number-more than a decimal holds equals nothing", "kind": "number", "comparison": "equals", "value": "1e30", "browser": "1e30", "stored": "1e30", "expected": false}
 ]
