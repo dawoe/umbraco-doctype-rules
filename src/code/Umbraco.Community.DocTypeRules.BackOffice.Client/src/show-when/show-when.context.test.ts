@@ -89,27 +89,39 @@ const rules: EffectiveRules = {
   containers: {},
 };
 
-/** A target whose toggle is on in Danish only. */
+/** A target whose toggle is on in Danish only. `change` tells its observers that something changed. */
 const targetOf = (part: 'document' | 'content') => {
   const set = vi.fn();
+  const changes = new UmbObjectState(0);
   const getValue = (_alias: string, culture?: string | null) => culture === 'da';
   const target = {
     part,
     applier: { set },
     getValue,
-    observeValue: (alias: string, culture?: string | null) =>
-      new UmbObjectState(getValue(alias, culture)).asObservable(),
+    observeValue: () => changes.asObservable(),
   };
 
-  return { set, target: target as never };
+  return { set, target: target as never, change: () => changes.setValue(changes.getValue() + 1) };
+};
+
+/** The workspace each context reads its languages from, and a change of those. */
+const documentWorkspace = () => {
+  const languages = new UmbArrayState<{ unique: string }>([], (language) => language.unique);
+  mocks.contexts.set('document-workspace', { languages: languages.asObservable() });
+  return () => languages.setValue([{ unique: 'nl' }]);
+};
+const blockWorkspace = () => {
+  const variantId = new UmbObjectState<{ culture: string | null } | undefined>(undefined);
+  mocks.contexts.set('block-workspace', { variantId: variantId.asObservable() });
+  return () => variantId.setValue({ culture: 'nl' });
 };
 
 const run = (context: FakeRulesContext, target: never) => context.callbacks.forEach((callback) => callback(rules, target));
 
 describe.each([
-  ['document', DocTypeRulesShowWhenDocumentContext, PAGE_RULES],
-  ['block', DocTypeRulesShowWhenBlockContext, BLOCK_RULES],
-] as const)('show when context of a %s', (_, Context, token) => {
+  ['document', DocTypeRulesShowWhenDocumentContext, PAGE_RULES, documentWorkspace, 'document'],
+  ['block', DocTypeRulesShowWhenBlockContext, BLOCK_RULES, blockWorkspace, 'content'],
+] as const)('show when context of a %s', (_, Context, token, provideWorkspace, part) => {
   beforeEach(() => {
     mocks.contexts.clear();
     mocks.provide.clear();
@@ -127,16 +139,16 @@ describe.each([
   it('unregisters when the rules context goes or is replaced, and leaves its targets alone', () => {
     const first = new FakeRulesContext();
     const second = new FakeRulesContext();
-    const cultures = new UmbArrayState<{ unique: string }>([], (language) => language.unique);
-    mocks.contexts.set('document-workspace', { languages: cultures.asObservable() });
+    const changeLanguage = provideWorkspace();
     mocks.contexts.set(token, first);
     new Context({} as never);
-    const { set, target } = targetOf('document');
+    const { set, target, change } = targetOf(part);
     run(first, target);
     set.mockClear();
 
     mocks.provide.get(token)!(second);
-    cultures.setValue([{ unique: 'nl' }]);
+    changeLanguage();
+    change();
     expect([first.callbacks.size, second.callbacks.size]).toEqual([0, 1]);
     expect(set).not.toHaveBeenCalled();
 
@@ -144,15 +156,22 @@ describe.each([
     expect(second.callbacks.size).toBe(0);
   });
 
-  it('unregisters in destroy and calls no set', () => {
+  it('unregisters in destroy, and calls no set in it or after it', () => {
     const rulesContext = new FakeRulesContext();
+    const changeLanguage = provideWorkspace();
     mocks.contexts.set(token, rulesContext);
     const context = new Context({} as never);
-    const { set, target } = targetOf('document');
+    const { set, target, change } = targetOf(part);
+    // With a language, so that a page has a value to follow too.
+    changeLanguage();
     run(rulesContext, target);
+    set.mockClear();
+    change();
+    expect(set, 'it follows the trigger until then').toHaveBeenCalledTimes(1);
     set.mockClear();
 
     expect(() => context.destroy()).not.toThrow();
+    change();
 
     expect(rulesContext.callbacks.size).toBe(0);
     expect(set).not.toHaveBeenCalled();

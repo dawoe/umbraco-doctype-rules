@@ -266,12 +266,23 @@ describe('show when feature', () => {
   it('decides the same when the same value comes again', () => {
     const { feature } = setup();
     const target = new FakeTarget();
-    target.change('toggle', false);
+    // The values of the fake drop an equal value, so this one is sent by hand.
+    const send: Array<() => void> = [];
+    target.observeValue = () =>
+      ({
+        subscribe: (callback: (value: unknown) => void) => {
+          send.push(() => callback(false));
+          callback(false);
+          return { unsubscribe: () => {} };
+        },
+      }) as never;
     feature.apply(rulesWith({ summary: [isOn('toggle')] }), target);
+    expect(send).toHaveLength(1);
 
-    target.change('toggle', false);
+    send[0]!();
 
-    expect(target.decisions).toEqual([{ propertyKey: 'summary', view: false }]);
+    const hidden = ['ShowWhen', [{ propertyKey: 'summary', view: false }]];
+    expect(target.set.mock.calls).toEqual([hidden, hidden]);
   });
 
   it('calls nothing in destroy and after it', () => {
