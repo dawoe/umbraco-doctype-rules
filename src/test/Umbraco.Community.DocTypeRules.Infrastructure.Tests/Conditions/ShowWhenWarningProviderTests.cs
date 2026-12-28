@@ -92,14 +92,15 @@ internal sealed class ShowWhenWarningProviderTests
     }
 
     /// <summary>
-    /// Variations that do not fit share one warning.
+    /// Variations that do not fit share one code; the text names the property that is the cause.
     /// </summary>
     /// <param name="property">The variation of the property.</param>
     /// <param name="trigger">The variation of the trigger.</param>
-    [TestCase(ContentVariation.Nothing, ContentVariation.Culture)]
-    [TestCase(ContentVariation.Segment, ContentVariation.Nothing)]
-    [TestCase(ContentVariation.Nothing, ContentVariation.Segment)]
-    public void A_variation_that_does_not_fit_is_warned_about(ContentVariation property, ContentVariation trigger)
+    /// <param name="reason">The reason in the warning.</param>
+    [TestCase(ContentVariation.Nothing, ContentVariation.Culture, "'a' varies by language or segment in a way this property does not.")]
+    [TestCase(ContentVariation.Segment, ContentVariation.Nothing, "this property varies by segment.")]
+    [TestCase(ContentVariation.Nothing, ContentVariation.Segment, "'a' varies by language or segment in a way this property does not.")]
+    public void A_variation_that_does_not_fit_is_warned_about(ContentVariation property, ContentVariation trigger, string reason)
     {
         ContentType type = Type("page", ContentVariation.CultureAndSegment);
         PropertyType a = Add(type, "a", variations: trigger);
@@ -110,7 +111,7 @@ internal sealed class ShowWhenWarningProviderTests
             b,
             Condition(a.Key),
             "showWhen.variation",
-            "\"Show only when\" is ignored: 'a' varies by language or segment in a way this property does not.");
+            $"\"Show only when\" is ignored: {reason}");
     }
 
     /// <summary>

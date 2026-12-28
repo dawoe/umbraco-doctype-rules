@@ -66,6 +66,7 @@ internal sealed class ShowWhenWarningProvider : IRuleWarningProvider
                         "comparison",
                         $"'{comparison}' can no longer be used with '{trigger!.Alias}'. Its property editor changed.");
                 case ConditionProblem.PropertyVariesBySegment:
+                    return Ignored(property, "variation", "this property varies by segment.");
                 case ConditionProblem.TriggerVariesBySegment:
                 case ConditionProblem.TriggerVariesByCulture:
                     return Ignored(
