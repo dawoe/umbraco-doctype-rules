@@ -1,0 +1,19 @@
+import { GroupRulesBlockContext, GroupRulesDocumentContext } from './group-rules.context.js';
+
+export const manifests: Array<UmbExtensionManifest> = [
+  {
+    type: 'workspaceContext',
+    alias: 'DocTypeRules.WorkspaceContext.GroupRules.Document',
+    name: 'Doctype Rules Group Rules Document Workspace Context',
+    // The class itself, never an import: a lazy context arrives after the rules, and hidden properties flash.
+    api: GroupRulesDocumentContext,
+    conditions: [{ alias: 'Umb.Condition.WorkspaceAlias', match: 'Umb.Workspace.Document' }],
+  },
+  {
+    type: 'workspaceContext',
+    alias: 'DocTypeRules.WorkspaceContext.GroupRules.Block',
+    name: 'Doctype Rules Group Rules Block Workspace Context',
+    api: GroupRulesBlockContext,
+    conditions: [{ alias: 'Umb.Condition.WorkspaceAlias', match: 'Umb.Workspace.Block' }],
+  },
+];
