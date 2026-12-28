@@ -2,7 +2,7 @@
 
 This page describes how to add a rule: a control on a Rules tab, the data it stores, and the code that applies it in the content editor. It is for features inside this package and for other packages.
 
-The package ships three rules: Prevent unpublish and Prevent delete, Hide preview button and Hide links, and creation restrictions (see the README: [protection](../README.md#prevent-unpublish-and-prevent-delete), [hiding](../README.md#hide-preview-button-and-hide-links), [creation](../README.md#creation-restrictions)). Their settings are on the Rules tab of a document type; the tab of a property is empty until something registers a control. A complete working example is `marker.js` in [`test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`](../test-sites/Website-V17/App_Plugins/DocTypeRulesE2E): plain JavaScript, a control on each tab and a consumer of the effective rules. It exists for the E2E tests and is not part of the package. The two probes next to it use internal parts of the package; do not copy them to another package.
+The package ships four rules: Prevent unpublish and Prevent delete, Hide preview button and Hide links, creation restrictions, and conditional display (see the README: [protection](../README.md#prevent-unpublish-and-prevent-delete), [hiding](../README.md#hide-preview-button-and-hide-links), [creation](../README.md#creation-restrictions), [conditional display](../README.md#conditional-display)). The settings of the first three are on the Rules tab of a document type, that of conditional display on the tab of a property. A complete working example is `marker.js` in [`test-sites/Website-V17/App_Plugins/DocTypeRulesE2E`](../test-sites/Website-V17/App_Plugins/DocTypeRulesE2E): plain JavaScript, a control on each tab and a consumer of the effective rules. It exists for the E2E tests and is not part of the package. The two probes next to it use internal parts of the package; do not copy them to another package.
 
 ## What you can rely on
 
@@ -17,6 +17,7 @@ Meant for other packages:
 - The shape of the stored rules (below), including the members of the package's own rules:
   - `preventUnpublish`, `preventDelete`, `hidePreview` and `hideLinks` in the `document` section: booleans. `false` is the same as absent and is not written. They are read and written like any other member, in the contexts and in the API. Do not use these names for your own members. `hidePreview` and `hideLinks` only change what the content editor shows; the server does not act on them.
   - `creation` in the `document` section: how often a page of the type may exist. It is absent without a restriction. Otherwise it is `{ "mode": "onceInCms" | "onceUnderParent" | "onceUnderAncestor", "boundaryTypes": ["<document type key>"] }`. `mode` is required. `boundaryTypes` is there with `onceUnderAncestor` only, and needs at least one key of an existing document type that is not an element type; duplicates are dropped. With another mode, a list with keys is rejected and an empty list is accepted and dropped. Unlike the rest of the rules, members you add inside `creation` are not kept.
+  - `showWhen` in a property section: when the property is shown. It is absent without a rule. Otherwise it is a list with exactly one condition, `[{ "trigger": "<property type key>", "comparison": "...", "value": "..." }]`; see [The condition of `showWhen`](#the-condition-of-showwhen). It only changes what the content editor shows. It is not access control, and the server does not act on it.
   - The names `canHide`, `hidden`, `readOnly`, `hideForGroups`, `readOnlyForGroups`, `showWhen` and `mandatoryWhen` are reserved for the package in the property and container sections. `canHide`, `hidden` and `readOnly`, in any casing, are dropped when the rules are saved and ignored when they are in the database.
 - The Management API routes (below).
 
@@ -24,7 +25,7 @@ Internal, and changed without notice:
 
 - All C# types, including `IDocTypeRulesService`, the rules classes and the controllers. There is no supported C# API.
 - The database table and its EF Core model.
-- Every other member of the two contexts, the other manifest aliases, the client classes and the generated client. This includes what the protection rules use to hide menu actions: the condition `DocTypeRules.Condition.DocumentNotProtected` and the global context `DocTypeRules.GlobalContext.ProtectionRules` with its context alias `DocTypeRules.ProtectionRulesContext`. It also includes the condition `DocTypeRules.Condition.NotHiddenByRules` of the hide rules, and the content type filter and notification handlers of the creation restrictions.
+- Every other member of the two contexts, the other manifest aliases, the client classes and the generated client. This includes what the protection rules use to hide menu actions: the condition `DocTypeRules.Condition.DocumentNotProtected` and the global context `DocTypeRules.GlobalContext.ProtectionRules` with its context alias `DocTypeRules.ProtectionRulesContext`. It also includes the condition `DocTypeRules.Condition.NotHiddenByRules` of the hide rules, and the content type filter and notification handlers of the creation restrictions. For conditional display it includes the evaluators, the condition check, the feature with its contexts, and the texts of its warnings and refusals.
 - Everything the package's own property rules are built on, described under [Rules on properties and blocks](#rules-on-properties-and-blocks): the second argument of an `onApply` callback (the target, with its applier), the block rules context `DocTypeRules.BlockRulesContext`, the hold on the properties of a block, the contributors, the warning providers, the key references and the element `doc-type-rules-not-available`.
 
 The package ships no TypeScript declaration files. A TypeScript consumer declares the types it needs itself and creates a context token from the alias, for example `new UmbContextToken('DocTypeRules.WorkspaceContext')`. In plain JavaScript you pass the alias string to `consumeContext`.
@@ -193,7 +194,7 @@ A `docTypeRulesDocumentEditor` manifest can have `"meta": { "forElementTypes": t
 
 ### Warnings
 
-The server can return warnings with the rules: something is accepted but probably not intended. The package shows them as a list above the controls: a warning about a property on the Rules tab of that property, every other one (about the document type, or about a tab or group) on the Rules tab of the document type. They are replaced after every save of the document type: by those in the answer when the rules are saved with it, and otherwise by those of a new `GET`. That `GET` leaves the edited rules alone. The package has no rule that gives a warning yet, and another package cannot add one.
+The server can return warnings with the rules: something is accepted but probably not intended. The package shows them as a list above the controls: a warning about a property on the Rules tab of that property, every other one (about the document type, or about a tab or group) on the Rules tab of the document type. They are replaced after every save of the document type: by those in the answer when the rules are saved with it, and otherwise by those of a new `GET`. That `GET` leaves the edited rules alone. Conditional display is the first rule that gives warnings, when it ignores a stored rule: `showWhen.mandatory`, `showWhen.triggerMissing`, `showWhen.comparison`, `showWhen.variation` and `showWhen.invalid`. Another package cannot add one.
 
 ### Containers
 
@@ -218,7 +219,27 @@ One JSON document per document type, in the table `docTypeRules`:
 - Property rules are stored on the type that owns the property. A composition's property rules therefore apply to every type that uses it. The same goes for the rules of its tabs and groups. The `document` section of a composition does not apply.
 - Members the package does not know are preserved end to end: the client, the API and the database keep them, so your members need no server code to be stored.
 - A set without any data is not stored: the record is deleted.
-- Rules of a removed property, tab or group are removed when the document type is saved. Deleting a document type removes its record. It also removes the type from the `boundaryTypes` of other types' creation restrictions; a restriction left without boundary types is removed, with a warning in the log. Making a type an element type removes its document rules.
+- Rules of a removed property, tab or group are removed when the document type is saved. Deleting a document type removes its record. It also removes the type from the `boundaryTypes` of other types' creation restrictions; a restriction left without boundary types is removed, with a warning in the log. When the trigger of a `showWhen` is removed, that `showWhen` is removed too, also on the types that use the saved type as a composition, with a warning in the log. Making a type an element type removes its document rules.
+
+### The condition of `showWhen`
+
+| Member | What it is |
+|---|---|
+| `trigger` | Required. The key of the property type whose value is compared. It is another property of the document type or of one of its compositions. |
+| `comparison` | Required. `equals`, `notEquals`, `contains`, `notContains`, `isEmpty` or `isNotEmpty`. |
+| `value` | A string. Required for the first four, and not allowed for `isEmpty` and `isNotEmpty`: leave it out, an empty string is refused too. |
+
+The property editor of the trigger decides its kind, and the kind decides the comparisons:
+
+| Kind | Schema alias of the property editor | Comparisons |
+|---|---|---|
+| `boolean` | `Umbraco.TrueFalse` | `equals`, with the value `"true"` (on) or `"false"` (off) |
+| `text` | `Umbraco.TextBox`, `Umbraco.TextArea`, `Umbraco.RadioButtonList`, `Umbraco.EmailAddress` | `equals`, `notEquals`, `isEmpty`, `isNotEmpty` |
+| `number` | `Umbraco.Integer`, `Umbraco.Decimal` | the same; the value is a number with a point as decimal separator |
+| `list` | `Umbraco.DropDown.Flexible`, `Umbraco.CheckBoxList`, `Umbraco.Tags` | `contains`, `notContains`, `isEmpty`, `isNotEmpty`; the value is one option |
+| `other` | every other one | `isEmpty`, `isNotEmpty` |
+
+The kind is not stored: a data type can change. Unlike the rest of a property section, members you add inside a condition are not kept. A `PUT` is refused when the condition does not fit the document type, when there is more than one, or when conditions form a circle.
 
 ## Read the rules in the content editor
 
@@ -234,6 +255,7 @@ The context `DocTypeRules.EffectiveRulesContext` on the document workspace holds
 The effective rules are not a copy of the stored ones:
 
 - A property that is mandatory in Umbraco has `canHide: false`: a rule must not hide it, because Umbraco does not publish a page while it is empty. The member is absent otherwise. So a property without any rules can have an entry in `properties`.
+- `showWhen` is resolved: `[{ triggerAlias, kind, comparison, value?, variesByCulture?, triggerVariesByCulture? }]`. It has the alias of the trigger instead of its key, and its kind. `variesByCulture` says that the property itself has a value per language on this document type, `triggerVariesByCulture` that the trigger has; both are absent when false. The member is absent when the stored rule cannot be used, for example on a mandatory property. The property is then shown.
 - Members of your own are passed on unchanged.
 
 Use `onApply` for anything you add to the workspace, such as guard rules: the workspace drops those when it opens another document. The callback is synchronous.
@@ -312,20 +334,39 @@ The creation restrictions refuse in two places. Umbraco runs content type filter
 
 The message texts can change.
 
-`PUT` replaces the whole set. It is rejected when a property or container key does not belong to the document type itself, or when an element type gets document rules.
+`PUT` replaces the whole set. It is rejected when a property or container key does not belong to the document type itself, when an element type gets document rules, or when a `showWhen` cannot be used.
 
 ## Add a rule inside this package
 
 A feature that ships with the package adds typed members and server code. The save path stays as it is.
 
 1. **Fields.** Add the members to `DocumentRules`, `PropertyRules` or `ContainerRules` in `*.Core/Rules`. Include each one in that class's `IsEmpty`, or a set that holds only this member is deleted instead of saved. A member of `PropertyRules` or `ContainerRules` does not reach the content editor by itself: the effective rules have their own classes, and only members the package does not know are copied to them. See the contributor in step 3.
-2. **API.** Add the same members to the matching model in `*.BackOffice/Models` and to `RuleModelMapper`, in both directions; a typed member that is missing there is lost. A `bool` that is left out when `false` gets `[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]` on both classes; for the models listed in `OptionalRulesDocumentFilter` (`ConfigureSwaggerOptions`) this also makes it optional in the OpenAPI document, so a new section model belongs in that list. Assert it in an API test: for the property and container models nothing proves it yet, as they have no such member. Then [regenerate the client](../CONTRIBUTING.md#management-api). No database migration is needed, the rules are JSON.
+2. **API.** Add the same members to the matching model in `*.BackOffice/Models` and to `RuleModelMapper`, in both directions; a typed member that is missing there is lost. A `bool` that is left out when `false` gets `[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]` on both classes; for the models listed in `OptionalRulesDocumentFilter` (`ConfigureSwaggerOptions`) this also makes it optional in the OpenAPI document, so a new section model belongs in that list. Assert it in an API test, as `ShowWhenApiTests` does for the property models: for the container models nothing proves it yet, as they have no such member. Then [regenerate the client](../CONTRIBUTING.md#management-api). No database migration is needed, the rules are JSON.
 3. **Server logic.** Validation goes in `DocTypeRulesService.Validate`. Clean-up of references the rule holds goes in `ContentTypeSavedHandler`. The service has two extension points. Both are internal, and both are registered as singletons, for example `builder.Services.AddSingleton<IRuleWarningProvider, MyProvider>()`:
-   - `IEffectiveRulesContributor` turns stored property and container rules into what the content editor gets. Add the member it needs to `EffectivePropertyRules` or `EffectiveContainerRules`, to the matching API model and to `RuleModelMapper`, and fill it in `Apply`, also when it is a plain copy of the stored member. The context gives the document type, the user's group aliases and the stored sections of the type and its compositions. Contributors run in registration order, after `canHide` is set. Change only `Properties` and `Containers` of the effective rules: the sections in the context and `effective.Document` are the stored ones, which the document types of one request share. A contributor that throws fails the request, and the editor then shows every property.
-   - `IRuleWarningProvider` gives warnings about a stored set. Set `PropertyKey` or `ContainerKey` when the warning is about one. A provider that throws is logged and all its warnings are left out; the save still succeeds. A `PUT` asks every provider twice, so keep it cheap.
+   - `IEffectiveRulesContributor` turns stored property and container rules into what the content editor gets. Add the member it needs to `EffectivePropertyRules` or `EffectiveContainerRules`, to the matching API model and to `RuleModelMapper`, and fill it in `Apply`, also when it is a plain copy of the stored member. The context gives the document type, the user's group aliases and the stored sections of the type and its compositions. Contributors run in registration order, after `canHide` is set. Change only `Properties` and `Containers` of the effective rules: the sections in the context and `effective.Document` are the stored ones, which the document types of one request share. A contributor that throws fails the request, and the editor then shows every property. `ShowWhenContributor` is the first one: it resolves the conditions and leaves out what cannot be used.
+   - `IRuleWarningProvider` gives warnings about a stored set. Set `PropertyKey` or `ContainerKey` when the warning is about one. A provider that throws is logged and all its warnings are left out; the save still succeeds. A `PUT` asks every provider twice, so keep it cheap. `ShowWhenWarningProvider` is the first one: it warns about what the contributor leaves out.
 4. **Editor control.** Register an extension as above, with its texts in `src/localization/en.ts`. A lazy-loaded chunk that the package needs belongs in `.github/scripts/check-package.ps1` and its test.
 5. **Enforcement.** In the editor, use `onApply` of the effective rules context; for a rule that hides a property or makes it read-only, see [Rules on properties and blocks](#rules-on-properties-and-blocks). On the server, handle Umbraco's notifications and read the rules through `IDocTypeRulesService`, or through `IDocTypeRulesStore` when you need every document type that has the rule. A rule that restricts what may happen needs both. A rule that only changes what the editor shows can instead put a condition on one of Umbraco's extensions and read `rules` and `loadFailed` of the effective rules context, as the hide rules do in `src/display`. The protection rules are the example: `Protection` in `*.Core` and `*.Infrastructure`, and `src/protection` in the client, which also covers menus outside the document workspace. A rule about which document types may be created is an `IContentTypeFilter`, as `Creation` in `*.Infrastructure` is; its control is in `src/creation`.
 6. **Tests.** Write them first: unit tests for server and client, integration tests, and an E2E test for what the editor sees.
+
+### Conditions
+
+Conditional display brought parts that conditional mandatory (spec 8) uses again. All of them are internal; only the stored and the effective shape of `showWhen` are public contract.
+
+| Part | Where | Again for another rule |
+|---|---|---|
+| `RuleCondition`, `ConditionComparison` and `RuleConditionModel` | `*.Core/Rules`, `*.BackOffice/Models` | Yes, the stored condition. |
+| `TriggerKinds`: the kind of a property editor and its comparisons | `*.Core/Conditions` | Yes. |
+| `ConditionCheck`: can this condition be used on this property | `*.Core/Conditions` | Yes. `Message` takes the name of the rule, and the condition itself because some messages name its comparison or value. |
+| `ConditionEvaluator`: does the condition hold for a value | `*.Core/Conditions` | Yes, for a check on the server. Conditional display itself evaluates only in the browser. |
+| `trigger-kinds.ts` and `condition-evaluator.ts`, the client's copies | `src/conditions` | Yes. |
+| `EffectiveCondition`: a condition with the alias and kind of its trigger | `*.Core/Conditions` | Yes. |
+| `ShowWhenCycles`, `ShowWhenContributor`, `ShowWhenWarningProvider` | `*.Core/Conditions`, `*.Infrastructure/Conditions` | No, they are about `showWhen`. |
+| The control and the feature | `src/show-when` | As an example. |
+
+- **There are two evaluators, and one table of cases that both run:** `src/test/condition-cases.json`, with each value as the browser holds it and as the server stores it. A change starts with a case there. The differences that no case pins are in the header of `condition-evaluator.ts` and in [Known limits](../CONTRIBUTING.md#known-limits).
+- **The server resolves and filters, the client applies what it gets.** The contributor looks up the alias and the kind of the trigger and leaves a condition out when it cannot be used. So the first decision in the browser needs only the values, and nothing flashes. Put a new reason to ignore a rule in `ConditionCheck`, so that the contributor and the warning agree.
+- The types in `trigger-kinds.ts` are written by hand. A test compares them with the generated ones; `tsc` in `npm run build` checks it, `npm test` does not.
 
 ### Rules on properties and blocks
 
@@ -359,7 +400,7 @@ context.onApply((rules, target) => {
 - When a property becomes hidden, its validation messages from the browser are removed. Messages from the server stay.
 - `useRules`, `hold`, `release` and `destroy` are for the two contexts. Do not use `propertyViewGuard` and `propertyWriteGuard` of the target in a feature.
 
-**Register the feature's contexts with the class itself**, `api: MyFeatureContext` and not `api: () => import(...)`, one for `Umb.Workspace.Document` and one for `Umb.Workspace.Block`. The properties wait for the rules, not for a feature: one that registers `onApply` after the rules arrived makes its properties flash. `hide-probe.js` in the test site is a small feature that does all of this.
+**Register the feature's contexts with the class itself**, `api: MyFeatureContext` and not `api: () => import(...)`, one for `Umb.Workspace.Document` and one for `Umb.Workspace.Block`. The properties wait for the rules, not for a feature: one that registers `onApply` after the rules arrived makes its properties flash. `hide-probe.js` in the test site is a small feature that does all of this. `src/show-when` is the one the package ships: `ShowWhenFeature` has the logic without Umbraco, `show-when.context.ts` the two contexts. It makes its first decision inside the `onApply` callback, before it returns, and then follows the values of the triggers. The target does not tell which languages there are, so the contexts read them from Umbraco's document and block workspace.
 
 **The hold on a block.** Umbraco's property list of a block can hold a property twice, and a deny rule then removes only one. `BlockPropertyListHold` prevents that: it denies every property of the block until the structure has loaded, and does so again when the content types of the block or its language change. The limit is 10 seconds each time. It runs for every block, with or without rules. A feature does nothing for it. For the second case it calls `structure.updateProperty`, which also marks the element type as edited in that block's own structure manager. So that open block no longer takes updates of the type from Umbraco's store until it is reopened. Why and how is in the [spec](superpowers/specs/2026-12-27-05a-property-rules-groundwork-design.md#hiding-inside-blocks-an-umbraco-defect-and-its-workaround), the limits are in [CONTRIBUTING.md](../CONTRIBUTING.md#known-limits).
 
@@ -367,4 +408,4 @@ context.onApply((rules, target) => {
 
 - `canHide` and `canHideContainer` (`can-hide.ts`) decide what a rule can hide, as `HideEligibility` does on the server. Change both, with the same cases in both tests.
 - `observePropertyMandatory` follows the mandatory switch in the open property settings, before a save. Show `<doc-type-rules-not-available>` in place of a control that cannot be used; its `reason` is a localisation key, by default the text for a mandatory property.
-- A rule that stores the key of another property adds a line to `propertyKeyReferences` (`property-key-references.ts`): `read` gives the keys in a property section, `rewrite` returns a new section with the keys replaced and leaves the given one alone. Without it, a rule that points at an unsaved property loses it when the server gives that property another key. It works for property rules only. After a save the draft forgets the properties that are gone, so a rule that still points at a deleted one does not move to a property that takes its alias later.
+- A rule that stores the key of another property adds a line to `propertyKeyReferences` (`property-key-references.ts`): `read` gives the keys in a property section, `rewrite` returns a new section with the keys replaced and leaves the given one alone. Without it, a rule that points at an unsaved property loses it when the server gives that property another key. It works for property rules only. The trigger of `showWhen` is the first line. After a save the draft forgets the properties that are gone, so a rule that still points at a deleted one does not move to a property that takes its alias later.
