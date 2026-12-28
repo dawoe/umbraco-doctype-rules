@@ -20,6 +20,7 @@ vi.mock('../effective/block-rules.context.js', () => ({ DocTypeRulesBlockRulesCo
 vi.mock('../effective/effective-rules.context.js', () => ({ DocTypeRulesEffectiveRulesContext: class {} }));
 vi.mock('../groups/group-rules.context.js', () => ({ GroupRulesDocumentContext: class {}, GroupRulesBlockContext: class {} }));
 vi.mock('../show-when/show-when.context.js', () => ({ DocTypeRulesShowWhenBlockContext: class {}, DocTypeRulesShowWhenDocumentContext: class {} }));
+vi.mock('../mandatory-when/mandatory-when.context.js', () => ({ DocTypeRulesMandatoryWhenBlockContext: class {}, DocTypeRulesMandatoryWhenDocumentContext: class {} }));
 vi.mock('@umbraco-cms/backoffice/class-api', () => ({
   // Like Umbraco's, it hands out `undefined` once more when it is destroyed or has nothing to observe.
   UmbContextBase: class {

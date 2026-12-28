@@ -28,7 +28,23 @@ describe('isEmptyValue', () => {
         expect(isEmptyValue(value)).toBe(true);
     });
 
-    it.each([0, false, 'x', [1]])('%j is not empty', (value) => {
-        expect(isEmptyValue(value)).toBe(false);
+    // Like the server: the tags editor of Umbraco 17.0 leaves [""] after the last tag is removed.
+    it.each([[['']], [['', '  ']]])('%j, a list of blank texts, is empty', (value) => {
+        expect(isEmptyValue(value)).toBe(true);
     });
+
+    it.each([
+        { markup: '', blocks: { contentData: [], layout: {} } },
+        { markup: ' \n ' },
+        { markup: null, blocks: null },
+    ])('%j, a rich text without markup, is empty', (value) => {
+        expect(isEmptyValue(value)).toBe(true);
+    });
+
+    it.each([0, false, 'x', [1], ['', 'tag'], ['', 0], [null], { markup: '<p></p>' }, { markup: 'text' }, { other: '' }])(
+        '%j is not empty',
+        (value) => {
+            expect(isEmptyValue(value)).toBe(false);
+        },
+    );
 });

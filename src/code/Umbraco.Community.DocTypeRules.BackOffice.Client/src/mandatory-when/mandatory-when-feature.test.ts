@@ -1,0 +1,493 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createObservablePart, UmbArrayState } from '@umbraco-cms/backoffice/observable-api';
+import type { UmbVariantId } from '@umbraco-cms/backoffice/variant';
+// Umbraco's own class: the messages must work with it. The module that exports it does not load here.
+import { UmbValidationController } from '../../node_modules/@umbraco-cms/backoffice/dist-cms/packages/core/validation/controllers/validation.controller.js';
+import type { EffectiveConditionModel } from '../api/index.js';
+import type { EffectiveRules } from '../rules/types.js';
+import { MANDATORY_MESSAGE_TYPE, MandatoryWhenFeature, type MandatoryWhenTarget } from './mandatory-when-feature.js';
+
+vi.mock('@umbraco-cms/backoffice/validation', async () => ({
+  ...(await import('../../node_modules/@umbraco-cms/backoffice/dist-cms/packages/core/validation/const.js')),
+  ...(await import(
+    '../../node_modules/@umbraco-cms/backoffice/dist-cms/packages/core/validation/utils/data-path-property-value-query.function.js'
+  )),
+}));
+
+type Value = { alias: string; culture: string | null; value: unknown };
+type FakeType = { unique: string; properties: Array<{ unique: string; alias: string }> };
+
+const host = {
+  addUmbController() {},
+  removeUmbController() {},
+  hasUmbController: () => false,
+  getHostElement: () => undefined,
+} as never;
+
+/** A page or a part of a block: its values, its document type and Umbraco's own validation. */
+class FakeTarget {
+  #values = new UmbArrayState<Value>([], (value) => `${value.alias}|${value.culture}`);
+  readonly types = new UmbArrayState<FakeType>([], (type) => type.unique);
+  readonly structure = {
+    contentTypes: this.types.asObservable(),
+    getContentTypes: () => this.types.getValue(),
+  } as unknown as MandatoryWhenTarget['structure'];
+  readonly part: MandatoryWhenTarget['part'];
+  validation: UmbValidationController | undefined = new UmbValidationController(host);
+
+  constructor(part: MandatoryWhenTarget['part'] = 'document', aliases = ['buttonText', 'summary']) {
+    this.part = part;
+    this.types.setValue([typeWith(aliases)]);
+  }
+
+  change(alias: string, value: unknown, culture: string | null = null) {
+    this.#values.appendOne({ alias, culture, value });
+  }
+  getValue(alias: string, culture?: string | null) {
+    return this.#find(this.#values.getValue(), alias, culture);
+  }
+  observeValue(alias: string, culture?: string | null) {
+    return createObservablePart(this.#values.asObservable(), (values) => this.#find(values, alias, culture));
+  }
+  get messages() {
+    return this.validation!.messages.getNotFilteredMessages();
+  }
+
+  #find(values: Value[], alias: string, culture: string | null = null) {
+    return values.find((value) => value.alias === alias && value.culture === culture)?.value;
+  }
+}
+
+// The key of a property is its alias with "Key" behind it.
+const typeWith = (aliases: string[]): FakeType => ({
+  unique: 'type',
+  properties: aliases.map((alias) => ({ unique: `${alias}Key`, alias })),
+});
+
+const isOn = (triggerAlias: string, more: Partial<EffectiveConditionModel> = {}): EffectiveConditionModel => ({
+  triggerAlias,
+  kind: 'boolean',
+  comparison: 'equals',
+  value: 'true',
+  ...more,
+});
+
+const rulesWith = (properties: EffectiveRules['properties']): EffectiveRules => ({
+  documentTypeKey: 'type',
+  document: {},
+  properties,
+  containers: {},
+});
+
+const buttonText = rulesWith({ buttonTextKey: { mandatoryWhen: [isOn('toggle')] } });
+const varying = { variesByCulture: true, triggerVariesByCulture: true };
+const varyingButtonText = rulesWith({ buttonTextKey: { mandatoryWhen: [isOn('toggle', varying)] } });
+
+const pathOf = (alias: string, culture: string | null = null) =>
+  `$.values[?(@.alias == '${alias}' && @.culture == ${culture ? `'${culture}'` : 'null'} && @.segment == null)].value`;
+const variant = (culture: string | null, segment: string | null = null) => ({ culture, segment }) as UmbVariantId;
+
+const setup = (cultures: string[] = []) => {
+  const languages = new UmbArrayState<string>(cultures, (culture) => culture);
+
+  return { languages, feature: new MandatoryWhenFeature(languages.asObservable()) };
+};
+
+/** What a property on the screen hears; `leave` is its tab going away. */
+const show = (
+  feature: MandatoryWhenFeature,
+  alias = 'buttonText',
+  culture: string | null = null,
+  part: MandatoryWhenTarget['part'] = 'document',
+) => {
+  const heard: boolean[] = [];
+  const subscription = feature.mandatory(part, alias, culture).subscribe((mandatory) => heard.push(mandatory));
+
+  return { heard, leave: () => subscription.unsubscribe() };
+};
+
+const apply = (feature: MandatoryWhenFeature, rules: EffectiveRules | undefined, target: FakeTarget) =>
+  feature.apply(rules, target);
+
+const isValid = (target: FakeTarget) =>
+  target.validation!.validate().then(
+    () => true,
+    () => false,
+  );
+
+/** What Umbraco 17.4 calls on its validators when languages are published; 17.0.2 does not know it. */
+const isValidIn = async (target: FakeTarget, variantIds: UmbVariantId[]) => {
+  const add = vi.mocked(target.validation!.addValidator);
+  const validator = add.mock.lastCall![0] as unknown as { validateByVariantIds(ids: UmbVariantId[]): Promise<void> };
+
+  return validator.validateByVariantIds(variantIds).then(
+    () => true,
+    () => false,
+  );
+};
+
+describe('mandatory when feature', () => {
+  beforeEach(() => {
+    // Umbraco lists the messages in the console when a validation fails.
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  describe('mandatory', () => {
+    it('follows the trigger, and says nothing when the answer stays the same', () => {
+      const { feature } = setup();
+      const target = new FakeTarget();
+      const { heard } = show(feature);
+
+      apply(feature, buttonText, target);
+      target.change('toggle', false);
+      expect(heard).toEqual([false]);
+
+      target.change('toggle', true);
+      target.change('toggle', '1');
+      target.change('other', 'x');
+      expect(heard).toEqual([false, true]);
+
+      target.change('toggle', false);
+      expect(heard).toEqual([false, true, false]);
+    });
+
+    it('is answered before apply returns, also for a subscriber that comes later', () => {
+      const { feature } = setup();
+      const target = new FakeTarget();
+      target.change('toggle', true);
+      const early = show(feature);
+
+      apply(feature, buttonText, target);
+
+      expect(early.heard).toEqual([false, true]);
+      expect(show(feature).heard).toEqual([true]);
+      expect(show(feature, 'summary').heard).toEqual([false]);
+    });
+
+    it('needs the property to be shown, and follows what shows it', () => {
+      const { feature } = setup();
+      const target = new FakeTarget();
+      const rules = rulesWith({ buttonTextKey: { mandatoryWhen: [isOn('toggle')], showWhen: [isOn('visible')] } });
+      target.change('toggle', true);
+
+      apply(feature, rules, target);
+      const { heard } = show(feature);
+      expect(heard).toEqual([false]);
+
+      target.change('visible', true);
+      target.change('visible', false);
+      expect(heard).toEqual([false, true, false]);
+    });
+
+    it('is decided per language, also for a language that is added later', () => {
+      const { feature, languages } = setup(['en-US', 'da']);
+      const target = new FakeTarget();
+      target.change('toggle', true, 'da');
+      apply(feature, varyingButtonText, target);
+      const english = show(feature, 'buttonText', 'en-US');
+      const danish = show(feature, 'buttonText', 'da');
+      const dutch = show(feature, 'buttonText', 'nl');
+
+      expect([english.heard, danish.heard]).toEqual([[false], [true]]);
+
+      languages.appendOne('nl');
+      target.change('toggle', true, 'nl');
+      expect(dutch.heard).toEqual([false, true]);
+      expect(english.heard).toEqual([false]);
+    });
+
+    it('waits for a property that the document type does not have yet', () => {
+      const { feature } = setup();
+      const target = new FakeTarget('document', []);
+      target.change('toggle', true);
+      apply(feature, buttonText, target);
+      const { heard } = show(feature);
+      expect(heard).toEqual([false]);
+
+      target.types.setValue([typeWith(['buttonText'])]);
+
+      expect(heard).toEqual([false, true]);
+    });
+
+    it('keeps the parts of a block apart, reads the language of the block and adds no validator', () => {
+      const { feature } = setup(['da']);
+      const content = new FakeTarget('content');
+      const settings = new FakeTarget('settings');
+      const addValidator = vi.spyOn(content.validation!, 'addValidator');
+      const inContent = show(feature, 'buttonText', null, 'content');
+      const inSettings = show(feature, 'buttonText', 'da', 'settings');
+
+      apply(feature, varyingButtonText, content);
+      apply(feature, varyingButtonText, settings);
+      content.change('toggle', true, 'da');
+
+      expect(inContent.heard).toEqual([false, true]);
+      expect(inSettings.heard).toEqual([false]);
+      expect(addValidator).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a property that is not on the screen', () => {
+    const missing = () => {
+      const { feature, languages } = setup(['en-US', 'da']);
+      const target = new FakeTarget();
+      vi.spyOn(target.validation!, 'addValidator');
+      target.change('toggle', true);
+      apply(feature, buttonText, target);
+
+      return { feature, languages, target };
+    };
+
+    it('gets one message when Umbraco validates, not earlier', async () => {
+      const { target } = missing();
+      expect(target.messages).toEqual([]);
+
+      expect(await isValid(target)).toBe(false);
+      expect(await isValid(target)).toBe(false);
+
+      expect(target.messages).toEqual([
+        {
+          type: MANDATORY_MESSAGE_TYPE,
+          key: expect.any(String),
+          path: pathOf('buttonText'),
+          body: '#validation_invalidEmpty',
+        },
+      ]);
+    });
+
+    it.each([
+      ['the property is filled', (target: FakeTarget) => target.change('buttonText', 'Read more')],
+      ['the condition stops holding', (target: FakeTarget) => target.change('toggle', false)],
+      ['the property leaves the document type', (target: FakeTarget) => target.types.setValue([typeWith([])])],
+    ])('loses the message when %s', async (_, change) => {
+      const { target } = missing();
+      await isValid(target);
+
+      change(target);
+
+      expect(target.messages).toEqual([]);
+      expect(await isValid(target)).toBe(true);
+    });
+
+    it('loses the message when it is hidden by its own condition', async () => {
+      const { feature, target } = missing();
+      const rules = rulesWith({ buttonTextKey: { mandatoryWhen: [isOn('toggle')], showWhen: [isOn('visible')] } });
+      target.change('visible', true);
+      apply(feature, rules, target);
+      await isValid(target);
+      expect(target.messages).toHaveLength(1);
+
+      target.change('visible', false);
+
+      expect(target.messages).toEqual([]);
+    });
+
+    it('loses the message when it comes on the screen, before it hears that it is mandatory', async () => {
+      const { feature, target } = missing();
+      await isValid(target);
+      const messagesWhenHeard: number[] = [];
+
+      const subscription = feature
+        .mandatory('document', 'buttonText', null)
+        .subscribe(() => messagesWhenHeard.push(target.messages.length));
+
+      // Umbraco's own validator of the editor decides from here on, and would not add a message that is there.
+      expect(messagesWhenHeard).toEqual([0]);
+      expect(await isValid(target)).toBe(true);
+
+      subscription.unsubscribe();
+      expect(await isValid(target)).toBe(false);
+    });
+
+    it('is on the screen as long as one of its two views is', async () => {
+      const { feature, target } = missing();
+      const left = show(feature);
+      const right = show(feature);
+
+      left.leave();
+      expect(await isValid(target)).toBe(true);
+      right.leave();
+      expect(await isValid(target)).toBe(false);
+    });
+
+    it('loses the message Umbraco left there when the condition stops holding', () => {
+      const { feature, target } = missing();
+      const { leave } = show(feature);
+      // Umbraco keeps the messages of an editor that leaves the screen, and only that editor would remove them.
+      target.validation!.messages.addMessage('client', pathOf('buttonText'), 'Empty');
+      target.validation!.messages.addMessage('client', pathOf('summary'), 'Too long');
+      leave();
+
+      target.change('toggle', false);
+
+      expect(target.messages.map(({ path }) => path)).toEqual([pathOf('summary')]);
+    });
+
+    it('leaves the message of an editor on the screen to that editor', () => {
+      const { feature, target } = missing();
+      show(feature);
+      target.validation!.messages.addMessage('client', pathOf('buttonText'), 'Empty');
+
+      target.change('toggle', false);
+
+      expect(target.messages).toHaveLength(1);
+    });
+
+    it('does not count what the server or Umbraco said as its own', async () => {
+      const { target } = missing();
+      target.validation!.messages.addMessage('server', pathOf('buttonText'), 'Refused');
+      await isValid(target);
+      expect(target.messages).toHaveLength(2);
+
+      target.change('buttonText', 'Read more');
+
+      expect(target.messages.map(({ type }) => type)).toEqual(['server']);
+    });
+
+    describe('that varies by language', () => {
+      const missingInAll = () => {
+        const { feature, target } = missing();
+        target.change('toggle', true, 'en-US');
+        target.change('toggle', true, 'da');
+        apply(feature, varyingButtonText, target);
+
+        return target;
+      };
+
+      it('is judged in the languages that are validated', async () => {
+        const target = missingInAll();
+
+        expect(await isValidIn(target, [variant('da')])).toBe(false);
+        expect(target.messages.map(({ path }) => path)).toEqual([pathOf('buttonText', 'da')]);
+
+        expect(await isValidIn(target, [variant('nl')])).toBe(true);
+        expect(await isValidIn(target, [variant('en-US'), variant('da')])).toBe(false);
+        expect(target.messages).toHaveLength(2);
+      });
+
+      it('is left to the server when Umbraco does not say which languages it validates', async () => {
+        const target = missingInAll();
+
+        expect(await isValid(target)).toBe(true);
+        expect(target.messages).toEqual([]);
+      });
+    });
+
+    it('that does not vary is judged in every language', async () => {
+      const { target } = missing();
+
+      expect(await isValidIn(target, [variant('da')])).toBe(false);
+      expect(target.messages.map(({ path }) => path)).toEqual([pathOf('buttonText')]);
+    });
+
+    it('leaves the focus to a field that is on the screen', async () => {
+      const { target } = missing();
+      const field = {
+        isValid: false,
+        validate: () => Promise.reject(),
+        focusFirstInvalidElement: vi.fn(),
+        reset() {},
+        destroy() {},
+      };
+      target.validation!.addValidator(field as never);
+
+      await isValid(target);
+
+      expect(field.focusFirstInvalidElement).toHaveBeenCalled();
+    });
+  });
+
+  describe('other rules', () => {
+    it.each([
+      ['those of another document', rulesWith({ summaryKey: { mandatoryWhen: [isOn('toggle')] } })],
+      ['the same ones for another document', buttonText],
+      ['none', undefined],
+    ])('%s take every message away', async (_, rules) => {
+      const { feature } = setup();
+      const target = new FakeTarget();
+      target.change('toggle', true);
+      apply(feature, buttonText, target);
+      await isValid(target);
+      expect(target.messages).toHaveLength(1);
+
+      apply(feature, rules, target);
+
+      expect(target.messages).toEqual([]);
+    });
+
+    it.each([
+      ['other rules', rulesWith({ summaryKey: { mandatoryWhen: [isOn('toggle')] } })],
+      ['no rules', undefined],
+    ])('%s make the old property optional, and its trigger is no longer followed', (_, rules) => {
+      const { feature } = setup();
+      const target = new FakeTarget();
+      target.change('toggle', true);
+      apply(feature, buttonText, target);
+      const { heard } = show(feature);
+
+      apply(feature, rules, target);
+      target.change('toggle', false);
+      target.change('toggle', true);
+
+      expect(heard).toEqual([true, false]);
+    });
+
+    it('adds one validator, once Umbraco has a validation', () => {
+      const { feature } = setup();
+      const target = new FakeTarget();
+      const { validation } = target;
+      const addValidator = vi.spyOn(validation!, 'addValidator');
+      target.validation = undefined;
+      apply(feature, buttonText, target);
+
+      target.validation = validation;
+      apply(feature, undefined, target);
+      apply(feature, buttonText, target);
+
+      expect(addValidator).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it.each([
+    ['stop', (feature: MandatoryWhenFeature) => feature.stop()],
+    ['destroy', (feature: MandatoryWhenFeature) => feature.destroy()],
+  ])('%s takes everything back and follows nothing any more', async (_, end) => {
+    const { feature, languages } = setup();
+    const target = new FakeTarget();
+    target.change('toggle', true);
+    apply(feature, buttonText, target);
+    const { heard, leave } = show(feature);
+    leave();
+    await isValid(target);
+    const visible = show(feature, 'buttonText');
+    const getValue = vi.spyOn(target, 'getValue');
+
+    end(feature);
+    getValue.mockClear();
+    target.change('toggle', false);
+    target.change('toggle', true);
+    languages.setValue(['da']);
+
+    expect(heard).toEqual([true]);
+    expect(visible.heard).toEqual([true, false]);
+    expect(target.messages).toEqual([]);
+    expect(await isValid(target)).toBe(true);
+    expect(getValue).not.toHaveBeenCalled();
+  });
+
+  it('ends without an error when Umbraco destroyed the validation first', () => {
+    const { feature } = setup();
+    const target = new FakeTarget();
+    target.change('toggle', true);
+    apply(feature, buttonText, target);
+
+    target.validation!.destroy();
+
+    expect(() => target.change('toggle', false)).not.toThrow();
+    expect(() => feature.destroy()).not.toThrow();
+  });
+});
