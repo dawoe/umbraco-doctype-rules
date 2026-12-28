@@ -599,40 +599,105 @@ test.describe('in the document type editor', () => {
     await expect(userGroupOption(containerRow(page, type.group!), group.alias).locator('input')).not.toBeChecked();
   });
 
-  test('a click in a picker that shows an old selection keeps what was stored since', async ({ page, backend }) => {
-    const type = await backend.createDocumentType('group stale', { properties: ['title'] });
+  type Setter = 'setProperty' | 'setContainer';
+
+  /**
+   * Stores rules from outside a control, as when another control does it. With `click` it also clicks that checkbox
+   * before the control can render again, and gives whether `shown` was checked at that moment.
+   */
+  async function storeOutside(
+    control: Locator,
+    setter: Setter,
+    args: unknown[],
+    then?: { shown: Locator; click: Locator },
+  ): Promise<boolean | undefined> {
+    const shown = await then?.shown.elementHandle();
+    const click = await then?.click.elementHandle();
+    return control.evaluate(
+      async (element, { setter, args, shown, click }) => {
+        type Host = { getContext(alias: string, options: object): Promise<Record<string, (...args: unknown[]) => void>> };
+        const context = await (element as unknown as Host).getContext('DocTypeRules.WorkspaceContext', {
+          passContextAliasMatches: true,
+        });
+        context[setter](...args);
+        // No await from here to the click: rendering waits for this function.
+        const checked = (shown as HTMLInputElement | undefined)?.checked;
+        (click as HTMLInputElement | undefined)?.click();
+        return checked;
+      },
+      { setter, args, shown, click },
+    );
+  }
+
+  const optionInput = (row: Locator, alias: string): Locator => userGroupOption(row, alias).locator('input');
+  const newer = { hideForGroups: ['editor', 'writer'] };
+
+  async function createHiddenForEditors(backend: Backend, name: string): Promise<DocumentType> {
+    const type = await backend.createDocumentType(name, { properties: ['title'] });
     await backend.putRules(type.id, {
       properties: { [type.properties[0]]: { hideForGroups: ['editor'] } },
       containers: { [type.group!]: { hideForGroups: ['editor'] } },
     });
-    const newer = { hideForGroups: ['editor', 'writer'] };
-    // What the rules context gets when the type is saved in another workspace; nothing tells the picker.
-    const change = (control: Locator, setter: 'setProperty' | 'setContainer', args: unknown[]): Promise<void> =>
-      control.evaluate(
-        async (element, { setter, args }) => {
-          type Host = { getContext(alias: string, options: object): Promise<Record<string, (...args: unknown[]) => void>> };
-          const context = await (element as unknown as Host).getContext('DocTypeRules.WorkspaceContext', {
-            passContextAliasMatches: true,
-          });
-          context[setter](...args);
-        },
-        { setter, args },
-      );
+    return type;
+  }
+
+  test('a picker follows what is stored outside it, and a click keeps that', async ({ page, backend }) => {
+    const type = await createHiddenForEditors(backend, 'group follow');
     await openDocumentType(page, type.id);
     const settings = await openPropertyRules(page, 'title');
-    await expect(userGroupOption(hideForGroups(settings), 'editor').locator('input')).toBeChecked();
-    await change(settings.locator('doc-type-rules-property-groups-editor'), 'setProperty', [type.properties[0], 'title', newer]);
-    await expect(userGroupOption(hideForGroups(settings), 'writer').locator('input')).not.toBeChecked();
+    await expect(optionInput(hideForGroups(settings), 'editor')).toBeChecked();
+    await expect(optionInput(hideForGroups(settings), 'writer')).not.toBeChecked();
+    await storeOutside(settings.locator('doc-type-rules-property-groups-editor'), 'setProperty', [type.properties[0], 'title', newer]);
+    // The rules context tells the control that something changed.
+    await expect(optionInput(hideForGroups(settings), 'writer')).toBeChecked();
     await pick(hideForGroups(settings), 'translator');
-    await expect(userGroupOption(hideForGroups(settings), 'writer').locator('input')).toBeChecked();
+    await expect(optionInput(hideForGroups(settings), 'writer')).toBeChecked();
     await submit(settings);
     await rulesTab(page).click();
     const row = containerRow(page, type.group!);
-    await expect(userGroupOption(row, 'editor').locator('input')).toBeChecked();
-    await change(page.locator('doc-type-rules-containers-editor'), 'setContainer', [type.group, newer]);
-    await expect(userGroupOption(row, 'writer').locator('input')).not.toBeChecked();
+    await expect(optionInput(row, 'editor')).toBeChecked();
+    await expect(optionInput(row, 'writer')).not.toBeChecked();
+    await storeOutside(page.locator('doc-type-rules-containers-editor'), 'setContainer', [type.group, newer]);
+    await expect(optionInput(row, 'writer')).toBeChecked();
     await pick(row, 'editor', false);
-    await expect(userGroupOption(row, 'writer').locator('input')).toBeChecked();
+    await expect(optionInput(row, 'writer')).toBeChecked();
+
+    await saveWithRules(page, type.id);
+
+    expect(await backend.getRules(type.id)).toMatchObject({
+      properties: { [type.properties[0]]: { hideForGroups: ['editor', 'writer', 'translator'] } },
+      containers: { [type.group!]: { hideForGroups: ['writer'] } },
+    });
+  });
+
+  test('a click in a picker that still shows an old selection keeps what was stored since', async ({ page, backend }) => {
+    const type = await createHiddenForEditors(backend, 'group stale');
+    await openDocumentType(page, type.id);
+    const settings = await openPropertyRules(page, 'title');
+    const property = hideForGroups(settings);
+    await expect(optionInput(property, 'editor')).toBeChecked();
+    const writerInProperty = await storeOutside(
+      settings.locator('doc-type-rules-property-groups-editor'),
+      'setProperty',
+      [type.properties[0], 'title', newer],
+      { shown: optionInput(property, 'writer'), click: optionInput(property, 'translator') },
+    );
+    expect(writerInProperty, 'the picker showed the old selection when it was clicked').toBe(false);
+    await expect(optionInput(property, 'writer')).toBeChecked();
+    await expect(optionInput(property, 'translator')).toBeChecked();
+    await submit(settings);
+    await rulesTab(page).click();
+    const row = containerRow(page, type.group!);
+    await expect(optionInput(row, 'editor')).toBeChecked();
+    const writerInContainer = await storeOutside(
+      page.locator('doc-type-rules-containers-editor'),
+      'setContainer',
+      [type.group, newer],
+      { shown: optionInput(row, 'writer'), click: optionInput(row, 'editor') },
+    );
+    expect(writerInContainer, 'the picker showed the old selection when it was clicked').toBe(false);
+    await expect(optionInput(row, 'writer')).toBeChecked();
+    await expect(optionInput(row, 'editor')).not.toBeChecked();
 
     await saveWithRules(page, type.id);
 
