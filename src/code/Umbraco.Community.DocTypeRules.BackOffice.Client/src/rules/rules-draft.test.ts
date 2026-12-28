@@ -527,6 +527,64 @@ describe('RulesDraft with the key references of the package', () => {
     });
   });
 
+  describe('when a trigger is deleted', () => {
+    const condition = (trigger: string) => ({ trigger, comparison: 'equals', value: 'abc' });
+    const one = { unique: 'p1', alias: 'one' };
+    const trigger = { unique: 'trigger', alias: 'title' };
+    const opened = (section: Record<string, unknown>) => {
+      const draft = new RulesDraft();
+      draft.load({ ...emptyRuleSet(), properties: { p1: section } });
+      draft.noteAliases([one, trigger]);
+      return draft;
+    };
+
+    it('drops the condition and keeps the rest of the section, and is clean like the server', () => {
+      const draft = opened({ other: 1, showWhen: [condition('trigger')] });
+
+      draft.rekey([one], []);
+
+      expect(draft.get().properties).toEqual({ p1: { other: 1 } });
+      expect(draft.isDirty()).toBe(false);
+    });
+
+    it('drops it from an edited section too, and only the edit is left to save', () => {
+      const draft = opened({ other: 1, showWhen: [condition('trigger')] });
+      draft.setProperty('p1', 'one', { other: 2 });
+
+      draft.rekey([one], []);
+
+      expect(draft.get().properties).toEqual({ p1: { other: 2 } });
+      expect(draft.isDirty()).toBe(true);
+    });
+
+    it('has no section left when the condition was all there was', () => {
+      const draft = opened({ showWhen: [condition('trigger')] });
+
+      draft.rekey([one], []);
+
+      expect(draft.get().properties).toEqual({});
+      expect(draft.isDirty()).toBe(false);
+    });
+
+    it('keeps a condition on a trigger it never saw, as on a composition', () => {
+      const draft = opened({ showWhen: [condition('of-composition')] });
+
+      draft.rekey([one], []);
+
+      expect(draft.getProperty('p1')).toEqual({ showWhen: [condition('of-composition')] });
+      expect(draft.isDirty()).toBe(false);
+    });
+
+    it('follows a trigger that was removed and added again with the same alias', () => {
+      const draft = opened({ showWhen: [condition('trigger')] });
+      draft.noteAliases([one, { unique: 'again', alias: 'title' }]);
+
+      draft.rekey([one, { unique: 'again', alias: 'title' }], []);
+
+      expect(draft.getProperty('p1')).toEqual({ showWhen: [condition('again')] });
+    });
+  });
+
   const references = propertyKeyReferences.filter(
     (reference) => reference.read({ showWhen: [{ trigger: 'a' }] }).length > 0,
   );
@@ -545,11 +603,21 @@ describe('RulesDraft with the key references of the package', () => {
     expect(section).toEqual({ showWhen: [{ trigger: 'a' }, { trigger: 'b' }] });
   });
 
+  it('removes the conditions on the given triggers and leaves the given section alone', () => {
+    const section = { x: 1, showWhen: [{ trigger: 'a' }, { trigger: 'b' }] };
+
+    expect(references[0]!.remove!(section, new Set(['a']))).toEqual({ x: 1, showWhen: [{ trigger: 'b' }] });
+    expect(references[0]!.remove!(section, new Set(['a', 'b']))).toStrictEqual({ x: 1 });
+    expect(references[0]!.remove!(section, new Set(['c']))).toBe(section);
+    expect(section).toEqual({ x: 1, showWhen: [{ trigger: 'a' }, { trigger: 'b' }] });
+  });
+
   it.each([{ x: 1 }, { showWhen: null }, { showWhen: 'a' }, { showWhen: [null] }, { showWhen: [{ comparison: 'equals' }] }])(
     'leaves %j as it is',
     (section) => {
       expect(references[0]!.read(section)).toEqual([]);
       expect(references[0]!.rewrite(section, new Map([['a', 'A']]))).toBe(section);
+      expect(references[0]!.remove!(section, new Set(['a']))).toBe(section);
     },
   );
 });

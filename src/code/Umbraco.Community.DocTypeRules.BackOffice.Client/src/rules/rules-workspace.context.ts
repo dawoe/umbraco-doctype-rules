@@ -113,7 +113,12 @@ export class DocTypeRulesWorkspaceContext extends UmbContextBase {
       );
       this.observe(
         workspace?.structure.ownerContentType,
-        (contentType) => this.#session?.draft.noteAliases(contentType?.properties ?? []),
+        (contentType) => {
+          // Not those of the document type that was open before: it can be a composition of this one.
+          if (contentType && contentType.unique === this.#session?.unique) {
+            this.#session.draft.noteAliases(contentType.properties);
+          }
+        },
         'observeAliases',
       );
     });
