@@ -809,6 +809,258 @@ internal sealed class DocTypeRulesServiceTests
             Times.Once);
     }
 
+    /// <summary>
+    /// A condition that does not fit is refused with its own message.
+    /// </summary>
+    /// <param name="comparison">The comparison.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="message">The rest of the message.</param>
+    /// <returns>A task.</returns>
+    [TestCase(2, "x", "'contains' cannot be used with 'a'.")]
+    [TestCase(0, null, "the comparison needs a value.")]
+    [TestCase(4, "x", "the comparison takes no value.")]
+    public async Task Save_rejects_a_condition_that_does_not_fit(int comparison, string? value, string message)
+    {
+        TestType type = this.Add("page");
+        Guid a = AddProperty(type, "a");
+        Guid b = AddProperty(type, "b");
+        DocTypeRuleSet rules = ShowWhen(b, new RuleCondition { Trigger = a, Comparison = (ConditionComparison)comparison, Value = value });
+
+        await this.AssertInvalidAsync(type.Key, rules, $"Show only when on 'b': {message}");
+    }
+
+    /// <summary>
+    /// A number and a toggle are compared with a value of their own sort.
+    /// </summary>
+    /// <param name="editor">The property editor of the trigger.</param>
+    /// <param name="message">The rest of the message.</param>
+    /// <returns>A task.</returns>
+    [TestCase("Umbraco.Integer", "'x' is not a number.")]
+    [TestCase("Umbraco.TrueFalse", "the value must be true or false.")]
+    public async Task Save_rejects_a_value_of_the_wrong_sort(string editor, string message)
+    {
+        TestType type = this.Add("page");
+        Guid a = AddProperty(type, "a", editor);
+        Guid b = AddProperty(type, "b");
+
+        await this.AssertInvalidAsync(type.Key, ShowWhen(b, EqualsX(a)), $"Show only when on 'b': {message}");
+    }
+
+    /// <summary>
+    /// The trigger has to be on the type, and be another property.
+    /// </summary>
+    /// <param name="self">Whether the property is its own trigger.</param>
+    /// <param name="message">The rest of the message.</param>
+    /// <returns>A task.</returns>
+    [TestCase(false, "the property it depends on does not exist on this document type or its compositions.")]
+    [TestCase(true, "a property cannot depend on itself.")]
+    public async Task Save_rejects_a_trigger_that_cannot_be_used(bool self, string message)
+    {
+        TestType type = this.Add("page");
+        Guid b = AddProperty(type, "b");
+
+        await this.AssertInvalidAsync(type.Key, ShowWhen(b, EqualsX(self ? b : Guid.NewGuid())), $"Show only when on 'b': {message}");
+    }
+
+    /// <summary>
+    /// The variations have to fit.
+    /// </summary>
+    /// <param name="property">The variation of the property.</param>
+    /// <param name="trigger">The variation of the trigger.</param>
+    /// <param name="message">The rest of the message.</param>
+    /// <returns>A task.</returns>
+    [TestCase(ContentVariation.Segment, ContentVariation.Nothing, "a property that varies by segment cannot have this rule.")]
+    [TestCase(ContentVariation.Nothing, ContentVariation.Segment, "'a' varies by segment and cannot be used.")]
+    [TestCase(ContentVariation.Nothing, ContentVariation.Culture, "'a' varies by language and 'b' does not, so there is no single value to look at.")]
+    public async Task Save_rejects_variations_that_do_not_fit(ContentVariation property, ContentVariation trigger, string message)
+    {
+        TestType type = this.Add("page");
+        type.ContentType.Variations = ContentVariation.CultureAndSegment;
+        Guid a = AddProperty(type, "a", variations: trigger);
+        Guid b = AddProperty(type, "b", variations: property);
+
+        await this.AssertInvalidAsync(type.Key, ShowWhen(b, EqualsX(a)), $"Show only when on 'b': {message}");
+    }
+
+    /// <summary>
+    /// One condition is supported for now.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_rejects_two_conditions()
+    {
+        TestType type = this.Add("page");
+        Guid a = AddProperty(type, "a");
+        Guid b = AddProperty(type, "b");
+
+        await this.AssertInvalidAsync(
+            type.Key,
+            ShowWhen(b, EqualsX(a), EqualsX(a)),
+            "Show only when on 'b': exactly one condition is supported.");
+    }
+
+    /// <summary>
+    /// A condition that fits is stored, one with a trigger on a composition included.
+    /// </summary>
+    /// <param name="ofComposition">Whether the trigger belongs to a composition.</param>
+    /// <returns>A task.</returns>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Save_stores_a_valid_condition(bool ofComposition)
+    {
+        TestType composition = this.Add("seo");
+        TestType type = this.Add("page", composition);
+        Guid b = AddProperty(type, "b");
+        Guid trigger = ofComposition ? composition.Property : type.Property;
+        DocTypeRuleSet rules = ShowWhen(b, EqualsX(trigger));
+
+        SaveRulesResult result = await this.service.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Errors, Is.Empty);
+            Assert.That(rules.Properties[b].ShowWhen!.Single().Trigger, Is.EqualTo(trigger));
+        });
+        this.store.Verify(s => s.SaveAsync(type.Key, rules, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// A list without conditions says nothing, so it is not stored.
+    /// </summary>
+    /// <param name="holdsNull">Whether the list holds a null entry, as a hand-edited row can.</param>
+    /// <returns>A task.</returns>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Save_drops_a_list_without_conditions(bool holdsNull)
+    {
+        TestType type = this.Add("page");
+        DocTypeRuleSet rules = ShowWhen(type.Property, holdsNull ? [null!] : []);
+
+        SaveRulesResult result = await this.service.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved));
+            Assert.That(rules.Properties[type.Property].ShowWhen, Is.Null);
+        });
+    }
+
+    /// <summary>
+    /// A null entry next to a condition is dropped.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_drops_null_entries()
+    {
+        TestType type = this.Add("page");
+        Guid b = AddProperty(type, "b");
+        DocTypeRuleSet rules = ShowWhen(b, null!, EqualsX(type.Property));
+
+        SaveRulesResult result = await this.service.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved));
+            Assert.That(rules.Properties[b].ShowWhen, Has.Count.EqualTo(1));
+        });
+    }
+
+    /// <summary>
+    /// Properties that depend on each other would hide each other.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_rejects_a_cycle()
+    {
+        TestType type = this.Add("page");
+        Guid a = AddProperty(type, "a");
+        Guid b = AddProperty(type, "b");
+        DocTypeRuleSet rules = ShowWhen(a, EqualsX(b));
+        rules.Properties[b] = new() { ShowWhen = [EqualsX(a)] };
+
+        await this.AssertInvalidAsync(
+            type.Key,
+            rules,
+            "Show only when: 'a' depends on 'b', which depends on 'a'. These properties would hide each other.");
+    }
+
+    /// <summary>
+    /// The message of a longer cycle names every step.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_names_every_step_of_a_longer_cycle()
+    {
+        TestType type = this.Add("page");
+        Guid a = AddProperty(type, "a");
+        Guid b = AddProperty(type, "b");
+        Guid c = AddProperty(type, "c");
+        DocTypeRuleSet rules = ShowWhen(a, EqualsX(b));
+        rules.Properties[b] = new() { ShowWhen = [EqualsX(c)] };
+        rules.Properties[c] = new() { ShowWhen = [EqualsX(a)] };
+
+        await this.AssertInvalidAsync(
+            type.Key,
+            rules,
+            "Show only when: 'a' depends on 'b', which depends on 'c', which depends on 'a'. These properties would hide each other.");
+    }
+
+    /// <summary>
+    /// The stored rules of a composition are part of a cycle.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_rejects_a_cycle_through_a_rule_of_a_composition()
+    {
+        TestType composition = this.Add("seo");
+        TestType type = this.Add("page", composition);
+        this.stored[composition.Key] = ShowWhen(composition.Property, EqualsX(type.Property));
+
+        await this.AssertInvalidAsync(
+            type.Key,
+            ShowWhen(type.Property, EqualsX(composition.Property)),
+            "Show only when: 'pageTitle' depends on 'seoTitle', which depends on 'pageTitle'. These properties would hide each other.");
+    }
+
+    /// <summary>
+    /// The stored rules are read for conditions only.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_without_conditions_reads_no_other_rules()
+    {
+        TestType composition = this.Add("seo");
+        TestType type = this.Add("page", composition);
+
+        await this.service.SaveAsync(type.Key, new DocTypeRuleSet { Properties = { [type.Property] = Property() } }, CancellationToken.None);
+
+        this.store.Verify(s => s.GetManyAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private static Guid AddProperty(
+        TestType type,
+        string alias,
+        string editor = "Umbraco.TextBox",
+        ContentVariation variations = ContentVariation.Nothing)
+    {
+        var shortStringHelper = new DefaultShortStringHelper(Options.Create(new RequestHandlerSettings()));
+        var property = new PropertyType(shortStringHelper, editor, ValueStorageType.Nvarchar)
+        {
+            Alias = alias,
+            Name = alias,
+            Key = Guid.NewGuid(),
+            Variations = variations,
+        };
+        Assert.That(type.ContentType.AddPropertyType(property, type.ContentType.PropertyGroups[0].Alias), Is.True);
+        return property.Key;
+    }
+
+    private static RuleCondition EqualsX(Guid trigger) =>
+        new() { Trigger = trigger, Comparison = ConditionComparison.Equals, Value = "x" };
+
+    private static DocTypeRuleSet ShowWhen(Guid property, params RuleCondition[] conditions) =>
+        new() { Properties = { [property] = new() { ShowWhen = [.. conditions] } } };
+
     private static Dictionary<string, JsonElement> Marker() => new() { ["marker"] = JsonSerializer.SerializeToElement(true) };
 
     private static DocumentRules Document() => new() { Extra = Marker() };

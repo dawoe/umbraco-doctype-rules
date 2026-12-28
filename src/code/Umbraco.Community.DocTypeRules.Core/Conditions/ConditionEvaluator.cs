@@ -85,7 +85,13 @@ internal static class ConditionEvaluator
         _ => actual is null || (actual is string text && string.IsNullOrWhiteSpace(text)),
     };
 
-    private static bool TryParseNumber(string? text, out decimal number) =>
+    /// <summary>
+    /// Reads a number the way a condition on a number does.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <param name="number">The number.</param>
+    /// <returns>Whether the text is a number.</returns>
+    internal static bool TryParseNumber(string? text, out decimal number) =>
         decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out number);
 
     // Null for what is not a single value. A number gets its shortest form: the client cannot tell 1.0 from 1.

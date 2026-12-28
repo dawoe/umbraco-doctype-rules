@@ -3,6 +3,7 @@
 using Microsoft.Extensions.Logging;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Services;
+using Umbraco.Community.DocTypeRules.Core.Conditions;
 using Umbraco.Community.DocTypeRules.Core.Rules;
 
 namespace Umbraco.Community.DocTypeRules.Infrastructure.Rules;
@@ -46,7 +47,12 @@ internal sealed class DocTypeRulesService(
         }
 
         Normalize(rules);
-        List<string> errors = this.Validate(contentType, rules);
+
+        // The conditions of the compositions can be part of a cycle.
+        IReadOnlyDictionary<Guid, DocTypeRuleSet> compositions = rules.Properties.Values.Any(section => section.ShowWhen is not null)
+            ? await store.GetManyAsync([.. contentType.CompositionKeys()], ct)
+            : new Dictionary<Guid, DocTypeRuleSet>();
+        List<string> errors = this.Validate(contentType, rules, compositions);
         if (errors.Count > 0)
         {
             return new SaveRulesResult(SaveRulesStatus.Invalid, errors, []);
@@ -93,6 +99,7 @@ internal sealed class DocTypeRulesService(
         foreach (PropertyRules section in rules.Properties.Values)
         {
             section.Extra = EffectiveOnlyMembers.RemoveFrom(section.Extra);
+            section.ShowWhen = section.ShowWhen?.OfType<RuleCondition>().ToList() is { Count: > 0 } conditions ? conditions : null;
         }
 
         foreach (ContainerRules section in rules.Containers.Values)
@@ -147,7 +154,66 @@ internal sealed class DocTypeRulesService(
         return warnings;
     }
 
-    private List<string> Validate(IContentType contentType, DocTypeRuleSet rules)
+    // The conditions of the type's own properties come from the rules being saved, the others from the stored rules.
+    private static List<string> ValidateShowWhen(
+        IContentType contentType,
+        DocTypeRuleSet rules,
+        IReadOnlyDictionary<Guid, DocTypeRuleSet> compositions)
+    {
+        const string Rule = "Show only when";
+        List<string> errors = [];
+        List<Guid> saved = [];
+        var edges = new Dictionary<Guid, IReadOnlyList<Guid>>();
+
+        foreach (IPropertyType property in contentType.PropertyTypes)
+        {
+            if (rules.Properties.GetValueOrDefault(property.Key)?.ShowWhen is not { } conditions)
+            {
+                continue;
+            }
+
+            if (conditions.Count != 1)
+            {
+                errors.Add($"{Rule} on '{property.Alias}': exactly one condition is supported.");
+                continue;
+            }
+
+            RuleCondition condition = conditions[0];
+            ConditionProblem problem = ConditionCheck.Check(contentType, property, condition);
+            if (problem != ConditionProblem.None)
+            {
+                IPropertyType? trigger = ConditionCheck.FindTrigger(contentType, condition);
+                errors.Add(ConditionCheck.Message(problem, Rule, property, trigger, condition));
+                continue;
+            }
+
+            saved.Add(property.Key);
+            edges[property.Key] = [condition.Trigger];
+        }
+
+        var aliases = contentType.CompositionPropertyTypes.ToDictionary(p => p.Key, p => p.Alias);
+        HashSet<Guid> own = [.. contentType.PropertyTypes.Select(p => p.Key)];
+        foreach ((Guid key, PropertyRules section) in compositions.Values.SelectMany(set => set.Properties))
+        {
+            if (section.ShowWhen is { } conditions && aliases.ContainsKey(key) && !own.Contains(key))
+            {
+                edges[key] = [.. conditions.OfType<RuleCondition>().Select(condition => condition.Trigger)];
+            }
+        }
+
+        if (ShowWhenCycles.Find(saved, edges) is { } cycle)
+        {
+            string steps = string.Join(", which depends on ", cycle.Skip(1).Select(key => $"'{aliases[key]}'"));
+            errors.Add($"{Rule}: '{aliases[cycle[0]]}' depends on {steps}. These properties would hide each other.");
+        }
+
+        return errors;
+    }
+
+    private List<string> Validate(
+        IContentType contentType,
+        DocTypeRuleSet rules,
+        IReadOnlyDictionary<Guid, DocTypeRuleSet> compositions)
     {
         HashSet<Guid> properties = [.. contentType.PropertyTypes.Select(p => p.Key)];
         HashSet<Guid> containers = [.. contentType.PropertyGroups.Select(g => g.Key)];
@@ -172,6 +238,7 @@ internal sealed class DocTypeRulesService(
             errors.AddRange(this.ValidateCreation(creation));
         }
 
+        errors.AddRange(ValidateShowWhen(contentType, rules, compositions));
         return errors;
     }
 
