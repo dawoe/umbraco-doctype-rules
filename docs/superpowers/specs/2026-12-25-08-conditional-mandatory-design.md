@@ -3,7 +3,7 @@
 Parent: [overall design](2026-12-25-doctype-rules-overall-design.md). Depends on: spec 2,
 [spec 5a](2026-12-27-05a-property-rules-groundwork-design.md) and the condition model and evaluator of
 [spec 7](2026-12-25-07-conditional-display-design.md). Issue: #9.
-Status: approved, being built; see [Corrections from planning](#corrections-from-planning).
+Status: built; see [Corrections from planning](#corrections-from-planning) and [As built](#as-built).
 
 ## Intent
 
@@ -258,3 +258,36 @@ text above, these win.
 11. **Umbraco 18 needs more than one changed parameter type** (noted, not planned): `IsPropertyDataValid` takes
     `IPublishableContentBase`, `IsPropertyValid` is obsolete (removal in 20), and required-ness is decided per segment
     (`ShouldValidateAsRequired`).
+
+## As built
+
+Where the text above differs, this section and the code are right. The corrections from planning are built as written
+there. Also different, or not said above:
+
+1. **The default language is always judged with the values that do not vary.** `ContentService` passes "is mandatory"
+   for "is default" when it validates a publish, so an empty invariant property could be published in a default language
+   that is not marked as mandatory. The decorator asks for the default language itself.
+2. **"Empty" leaves out what else is wrong with a value.** The decorator validates a value that Umbraco did not always
+   validate, so a result could be about its length. Only results that go away when the value is not required count.
+3. **A site without the rule pays nothing per page.** Whether any "mandatory when" is stored is kept per generation of
+   the rules cache, as for the protected types.
+4. **Blocks, more than planned:** settings of blocks in grid areas; a field that varies in a block on a page, or inside a
+   block, that does not vary: there the value that the website shows is judged. An empty draft in a language that is not
+   published refuses nothing.
+5. **Refusals without a marked field.** Umbraco has no path for some of those fields. The refusal stays: publishing a
+   page that the rule calls invalid would be worse. The cases are in CONTRIBUTING.md.
+6. **When Umbraco reports only a message about the whole value,** such as too many blocks, no path is added, because
+   Umbraco would then drop its own message.
+7. **The validator in the browser also speaks for fields on the screen** whose editor says nothing about a missing value,
+   such as tags and an upload field. It waits until all of Umbraco's validators had their turn.
+8. **A message shows after a plain Save too.** The spec says "until the editor tries to publish"; Umbraco validates on
+   both, and so do its own mandatory fields.
+9. **When the condition stops, every message of Umbraco's editor and of the server on that field is removed,** whatever
+   it says. A message that stays blocks the page, or keeps the dialog of a block open.
+10. **On Umbraco 17.0.2** a field that varies by language on a tab that is not open gets no mark (read, not run).
+11. **A toggle that is off** counts as filled for the publish, but the backoffice refuses it: in a block always, on a page
+    when it is on the screen. Umbraco's own mandatory does the same.
+
+The first two "Known limits" and the one about default values still hold. The one about a property editor that does not
+honour mandatory is narrower on a page: when the editor takes part in Umbraco's validation at all (`checkValidity`),
+the field shows the package's message.
