@@ -149,6 +149,7 @@ npm run test:e2e
 - `EntityBase.GetHashCode` is the same for all unsaved pages, so `Distinct()` on them is quadratic: compare by reference.
 - `structure.removeContainer` is not a documented extension point. It marks the content type as edited, so that open editor no longer takes updates of the type, and it throws while the type is not in the structure.
 - A property in a removed tab or group that fails validation makes Umbraco throw "Could not find the declared container ..." in a promise nothing waits for. `removed-container-rejections.ts` handles exactly that error, for removed ids only.
+- When a property becomes hidden, the applier removes its `client` and `server` messages, also below its value. A `server` message that stays keeps a block dialog open for good: Umbraco submits no dialog with a message in it and a dialog never asks the server again. Other message types are left to who added them.
 - The applier's `removeContainers` hides the properties under the uniques `DocTypeRules.<feature>/containers.`, apart from those of `set`; so a feature name may not contain `/`.
 - Warning providers are synchronous: `GroupRulesWarningProvider` blocks on Umbraco's user group service.
 - The user group pickers request the groups once per browser page; a new group shows after a refresh.

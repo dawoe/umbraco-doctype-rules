@@ -285,9 +285,30 @@ describe('property rule applier: messages', () => {
     expect(messages.left()).toEqual([`client ${path('title', 'da-DK')}`, `client ${path('title')}`]);
   });
 
-  it('leaves server messages, other properties and an alias that starts the same', () => {
+  // A dialog of a block never asks the server again, and Umbraco submits no dialog with a message in it.
+  it('removes server messages of a property that becomes hidden, also below its value', () => {
     const { applier, messages } = setup();
     messages.add('server', path('title'));
+    messages.add('server', `${path('title')}.contentData[?(@.key == 'b1')].values[?(@.alias == 'x')].value`);
+    messages.add('server', path('intro'));
+
+    applier.set('Hide', [{ propertyKey: 'p1', view: false }]);
+
+    expect(messages.left()).toEqual([`server ${path('intro')}`]);
+  });
+
+  it('leaves messages of another type on a property that becomes hidden', () => {
+    const { applier, messages } = setup();
+    messages.add('DocTypeRules.MandatoryWhen', path('title'));
+
+    applier.set('Hide', [{ propertyKey: 'p1', view: false }]);
+
+    expect(messages.left()).toEqual([`DocTypeRules.MandatoryWhen ${path('title')}`]);
+  });
+
+  it('leaves other properties and an alias that starts the same', () => {
+    const { applier, messages } = setup();
+    messages.add('server', path('titleLong'));
     messages.add('client', path('intro'));
     messages.add('client', path('titleLong'));
     messages.add('client', '$.variants[0].name');

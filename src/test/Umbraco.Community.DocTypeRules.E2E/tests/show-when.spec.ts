@@ -269,8 +269,7 @@ test.describe('in a block', () => {
     });
   }
 
-  // The dialog stays open: the server's message of the hidden property stays, and Umbraco submits no dialog with one.
-  test.fixme('the dialog of a block closes when a property with a message of the server is hidden', async ({ page, backend }) => {
+  test('the dialog of a block closes when a property with a message of the server is hidden', async ({ page, backend }) => {
     test.slow();
     const type = await backend.createDocumentType('when refused', {
       properties: [
