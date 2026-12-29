@@ -1,4 +1,4 @@
-import { css, customElement, html, state } from '@umbraco-cms/backoffice/external/lit';
+import { customElement, html, state } from '@umbraco-cms/backoffice/external/lit';
 import type { UmbExtensionElementInitializer } from '@umbraco-cms/backoffice/extension-api';
 import { UmbLitElement } from '@umbraco-cms/backoffice/lit-element';
 import { UMB_PROPERTY_TYPE_WORKSPACE_CONTEXT } from '@umbraco-cms/backoffice/property-type';
@@ -8,7 +8,7 @@ import { propertyWarnings } from '../rule-warnings.js';
 import { UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT } from '../rules-workspace.context-token.js';
 import type { RuleWarning } from '../types.js';
 import './not-available.element.js';
-import { renderRulesView } from './render-rules-view.js';
+import { renderRulesView, rulesViewStyles } from './render-rules-view.js';
 import { renderWarnings, warningStyles } from './render-warnings.js';
 import { applyPropertyIdentity, propertyIdentity, rulesViewState, type PropertyIdentity } from './rules-view-state.js';
 
@@ -49,7 +49,6 @@ export class DocTypeRulesPropertyRulesViewElement extends UmbLitElement implemen
 
     return renderRulesView(
       (key) => this.localize.term(key),
-      'docTypeRules_propertyRulesTab',
       rulesViewState(this._ready && !!identity, this._loadFailed),
       () => html`${renderWarnings(propertyWarnings(this._warnings, identity?.propertyUnique))}<umb-extension-slot
         type="docTypeRulesPropertyEditor"
@@ -61,20 +60,12 @@ export class DocTypeRulesPropertyRulesViewElement extends UmbLitElement implemen
           }
           return element;
         }}>
-        <p>${this.localize.term('docTypeRules_noRules')}</p>
+        <uui-box><p>${this.localize.term('docTypeRules_noRules')}</p></uui-box>
       </umb-extension-slot>`,
     );
   }
 
-  static override styles = [
-    css`
-      :host {
-        display: block;
-        padding: var(--uui-size-layout-1);
-      }
-    `,
-    warningStyles,
-  ];
+  static override styles = [rulesViewStyles, warningStyles];
 }
 
 export default DocTypeRulesPropertyRulesViewElement;

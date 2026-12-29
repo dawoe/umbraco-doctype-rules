@@ -1,5 +1,5 @@
 import { umbExtensionsRegistry } from '@umbraco-cms/backoffice/extension-registry';
-import { css, customElement, html, state } from '@umbraco-cms/backoffice/external/lit';
+import { customElement, html, state } from '@umbraco-cms/backoffice/external/lit';
 import { UmbLitElement } from '@umbraco-cms/backoffice/lit-element';
 import type { UmbWorkspaceViewElement } from '@umbraco-cms/backoffice/workspace';
 import { isForElementTypes, observeHasElementTypeControls } from '../element-type-controls.js';
@@ -7,7 +7,7 @@ import { documentWarnings } from '../rule-warnings.js';
 import { UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT } from '../rules-workspace.context-token.js';
 import type { RuleWarning } from '../types.js';
 import './not-available.element.js';
-import { renderRulesView } from './render-rules-view.js';
+import { renderRulesView, rulesViewStyles } from './render-rules-view.js';
 import { renderWarnings, warningStyles } from './render-warnings.js';
 import { rulesViewState } from './rules-view-state.js';
 
@@ -52,7 +52,6 @@ export class DocTypeRulesDocumentRulesViewElement extends UmbLitElement implemen
   override render() {
     return renderRulesView(
       (key) => this.localize.term(key),
-      'docTypeRules_rulesTab',
       // No controls before it is known what kind of type this is: the rules can arrive before the document type.
       rulesViewState(
         this._ready && this._isElement !== undefined,
@@ -65,20 +64,12 @@ export class DocTypeRulesDocumentRulesViewElement extends UmbLitElement implemen
         type="docTypeRulesDocumentEditor"
         .filter=${this._isElement ? isForElementTypes : undefined}
       >
-        <p>${this.localize.term('docTypeRules_noRules')}</p>
+        <uui-box><p>${this.localize.term('docTypeRules_noRules')}</p></uui-box>
       </umb-extension-slot>`,
     );
   }
 
-  static override styles = [
-    css`
-      :host {
-        display: block;
-        padding: var(--uui-size-layout-1);
-      }
-    `,
-    warningStyles,
-  ];
+  static override styles = [rulesViewStyles, warningStyles];
 }
 
 export default DocTypeRulesDocumentRulesViewElement;
