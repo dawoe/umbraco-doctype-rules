@@ -10,6 +10,7 @@ const EFFECTIVE_RULES_CONTEXT = 'DocTypeRules.EffectiveRulesContext';
 /** A text input bound to `e2eMarker` of one section of the rules draft. */
 class MarkerElement extends UmbElementMixin(HTMLElement) {
     rules;
+    box = document.createElement('uui-box');
     input = document.createElement('input');
 
     constructor(testId, label) {
@@ -18,7 +19,10 @@ class MarkerElement extends UmbElementMixin(HTMLElement) {
         this.input.setAttribute('data-mark', testId);
         this.input.setAttribute('aria-label', label);
         this.input.addEventListener('input', () => this.write(this.input.value || undefined));
-        this.attachShadow({ mode: 'open' }).append(this.input);
+        // A box with a headline, like a rule set of the package, so that nobody takes it for one.
+        this.box.setAttribute('headline', 'E2E marker (test site only)');
+        this.box.append(this.input);
+        this.attachShadow({ mode: 'open' }).append(this.box);
 
         this.consumeContext(RULES_CONTEXT, (rules) => {
             this.rules = rules;
@@ -60,7 +64,7 @@ class PropertyMarkerElement extends MarkerElement {
         super('dtr-e2e-property-marker', 'E2E property marker');
 
         // The package's text for a control that a mandatory property cannot have. The Rules view defines the element.
-        this.shadowRoot.append(document.createElement('doc-type-rules-not-available'));
+        this.box.append(document.createElement('doc-type-rules-not-available'));
     }
 
     get propertyUnique() {
