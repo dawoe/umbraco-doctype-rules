@@ -372,4 +372,4 @@ To raise the minor version instead, change `version.json` in a pull request (for
 - Write unit tests for server and client code, Umbraco integration tests where they fit, and E2E tests for what an editor sees. Write the test first and watch it fail.
 - Check the Umbraco source for the version you target before you decompile or guess.
 - Rule configuration is saved with the document type's Save button. Never add a separate save button.
-- Update `README.md`, the docs, this file and `CLAUDE.md` in the same change as the code they describe.
+- Update `README.md`, the docs, this file and `CLAUDE.md` in the same change as the code they describe. The package has its own short readme, `src/assets/readme.md`, shown on NuGet: it lists what the package does and links to the repository. Update it when a rule is added or changes what it does; it has no relative links or images, which NuGet does not show.
