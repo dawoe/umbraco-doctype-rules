@@ -83,7 +83,7 @@ export class PropertyRuleApplier {
 
     const newlyHidden = this.#replace(propertyViewGuard, feature, hidden);
     this.#replace(propertyWriteGuard, feature, readOnly);
-    this.#removeClientMessages(newlyHidden);
+    this.#removeMessages(newlyHidden);
   }
 
   /**
@@ -174,7 +174,7 @@ export class PropertyRuleApplier {
         .map(({ unique }) => ({ propertyKey: unique, view: false as const }));
 
       // The slash keeps these apart from the decisions of `set`.
-      this.#removeClientMessages(this.#replace(this.#target.propertyViewGuard, `${feature}/containers`, decisions));
+      this.#removeMessages(this.#replace(this.#target.propertyViewGuard, `${feature}/containers`, decisions));
     }
 
     for (const key of this.#wantedContainers()) {
@@ -320,8 +320,12 @@ export class PropertyRuleApplier {
     return added.map(([, decision]) => decision);
   }
 
-  /** The editor cannot solve a message of a field that is gone. What the server said stays. */
-  #removeClientMessages(hidden: PropertyRuleDecision[]): void {
+  /**
+   * The editor cannot solve a message of a field that is gone, whoever gave it. Umbraco submits no dialog of a block
+   * with a message in it and a dialog never asks the server again, so a message of the server would keep it open. On a
+   * page the server repeats its message at the next publish. Messages of other types belong to who added them.
+   */
+  #removeMessages(hidden: PropertyRuleDecision[]): void {
     const messages = this.#target.validation?.messages;
 
     if (!messages || hidden.length === 0) {
@@ -344,12 +348,14 @@ export class PropertyRuleApplier {
       );
     };
 
-    const paths = messages
-      .getNotFilteredMessages()
-      .filter((message) => message.type === 'client' && isHidden(message.path))
-      .map((message) => message.path);
+    for (const type of ['client', 'server'] as const) {
+      const paths = messages
+        .getNotFilteredMessages()
+        .filter((message) => message.type === type && isHidden(message.path))
+        .map((message) => message.path);
 
-    new Set(paths).forEach((path) => messages.removeMessagesByTypeAndPath('client', path));
+      new Set(paths).forEach((path) => messages.removeMessagesByTypeAndPath(type, path));
+    }
   }
 }
 

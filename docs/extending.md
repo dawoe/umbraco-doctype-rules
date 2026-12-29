@@ -412,7 +412,7 @@ context.onApply((rules, target) => {
 - It ignores `view: false` for a property with `canHide: false`; `write: false` still applies.
 - Call `set` again in every callback. Umbraco clears the guards when another page opens, and the applier keeps no list.
 - A feature name is not empty, has no dot or `/` and is not `Loading`; otherwise `set` and `removeContainers` throw. The feature owns every guard rule whose unique starts with `DocTypeRules.<feature>.`: the applier removes those it does not know.
-- When a property becomes hidden, its validation messages from the browser are removed. Messages from the server stay.
+- When a property becomes hidden, its validation messages from the browser and from the server are removed, also those below its value (the blocks in it). Nobody can solve a message of a field that is gone, and Umbraco submits no block dialog with a message in it. On a page the server repeats its message at the next publish. Messages of another type stay: they belong to whoever added them.
 - `useRules`, `hold`, `release` and `destroy` are for the two contexts. Do not use `propertyViewGuard` and `propertyWriteGuard` of the target in a feature.
 
 **Tabs and groups.** `target.applier.removeContainers(feature, containerKeys, { onUnsupported })` replaces the tabs and groups the feature takes out of the editor. Call it in every callback, with `[]` for `undefined` rules.
