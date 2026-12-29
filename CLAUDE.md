@@ -59,7 +59,7 @@ npm run test:e2e
 - Tests first: unit tests for server and client, Umbraco integration tests where possible, E2E for editor-facing behaviour.
 - Rule configuration saves with the document type's Save button; no separate save buttons.
 - Hide and read-only per user group is a tidy-screen feature, not access control. Say so wherever it is documented. Conditional mandatory is enforced on the server and has no bypass.
-- Update README, docs, CONTRIBUTING.md and this file in the same change.
+- Update README, docs, CONTRIBUTING.md and this file in the same change. `src/assets/readme.md` is the short readme of the NuGet package (what it does, a link to the repository, absolute links only); update it when a rule is added or changes what it does.
 - Package versions are locked (`packages.lock.json`); after changing a package run `dotnet restore --force-evaluate` in `src`.
 - A new manifest alias starts with `DocTypeRules.` (a client test enforces it).
 
