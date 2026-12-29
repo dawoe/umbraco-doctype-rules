@@ -1,5 +1,8 @@
-import { parseNumber } from '../conditions/condition-evaluator.js';
-import { comparisonsOf, needsValue, type ConditionComparison, type TriggerKind } from '../conditions/trigger-kinds.js';
+import { parseNumber } from './condition-evaluator.js';
+import { comparisonsOf, needsValue, type ConditionComparison, type TriggerKind } from './trigger-kinds.js';
+
+/** The members of a property's rules that hold a condition. */
+export type ConditionMember = 'showWhen' | 'mandatoryWhen';
 
 /** A condition as the rules of a property store it. */
 export type StoredCondition = { trigger: string; comparison: ConditionComparison; value?: string | null };
@@ -47,9 +50,10 @@ const labels: Record<ConditionComparison, string> = {
   isNotEmpty: 'docTypeRules_showWhenIsNotEmpty',
 };
 
-/** The condition of a property: the package stores one, in a list. */
-export function readShowWhen(section: Record<string, unknown>): StoredCondition | undefined {
-  const first: unknown = Array.isArray(section.showWhen) ? section.showWhen[0] : undefined;
+/** The condition a member of the rules of a property holds: the package stores one, in a list. */
+export function readCondition(section: Record<string, unknown>, member: ConditionMember): StoredCondition | undefined {
+  const conditions = section[member];
+  const first: unknown = Array.isArray(conditions) ? conditions[0] : undefined;
   const { trigger, comparison, value } = (first ?? {}) as Record<string, unknown>;
 
   if (typeof trigger !== 'string' || !trigger || typeof comparison !== 'string' || !Object.hasOwn(labels, comparison)) {
@@ -60,8 +64,19 @@ export function readShowWhen(section: Record<string, unknown>): StoredCondition 
 }
 
 // Without a condition the member is `undefined`, so it is removed and an empty section is not stored.
-export function writeShowWhen(condition: StoredCondition | undefined): { showWhen: StoredCondition[] | undefined } {
-  return { showWhen: condition && [condition] };
+export function writeCondition(
+  member: ConditionMember,
+  condition: StoredCondition | undefined,
+): Record<string, StoredCondition[] | undefined> {
+  return { [member]: condition && [condition] };
+}
+
+export function readShowWhen(section: Record<string, unknown>): StoredCondition | undefined {
+  return readCondition(section, 'showWhen');
+}
+
+export function writeShowWhen(condition: StoredCondition | undefined): Record<string, StoredCondition[] | undefined> {
+  return writeCondition('showWhen', condition);
 }
 
 /** How a property varies on a document type: like the server, only as far as the type itself does. */

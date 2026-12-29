@@ -34,13 +34,13 @@ internal sealed class GroupRulesContributor : IEffectiveRulesContributor
             }
 
             // Only ever adds a restriction, so one that another contributor set stays.
-            section.Hidden |= hide && section.CanHide != false;
+            section.Hidden |= hide && section.CanHide != false && !HideEligibility.HasMandatoryWhen(rules);
             section.ReadOnly |= readOnly;
         }
 
         foreach ((Guid key, ContainerRules rules) in context.Containers)
         {
-            if (!GroupAliases.AppliesTo(rules.HideForGroups, context.UserGroupAliases) || !CanHide(key, context.ContentType))
+            if (!GroupAliases.AppliesTo(rules.HideForGroups, context.UserGroupAliases) || !CanHide(key, context.ContentType, context.Properties))
             {
                 continue;
             }
@@ -57,13 +57,16 @@ internal sealed class GroupRulesContributor : IEffectiveRulesContributor
 
     // A container is judged by the type that has it: the document type or one of its compositions, nested ones included.
     // Without such a type nothing is hidden.
-    private static bool CanHide(Guid containerKey, IContentTypeComposition type)
+    private static bool CanHide(
+        Guid containerKey,
+        IContentTypeComposition type,
+        IReadOnlyDictionary<Guid, PropertyRules> properties)
     {
         if (type.PropertyGroups.FirstOrDefault(group => group.Key == containerKey) is { } container)
         {
-            return HideEligibility.CanHide(container, type);
+            return HideEligibility.CanHide(container, type, properties);
         }
 
-        return type.ContentTypeComposition.Any(composition => CanHide(containerKey, composition));
+        return type.ContentTypeComposition.Any(composition => CanHide(containerKey, composition, properties));
     }
 }

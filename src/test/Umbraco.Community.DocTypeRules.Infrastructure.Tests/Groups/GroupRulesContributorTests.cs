@@ -205,6 +205,49 @@ internal sealed class GroupRulesContributorTests
         });
     }
 
+    /// <summary>
+    /// A property with a "mandatory when" rule stays visible, and so does the tab or group that holds it: an editor could
+    /// not fill it in. It can still be read-only.
+    /// </summary>
+    [Test]
+    public void A_property_with_a_mandatory_when_rule_and_its_containers_stay_visible()
+    {
+        PropertyGroup tab = Group("tab", PropertyGroupType.Tab, mandatory: false);
+        PropertyGroup child = Group("tab/group", PropertyGroupType.Group, mandatory: false);
+        PropertyGroup other = Group("group", PropertyGroupType.Group, mandatory: false);
+        Guid property = child.PropertyTypes!.Single().Key = Guid.NewGuid();
+        other.PropertyTypes!.Single().Key = Guid.NewGuid();
+        EffectiveRules effective = Effective(properties: new() { [property] = new() });
+
+        Apply(
+            effective,
+            ["editor"],
+            properties: new()
+            {
+                [property] = new()
+                {
+                    HideForGroups = ["editor"],
+                    ReadOnlyForGroups = ["editor"],
+                    MandatoryWhen = [new() { Trigger = Guid.NewGuid() }],
+                },
+            },
+            containers: new()
+            {
+                [tab.Key] = new() { HideForGroups = ["editor"] },
+                [child.Key] = new() { HideForGroups = ["editor"] },
+                [other.Key] = new() { HideForGroups = ["editor"] },
+            },
+            type: Type([tab, child, other]));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(effective.Properties[property].Hidden, Is.False);
+            Assert.That(effective.Properties[property].ReadOnly, Is.True);
+            Assert.That(effective.Properties[property].CanHide, Is.Null);
+            Assert.That(effective.Containers.Where(pair => pair.Value.Hidden).Select(pair => pair.Key), Is.EqualTo(new[] { other.Key }));
+        });
+    }
+
     private static void Apply(
         EffectiveRules effective,
         string[] userGroups,

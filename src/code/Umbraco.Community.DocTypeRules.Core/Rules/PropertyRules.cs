@@ -29,6 +29,12 @@ internal sealed class PropertyRules
     public List<RuleCondition>? ShowWhen { get; set; }
 
     /// <summary>
+    /// Gets or sets the conditions that make the property mandatory while they hold.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RuleCondition>? MandatoryWhen { get; set; }
+
+    /// <summary>
     /// Gets or sets the members this version does not know.
     /// </summary>
     [JsonExtensionData]
@@ -42,5 +48,6 @@ internal sealed class PropertyRules
     public bool IsEmpty => (this.Extra is null || this.Extra.Count == 0)
         && this.HideForGroups is null or { Count: 0 }
         && this.ReadOnlyForGroups is null or { Count: 0 }
-        && this.ShowWhen is null;
+        && this.ShowWhen is null
+        && this.MandatoryWhen is null;
 }

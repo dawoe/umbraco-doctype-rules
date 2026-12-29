@@ -3,7 +3,7 @@
 Parent: [overall design](2026-12-25-doctype-rules-overall-design.md). Depends on: spec 2,
 [spec 5a](2026-12-27-05a-property-rules-groundwork-design.md) and the condition model and evaluator of
 [spec 7](2026-12-25-07-conditional-display-design.md). Issue: #9.
-Status: full spec, waiting for approval.
+Status: built; see [Corrections from planning](#corrections-from-planning) and [As built](#as-built).
 
 ## Intent
 
@@ -212,3 +212,82 @@ for the changed parameter type.
 ## Inspiration
 
 Our.Umbraco.ConditionalDisplayers for the conditional idea; the validation is this package's own.
+
+## Corrections from planning
+
+Found while writing the [implementation plan](../plans/2026-12-28-conditional-mandatory.md). Where they differ from the
+text above, these win.
+
+1. **Server and browser read the resolved condition from the effective rules.** The spec has the decorator read the
+   stored rules and the browser "evaluate like spec 7's feature". Spec 7 was built differently: a contributor resolves
+   the condition (trigger alias, kind, variation) and leaves out a rule that must not apply. `mandatoryWhen` does the
+   same, with the same class (`EffectiveCondition`). The decorator asks `IDocTypeRulesService.GetEffectiveAsync` (no
+   user groups), so "the rule is ignored" has one answer for both sides.
+2. **`HideEligibility.CanHide(property)` does not change; hiding for user groups gets its own check.** The spec makes
+   `CanHide` say no for a property with `mandatoryWhen`. But `CanHide` also decides whether "show only when" applies
+   (contributor, warning, and the `canHide` flag the applier obeys), and the spec wants both rules on one property
+   ("mandatory only while it is shown"). So: "show only when" keeps asking `CanHide(property)`; hide for user groups
+   asks the new `CanHideForGroups(property, rules)`, and the container check takes the rules. The effective `canHide`
+   flag and `DocTypeRulesService.Merge` stay as they are: `canHide: false` still means "mandatory in Umbraco".
+3. **What "hidden" does to a conditionally mandatory property.** Hidden by its own "show only when": not mandatory, on
+   the server and in the browser (same decision, shared cases). Hidden for a user group, or in a hidden tab or group:
+   cannot happen, the hide rule is ignored and warned about. Hidden by another package's feature through the applier:
+   still mandatory; documented as a limit. Read-only for a user group stays combinable, as it is with Umbraco's own
+   mandatory.
+4. **"Empty" is asked of Umbraco, not of `RequiredValidator`.** The decorator calls the wrapped service's
+   `ValidatePropertyValue(IDataEditor, IDataType, value, isRequired: true, validationRegExp: null, …)` for a value the
+   original found valid; any result means "empty". No cast to `DataValueEditor`, no own fallback definition.
+5. **On the code and schedule paths the package walks blocks inside blocks itself.** The spec relies on Umbraco
+   calling `ValidatePropertyValue` once per nested level. In `IsPropertyDataValid` Umbraco skips invariant properties
+   inside blocks unless the default language is among the validated cultures (`PropertyValidationService.cs:83-90`;
+   the context there is `Empty()`), so that call does not come. The walker therefore has two modes: with paths and one
+   level (when Umbraco validates a block value through the interface), and recursive without paths (from
+   `IsPropertyDataValid`).
+6. **The browser's validator for properties that are not rendered is for pages only.** A field in a block is marked by
+   the server's JSON path, as for Umbraco's own mandatory, also for a block that was never opened.
+7. **Same save rules as `showWhen`, including what spec 7 built later:** exactly one condition; `isEmpty`/`isNotEmpty`
+   refuse any value; a rule that no longer fits its trigger is ignored with a warning and blocks later saves of that
+   type's rules until it is changed or removed; a rule on a property that became mandatory does not. No cycle check.
+8. **Two more warnings than the spec lists** (`mandatoryWhen.triggerMissing`, `mandatoryWhen.invalid`), for the same
+   reasons as spec 7.
+9. **The "Show only when" box is refactored**, not copied: its element becomes a base class with two small subclasses,
+   and its plain module moves to `src/conditions`.
+10. **`DocTypeRulesWorkspaceContext` gets `changed`** (an observable that emits on every edit of the draft), so that
+    the "Hide for user groups" picker and the "Tabs and groups" control follow a "mandatory when" rule made in another
+    box. Additive; documented in `docs/extending.md`.
+11. **Umbraco 18 needs more than one changed parameter type** (noted, not planned): `IsPropertyDataValid` takes
+    `IPublishableContentBase`, `IsPropertyValid` is obsolete (removal in 20), and required-ness is decided per segment
+    (`ShouldValidateAsRequired`).
+
+## As built
+
+Where the text above differs, this section and the code are right. The corrections from planning are built as written
+there. Also different, or not said above:
+
+1. **The default language is always judged with the values that do not vary.** `ContentService` passes "is mandatory"
+   for "is default" when it validates a publish, so an empty invariant property could be published in a default language
+   that is not marked as mandatory. The decorator asks for the default language itself.
+2. **"Empty" leaves out what else is wrong with a value.** The decorator validates a value that Umbraco did not always
+   validate, so a result could be about its length. Only results that go away when the value is not required count.
+3. **A site without the rule pays nothing per page.** Whether any "mandatory when" is stored is kept per generation of
+   the rules cache, as for the protected types.
+4. **Blocks, more than planned:** settings of blocks in grid areas; a field that varies in a block on a page, or inside a
+   block, that does not vary: there the value that the website shows is judged. An empty draft in a language that is not
+   published refuses nothing.
+5. **Refusals without a marked field.** Umbraco has no path for some of those fields. The refusal stays: publishing a
+   page that the rule calls invalid would be worse. The cases are in CONTRIBUTING.md.
+6. **When Umbraco reports only a message about the whole value,** such as too many blocks, no path is added, because
+   Umbraco would then drop its own message.
+7. **The validator in the browser also speaks for fields on the screen** whose editor says nothing about a missing value,
+   such as tags and an upload field. It waits until all of Umbraco's validators had their turn.
+8. **A message shows after a plain Save too.** The spec says "until the editor tries to publish"; Umbraco validates on
+   both, and so do its own mandatory fields.
+9. **When the condition stops, every message of Umbraco's editor and of the server on that field is removed,** whatever
+   it says. A message that stays blocks the page, or keeps the dialog of a block open.
+10. **On Umbraco 17.0.2** a field that varies by language on a tab that is not open gets no mark (read, not run).
+11. **A toggle that is off** counts as filled for the publish, but the backoffice refuses it: in a block always, on a page
+    when it is on the screen. Umbraco's own mandatory does the same.
+
+The first two "Known limits" and the one about default values still hold. The one about a property editor that does not
+honour mandatory is narrower on a page: when the editor takes part in Umbraco's validation at all (`checkValidity`),
+the field shows the package's message.

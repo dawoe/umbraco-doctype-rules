@@ -28,6 +28,7 @@ import {
   showWhenStale,
   startAddingProperty,
   test,
+  validationMessages,
   waitForDocumentTypeSave,
   waitForRulesSave,
   type Backend,
@@ -267,6 +268,42 @@ test.describe('in a block', () => {
       expect(recorded, 'once for each time the toggle was on').toEqual({ attached: 5, now: 0, most: 1 });
     });
   }
+
+  // The dialog stays open: the server's message of the hidden property stays, and Umbraco submits no dialog with one.
+  test.fixme('the dialog of a block closes when a property with a message of the server is hidden', async ({ page, backend }) => {
+    test.slow();
+    const type = await backend.createDocumentType('when refused', {
+      properties: [
+        { alias: 'toggle', dataType: await backend.findDataType('True/false') },
+        // Only the server checks a pattern.
+        { alias: 'dependent', pattern: '^[0-9]+$' },
+        'last',
+      ],
+      isElement: true,
+    });
+    const [trigger, dependent] = type.properties;
+    await backend.putShowWhen(type.id, { [dependent]: { trigger, ...ON } });
+    const dataType = await backend.createBlockListDataType('when refused', type.id);
+    const pageType = await backend.createDocumentType('when refused page', { properties: [{ alias: 'blocks', dataType }] });
+    const values = [
+      { alias: 'toggle', value: true },
+      { alias: 'dependent', value: 'abc' },
+    ];
+    const value = blockListValue([{ contentType: type.id, values }]);
+    const document = await backend.createPage('when refused page', pageType, undefined, [{ alias: 'blocks', value }]);
+    await openDocument(page, document);
+    await page.getByRole('button', { name: /^Save and publish/ }).click();
+    await expect(notification(page, 'Document could not be published, but we saved it for you')).toBeVisible();
+    await page.locator('umb-block-list-entry umb-ref-list-block').click();
+    const block = page.locator('umb-workspace-modal');
+    await expect(validationMessages(block, 'dependent')).toHaveCount(1);
+
+    await toggle(block).click();
+    await expectProperties(block, ['toggle', 'last'], ['dependent']);
+    await block.getByTestId('workspace-action:Umb.WorkspaceAction.Block.SubmitUpdate').click();
+
+    await expect(block).toHaveCount(0);
+  });
 });
 
 test.describe('in the property settings', () => {

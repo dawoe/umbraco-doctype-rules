@@ -302,6 +302,39 @@ internal sealed class RuleModelMapperTests
     }
 
     /// <summary>
+    /// The conditions that make a property mandatory are kept from request to response, without null entries, and stay
+    /// apart from the ones that show it; none stays none.
+    /// </summary>
+    /// <param name="hasConditions">Whether the property has conditions.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void MandatoryWhen_maps_in_both_directions(bool hasConditions)
+    {
+        var property = Guid.NewGuid();
+        var trigger = Guid.NewGuid();
+        List<RuleConditionModel>? sent = hasConditions
+            ? [null!, new() { Trigger = trigger, Comparison = ConditionComparison.NotContains, Value = "abc" }]
+            : null;
+        List<RuleCondition>? stored = hasConditions
+            ? [null!, new() { Trigger = trigger, Comparison = ConditionComparison.NotContains, Value = "abc" }]
+            : null;
+        var model = new RuleSetModel { Properties = new() { [property] = new() { MandatoryWhen = sent } } };
+        var set = new DocTypeRuleSet { Properties = new() { [property] = new() { MandatoryWhen = stored } } };
+
+        PropertyRules rules = RuleModelMapper.ToRules(model).Properties[property];
+        PropertyRulesModel response = RuleModelMapper.ToResponse(set, []).Rules.Properties[property];
+
+        (Guid, ConditionComparison, string?)[]? expected = hasConditions ? [(trigger, ConditionComparison.NotContains, "abc")] : null;
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.MandatoryWhen?.Select(c => (c.Trigger, c.Comparison, c.Value)), Is.EqualTo(expected));
+            Assert.That(response.MandatoryWhen?.Select(c => (c.Trigger, c.Comparison, c.Value)), Is.EqualTo(expected));
+            Assert.That(rules.ShowWhen, Is.Null);
+            Assert.That(response.ShowWhen, Is.Null);
+        });
+    }
+
+    /// <summary>
     /// The resolved conditions of the effective rules map member for member; none stays none.
     /// </summary>
     [Test]
@@ -350,6 +383,52 @@ internal sealed class RuleModelMapperTests
                     """{"showWhen":[{"triggerAlias":"a","kind":"number","comparison":"notEquals","value":"1","variesByCulture":true},"""
                     + """{"triggerAlias":"b","kind":"other","comparison":"isEmpty","triggerVariesByCulture":true}]}"""));
             Assert.That(model.Properties[plain].ShowWhen, Is.Null);
+        });
+    }
+
+    /// <summary>
+    /// The resolved conditions that make a property mandatory map member for member, apart from the ones that show it.
+    /// </summary>
+    [Test]
+    public void Effective_MandatoryWhen_maps_member_for_member()
+    {
+        var conditional = Guid.NewGuid();
+        var plain = Guid.NewGuid();
+        var rules = new EffectiveRules(
+            Guid.NewGuid(),
+            new DocumentRules(),
+            new()
+            {
+                [conditional] = new()
+                {
+                    MandatoryWhen =
+                    [
+                        new()
+                        {
+                            TriggerAlias = "a",
+                            Kind = TriggerKind.Number,
+                            Comparison = ConditionComparison.NotEquals,
+                            Value = "1",
+                            VariesByCulture = true,
+                            TriggerVariesByCulture = true,
+                        },
+                    ],
+                },
+                [plain] = new(),
+            },
+            []);
+
+        EffectiveRulesModel model = RuleModelMapper.ToModel(rules);
+
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                JsonSerializer.Serialize(model.Properties[conditional], web),
+                Is.EqualTo(
+                    """{"mandatoryWhen":[{"triggerAlias":"a","kind":"number","comparison":"notEquals","value":"1","variesByCulture":true"""
+                    + ""","triggerVariesByCulture":true}]}"""));
+            Assert.That(JsonSerializer.Serialize(model.Properties[plain], web), Is.EqualTo("{}"));
         });
     }
 }

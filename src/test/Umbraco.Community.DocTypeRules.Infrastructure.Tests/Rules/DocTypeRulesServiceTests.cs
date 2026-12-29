@@ -1170,6 +1170,199 @@ internal sealed class DocTypeRulesServiceTests
         this.store.Verify(s => s.GetManyAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    /// <summary>
+    /// A mandatory condition that does not fit its trigger is refused with its own message.
+    /// </summary>
+    /// <param name="editor">The property editor of the trigger.</param>
+    /// <param name="comparison">The comparison.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="message">The rest of the message.</param>
+    /// <returns>A task.</returns>
+    [TestCase("Umbraco.TextBox", 2, "x", "'contains' cannot be used with 'a'.")]
+    [TestCase("Umbraco.TextBox", 0, null, "the comparison needs a value.")]
+    [TestCase("Umbraco.TextBox", 4, "x", "the comparison takes no value.")]
+    [TestCase("Umbraco.Integer", 0, "x", "'x' is not a number.")]
+    [TestCase("Umbraco.TrueFalse", 0, "x", "the value must be true or false.")]
+    public async Task Save_rejects_a_mandatory_condition_that_does_not_fit(string editor, int comparison, string? value, string message)
+    {
+        TestType type = this.Add("page");
+        Guid a = AddProperty(type, "a", editor);
+        Guid b = AddProperty(type, "b");
+        DocTypeRuleSet rules = MandatoryWhen(b, new RuleCondition { Trigger = a, Comparison = (ConditionComparison)comparison, Value = value });
+
+        await this.AssertInvalidAsync(type.Key, rules, $"Mandatory when on 'b': {message}");
+    }
+
+    /// <summary>
+    /// The trigger of a mandatory condition has to be on the type, and be another property.
+    /// </summary>
+    /// <param name="self">Whether the property is its own trigger.</param>
+    /// <param name="message">The rest of the message.</param>
+    /// <returns>A task.</returns>
+    [TestCase(false, "the property it depends on does not exist on this document type or its compositions.")]
+    [TestCase(true, "a property cannot depend on itself.")]
+    public async Task Save_rejects_a_mandatory_trigger_that_cannot_be_used(bool self, string message)
+    {
+        TestType type = this.Add("page");
+        Guid b = AddProperty(type, "b");
+
+        await this.AssertInvalidAsync(type.Key, MandatoryWhen(b, EqualsX(self ? b : Guid.NewGuid())), $"Mandatory when on 'b': {message}");
+    }
+
+    /// <summary>
+    /// The variations of a mandatory condition have to fit.
+    /// </summary>
+    /// <param name="property">The variation of the property.</param>
+    /// <param name="trigger">The variation of the trigger.</param>
+    /// <param name="message">The rest of the message.</param>
+    /// <returns>A task.</returns>
+    [TestCase(ContentVariation.Segment, ContentVariation.Nothing, "a property that varies by segment cannot have this rule.")]
+    [TestCase(ContentVariation.Nothing, ContentVariation.Segment, "'a' varies by segment and cannot be used.")]
+    [TestCase(ContentVariation.Nothing, ContentVariation.Culture, "'a' varies by language and 'b' does not, so there is no single value to look at.")]
+    public async Task Save_rejects_mandatory_variations_that_do_not_fit(ContentVariation property, ContentVariation trigger, string message)
+    {
+        TestType type = this.Add("page");
+        type.ContentType.Variations = ContentVariation.CultureAndSegment;
+        Guid a = AddProperty(type, "a", variations: trigger);
+        Guid b = AddProperty(type, "b", variations: property);
+
+        await this.AssertInvalidAsync(type.Key, MandatoryWhen(b, EqualsX(a)), $"Mandatory when on 'b': {message}");
+    }
+
+    /// <summary>
+    /// One mandatory condition is supported for now.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_rejects_two_mandatory_conditions()
+    {
+        TestType type = this.Add("page");
+        Guid b = AddProperty(type, "b");
+
+        await this.AssertInvalidAsync(
+            type.Key,
+            MandatoryWhen(b, EqualsX(type.Property), EqualsX(type.Property)),
+            "Mandatory when on 'b': exactly one condition is supported.");
+    }
+
+    /// <summary>
+    /// Null entries are dropped, and a list without mandatory conditions is not stored.
+    /// </summary>
+    /// <param name="hasCondition">Whether the list holds a condition.</param>
+    /// <param name="holdsNull">Whether the list holds a null entry.</param>
+    /// <returns>A task.</returns>
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    [TestCase(true, true)]
+    public async Task Save_normalizes_mandatory_conditions(bool hasCondition, bool holdsNull)
+    {
+        TestType type = this.Add("page");
+        Guid b = AddProperty(type, "b");
+        RuleCondition condition = EqualsX(type.Property);
+        List<RuleCondition> sent = [];
+        if (holdsNull)
+        {
+            sent.Add(null!);
+        }
+
+        if (hasCondition)
+        {
+            sent.Add(condition);
+        }
+
+        DocTypeRuleSet rules = MandatoryWhen(b, [.. sent]);
+
+        SaveRulesResult result = await this.service.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved));
+            Assert.That(rules.Properties[b].MandatoryWhen, Is.EqualTo(hasCondition ? new[] { condition } : null));
+        });
+    }
+
+    /// <summary>
+    /// Mandatory rules hide nothing, so properties can depend on each other. The stored rules of the compositions are not
+    /// read for them.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_stores_mandatory_conditions_that_depend_on_each_other()
+    {
+        TestType type = this.Add("page", this.Add("seo"));
+        Guid a = AddProperty(type, "a");
+        Guid b = AddProperty(type, "b");
+        DocTypeRuleSet rules = MandatoryWhen(a, EqualsX(b));
+        rules.Properties[b] = new() { MandatoryWhen = [EqualsX(a)] };
+
+        SaveRulesResult result = await this.service.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.That(result.Errors, Is.Empty);
+        this.store.Verify(s => s.SaveAsync(type.Key, rules, It.IsAny<CancellationToken>()), Times.Once);
+        this.store.Verify(s => s.GetManyAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>
+    /// A mandatory rule is not a step of a "show only when" cycle.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_does_not_count_a_mandatory_condition_in_a_cycle()
+    {
+        TestType type = this.Add("page");
+        Guid a = AddProperty(type, "a");
+        Guid b = AddProperty(type, "b");
+        DocTypeRuleSet rules = ShowWhen(a, EqualsX(b));
+        rules.Properties[b] = new() { MandatoryWhen = [EqualsX(a)] };
+
+        SaveRulesResult result = await this.service.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved));
+    }
+
+    /// <summary>
+    /// A rule on a property that is mandatory in Umbraco is ignored later, not refused.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task Save_stores_a_mandatory_condition_on_a_mandatory_property()
+    {
+        TestType type = this.Add("page");
+        Guid b = AddProperty(type, "b");
+        type.ContentType.PropertyTypes.Single(p => p.Key == b).Mandatory = true;
+
+        SaveRulesResult result = await this.service.SaveAsync(type.Key, MandatoryWhen(b, EqualsX(type.Property)), CancellationToken.None);
+
+        Assert.That(result.Status, Is.EqualTo(SaveRulesStatus.Saved));
+    }
+
+    /// <summary>
+    /// A property can have both rules, and both are checked.
+    /// </summary>
+    /// <param name="valid">Whether the conditions fit.</param>
+    /// <returns>A task.</returns>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task Save_checks_both_rules_of_one_property(bool valid)
+    {
+        TestType type = this.Add("page");
+        Guid b = AddProperty(type, "b");
+        Guid trigger = valid ? type.Property : b;
+        DocTypeRuleSet rules = ShowWhen(b, EqualsX(trigger));
+        rules.Properties[b].MandatoryWhen = [EqualsX(trigger)];
+
+        SaveRulesResult result = await this.service.SaveAsync(type.Key, rules, CancellationToken.None);
+
+        string[] errors = valid
+            ? []
+            : ["Show only when on 'b': a property cannot depend on itself.", "Mandatory when on 'b': a property cannot depend on itself."];
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(valid ? SaveRulesStatus.Saved : SaveRulesStatus.Invalid));
+            Assert.That(result.Errors, Is.EqualTo(errors));
+        });
+    }
+
     private static Guid AddProperty(
         TestType type,
         string alias,
@@ -1193,6 +1386,9 @@ internal sealed class DocTypeRulesServiceTests
 
     private static DocTypeRuleSet ShowWhen(Guid property, params RuleCondition[] conditions) =>
         new() { Properties = { [property] = new() { ShowWhen = [.. conditions] } } };
+
+    private static DocTypeRuleSet MandatoryWhen(Guid property, params RuleCondition[] conditions) =>
+        new() { Properties = { [property] = new() { MandatoryWhen = [.. conditions] } } };
 
     private static Dictionary<string, JsonElement> Marker() => new() { ["marker"] = JsonSerializer.SerializeToElement(true) };
 

@@ -36,6 +36,12 @@ internal sealed class EffectivePropertyRulesModel
     public List<EffectiveConditionModel>? ShowWhen { get; set; }
 
     /// <summary>
+    /// Gets or sets the conditions that make the property mandatory while they hold; null when no rule does.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<EffectiveConditionModel>? MandatoryWhen { get; set; }
+
+    /// <summary>
     /// Gets or sets the stored members this version does not know.
     /// </summary>
     [JsonExtensionData]

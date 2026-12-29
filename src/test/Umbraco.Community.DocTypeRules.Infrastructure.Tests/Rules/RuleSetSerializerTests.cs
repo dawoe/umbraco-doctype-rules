@@ -343,6 +343,29 @@ internal sealed class RuleSetSerializerTests
     }
 
     /// <summary>
+    /// The conditions that make a property mandatory survive a round trip as a typed member.
+    /// </summary>
+    [Test]
+    public void MandatoryWhen_round_trips()
+    {
+        const string json = """{"schemaVersion":1,"document":{},"properties":{"0f8fad5b-d9cb-469f-a165-70867728950e":{"mandatoryWhen":[{"trigger":"7c9e6679-7425-40de-944b-e07fc1f90ae7","comparison":"equals","value":"true"}]}},"containers":{}}""";
+
+        DocTypeRuleSet set = this.serializer.Deserialize(json, Guid.NewGuid());
+
+        PropertyRules rules = set.Properties[new Guid(PropertyKey)];
+        Assert.Multiple(() =>
+        {
+            Assert.That(rules.MandatoryWhen, Has.Count.EqualTo(1));
+            Assert.That(rules.MandatoryWhen![0].Trigger, Is.EqualTo(new Guid("7c9e6679-7425-40de-944b-e07fc1f90ae7")));
+            Assert.That(rules.MandatoryWhen[0].Comparison, Is.EqualTo(ConditionComparison.Equals));
+            Assert.That(rules.MandatoryWhen[0].Value, Is.EqualTo("true"));
+            Assert.That(rules.Extra, Is.Null);
+            Assert.That(rules.IsEmpty, Is.False);
+            Assert.That(this.serializer.Serialize(set), Is.EqualTo(json));
+        });
+    }
+
+    /// <summary>
     /// A user group list is a typed member that survives a round trip and is data.
     /// </summary>
     /// <param name="section">The sections of the stored JSON that hold the list.</param>

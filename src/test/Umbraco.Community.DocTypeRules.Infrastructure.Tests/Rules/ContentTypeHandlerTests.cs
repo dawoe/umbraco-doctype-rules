@@ -200,6 +200,64 @@ internal sealed class ContentTypeHandlerTests
     }
 
     /// <summary>
+    /// Each rule of a property goes with its own trigger only, and the log names every rule that is removed.
+    /// </summary>
+    /// <param name="showWhenOrphaned">Whether the trigger of "show only when" is gone too.</param>
+    /// <returns>A task.</returns>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task A_mandatory_condition_on_a_removed_trigger_is_removed_and_logged(bool showWhenOrphaned)
+    {
+        ContentType type = Type("page");
+        PropertyType trigger = Add(type, "a");
+        PropertyType property = Add(type, "b");
+        DocTypeRuleSet rules = Conditional(property.Key, showWhenOrphaned ? Guid.NewGuid() : trigger.Key);
+        rules.Properties[property.Key].MandatoryWhen = [new() { Trigger = Guid.NewGuid(), Comparison = ConditionComparison.IsEmpty }];
+        var store = StoreOf(new() { [type.Key] = rules });
+        var logger = new Mock<ILogger<ContentTypeSavedHandler>>();
+
+        await Saved(store, logger.Object, [type], type);
+
+        store.Verify(s => s.SaveAsync(type.Key, rules, It.IsAny<CancellationToken>()), Times.Once);
+        PropertyRules section = rules.Properties[property.Key];
+        string[] logged = [.. logger.Invocations.Where(i => i.Method.Name == nameof(ILogger.Log)).Select(i => i.Arguments[2]!.ToString()!)];
+        string Removed(string rule) =>
+            $"Doctype Rules: removed \"{rule}\" from property {property.Key} of document type {type.Key}: the property it depended on is gone.";
+        Assert.Multiple(() =>
+        {
+            Assert.That(section.MandatoryWhen, Is.Null);
+            Assert.That(section.ShowWhen, showWhenOrphaned ? Is.Null : Has.Count.EqualTo(1));
+            Assert.That(
+                logged,
+                Is.EquivalentTo(showWhenOrphaned ? [Removed("show only when"), Removed("mandatory when")] : new[] { Removed("mandatory when") }));
+        });
+    }
+
+    /// <summary>
+    /// A rule that makes a property mandatory stays while its trigger is there.
+    /// </summary>
+    /// <returns>A task.</returns>
+    [Test]
+    public async Task A_mandatory_condition_whose_trigger_exists_is_kept()
+    {
+        ContentType type = Type("page");
+        PropertyType trigger = Add(type, "a");
+        PropertyType property = Add(type, "b");
+        var rules = new DocTypeRuleSet
+        {
+            Properties = new()
+            {
+                [property.Key] = new() { MandatoryWhen = [null!, new() { Trigger = trigger.Key, Comparison = ConditionComparison.IsEmpty }] },
+            },
+        };
+        var store = StoreOf(new() { [type.Key] = rules });
+
+        await Saved(store, NullLogger<ContentTypeSavedHandler>.Instance, [type], type);
+
+        store.Verify(s => s.SaveAsync(It.IsAny<Guid>(), It.IsAny<DocTypeRuleSet>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>
     /// A trigger that is removed from a composition takes the conditions on the types that use it with it.
     /// </summary>
     /// <returns>A task.</returns>

@@ -11,6 +11,7 @@ using Umbraco.Community.DocTypeRules.Core.Rules;
 using Umbraco.Community.DocTypeRules.Infrastructure.Conditions;
 using Umbraco.Community.DocTypeRules.Infrastructure.Creation;
 using Umbraco.Community.DocTypeRules.Infrastructure.Groups;
+using Umbraco.Community.DocTypeRules.Infrastructure.Mandatory;
 using Umbraco.Community.DocTypeRules.Infrastructure.Persistence;
 using Umbraco.Community.DocTypeRules.Infrastructure.Protection;
 using Umbraco.Community.DocTypeRules.Infrastructure.Rules;
@@ -37,6 +38,7 @@ internal static class UmbracoBuilderExtensions
         AddCreation(builder);
         AddGroupRules(builder);
         AddConditionalDisplay(builder);
+        AddConditionalMandatory(builder);
         return builder;
     }
 
@@ -82,12 +84,15 @@ internal static class UmbracoBuilderExtensions
     }
 
     /// <summary>
-    /// Registers the rules service and the clean-up of rules when document types change.
+    /// Registers the rules service, and what follows changes of document types: the clean-up of rules and the count.
     /// </summary>
     /// <param name="builder">The Umbraco builder.</param>
     private static void AddRulesService(IUmbracoBuilder builder)
     {
         builder.Services.AddSingleton<IDocTypeRulesService, DocTypeRulesService>();
+        builder.Services.AddSingleton<ContentTypeChanges>();
+        builder.AddNotificationHandler<ContentTypeCacheRefresherNotification, ContentTypeChangesHandler>();
+        builder.AddNotificationHandler<DataTypeCacheRefresherNotification, ContentTypeChangesHandler>();
         builder.AddNotificationAsyncHandler<ContentTypeSavedNotification, ContentTypeSavedHandler>();
         builder.AddNotificationAsyncHandler<ContentTypeDeletedNotification, ContentTypeDeletedHandler>();
     }
@@ -145,5 +150,18 @@ internal static class UmbracoBuilderExtensions
     {
         builder.Services.AddSingleton<IEffectiveRulesContributor, ShowWhenContributor>();
         builder.Services.AddSingleton<IRuleWarningProvider, ShowWhenWarningProvider>();
+    }
+
+    /// <summary>
+    /// Registers what resolves the "mandatory when" rules and warns about those that are ignored, and adds the rules to
+    /// Umbraco's property validation, which refuses a publish. At start-up it is checked that they are still there.
+    /// </summary>
+    /// <param name="builder">The Umbraco builder.</param>
+    private static void AddConditionalMandatory(IUmbracoBuilder builder)
+    {
+        builder.Services.AddSingleton<IEffectiveRulesContributor, MandatoryWhenContributor>();
+        builder.Services.AddSingleton<IRuleWarningProvider, MandatoryWhenWarningProvider>();
+        PropertyValidationDecoration.Decorate(builder.Services);
+        builder.AddNotificationHandler<UmbracoApplicationStartingNotification, MandatoryEnforcementCheck>();
     }
 }

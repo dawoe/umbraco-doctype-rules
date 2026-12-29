@@ -1,6 +1,7 @@
 import { customElement, html, nothing, property, state } from '@umbraco-cms/backoffice/external/lit';
 import { UmbLitElement } from '@umbraco-cms/backoffice/lit-element';
 import { UMB_PROPERTY_TYPE_WORKSPACE_CONTEXT } from '@umbraco-cms/backoffice/property-type';
+import { hasMandatoryWhen } from '../rules/can-hide.js';
 import type { DocTypeRulesPropertyEditorElement } from '../rules/extension-types.js';
 import { observePropertyMandatory } from '../rules/property-mandatory.js';
 import { UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT } from '../rules/rules-workspace.context-token.js';
@@ -41,13 +42,27 @@ export class DocTypeRulesPropertyGroupsEditorElement extends UmbLitElement imple
     // The nearest workspace is the property type's; the rules are those of the document type around it.
     this.consumeContext(UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT, (context) => {
       this.#context = context;
-      this.requestUpdate();
+      // There is no observable per property: the section is read again when rendering. A "mandatory when" rule made in
+      // another box counts here too.
+      this.observe(context?.changed, () => this.requestUpdate(), 'observeChanged');
     }).passContextAliasMatches();
   }
 
+  #section(): Record<string, unknown> | undefined {
+    return this.propertyUnique ? this.#context?.getProperty(this.propertyUnique) : undefined;
+  }
+
   #groups(member: GroupsMember): string[] | undefined {
-    const section = this.propertyUnique ? this.#context?.getProperty(this.propertyUnique) : undefined;
-    return section?.[member] as string[] | undefined;
+    return this.#section()?.[member] as string[] | undefined;
+  }
+
+  /** The localization key of why the property cannot be hidden; `undefined` when it can. */
+  #hideBlock(): string | undefined {
+    if (this._mandatory) {
+      return 'docTypeRules_notAvailableMandatory';
+    }
+
+    return hasMandatoryWhen(this.#section()) ? 'docTypeRules_notAvailableMandatoryWhen' : undefined;
   }
 
   #onChange(member: GroupsMember, { alias, on }: UserGroupChange) {
@@ -59,11 +74,9 @@ export class DocTypeRulesPropertyGroupsEditorElement extends UmbLitElement imple
     this.#context?.setProperty(this.propertyUnique, this.propertyAlias, {
       [member]: toggleUserGroup(this.#groups(member), alias, on),
     });
-    // There is no observable per property: the section is read again when rendering.
-    this.requestUpdate();
   }
 
-  #renderGroups(member: GroupsMember, mark: string, disabled = false) {
+  #renderGroups(member: GroupsMember, mark: string, notAvailable?: string) {
     const label = this.localize.term(`docTypeRules_${member}`);
 
     return html`<umb-property-layout
@@ -74,16 +87,18 @@ export class DocTypeRulesPropertyGroupsEditorElement extends UmbLitElement imple
         <doc-type-rules-user-group-input
           label=${label}
           .value=${this.#groups(member) ?? []}
-          ?disabled=${disabled}
+          ?disabled=${!!notAvailable}
           @change=${(event: CustomEvent<UserGroupChange>) => this.#onChange(member, event.detail)}></doc-type-rules-user-group-input>
-        ${disabled ? html`<doc-type-rules-not-available></doc-type-rules-not-available>` : nothing}
+        ${notAvailable
+          ? html`<doc-type-rules-not-available reason=${notAvailable}></doc-type-rules-not-available>`
+          : nothing}
       </div>
     </umb-property-layout>`;
   }
 
   override render() {
     return html`<uui-box headline=${this.localize.term('docTypeRules_userGroupsHeadline')}>
-      ${this.#renderGroups('hideForGroups', 'dtr-hide-for-groups', this._mandatory)}
+      ${this.#renderGroups('hideForGroups', 'dtr-hide-for-groups', this.#hideBlock())}
       ${this.#renderGroups('readOnlyForGroups', 'dtr-read-only-for-groups')}
     </uui-box>`;
   }

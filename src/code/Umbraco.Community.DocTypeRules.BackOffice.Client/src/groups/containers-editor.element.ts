@@ -5,9 +5,14 @@ import { mergeObservables } from '@umbraco-cms/backoffice/observable-api';
 import type { DocTypeRulesDocumentEditorElement } from '../rules/extension-types.js';
 import { UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT } from '../rules/rules-workspace.context-token.js';
 import '../rules/views/not-available.element.js';
-import { containersList, type ContainerRow } from './containers-list.js';
+import { containersList, type ContainerRow, type ContainersOwner } from './containers-list.js';
 import './user-group-input.element.js';
 import { toggleUserGroup, type UserGroupChange } from './user-group-options.js';
+
+const reasons = {
+  mandatory: 'docTypeRules_notAvailableMandatoryContainer',
+  mandatoryWhen: 'docTypeRules_notAvailableMandatoryWhenContainer',
+};
 
 /**
  * The tabs and groups of the document type on its Rules tab, each with the user groups it is hidden for. Those of
@@ -20,14 +25,16 @@ export class DocTypeRulesContainersEditorElement extends UmbLitElement implement
 
   /** `undefined` while the document type is not known. */
   @state()
-  private _containers?: ContainerRow[];
+  private _owner?: ContainersOwner;
 
   constructor() {
     super();
 
     this.consumeContext(UMB_DOCTYPE_RULES_WORKSPACE_CONTEXT, (context) => {
       this.#context = context;
-      this.requestUpdate();
+      // There is no observable per section: the sections are read again when rendering. A "mandatory when" rule made in
+      // the settings of a property counts here too.
+      this.observe(context?.changed, () => this.requestUpdate(), 'observeChanged');
     });
 
     this.consumeContext(UMB_DOCUMENT_TYPE_WORKSPACE_CONTEXT, (workspace) => {
@@ -36,10 +43,10 @@ export class DocTypeRulesContainersEditorElement extends UmbLitElement implement
           // Umbraco keeps the workspace when another document type is opened: until that one has loaded, the
           // structure still has the previous one.
           mergeObservables([workspace.unique, workspace.structure.ownerContentType], ([unique, owner]) =>
-            owner && owner.unique === unique ? containersList(owner) : undefined,
+            owner && owner.unique === unique ? owner : undefined,
           ),
-        (containers) => (this._containers = containers),
-        'observeContainers',
+        (owner) => (this._owner = owner),
+        'observeOwner',
       );
     });
   }
@@ -51,8 +58,6 @@ export class DocTypeRulesContainersEditorElement extends UmbLitElement implement
   #onChange(containerId: string, { alias, on }: UserGroupChange) {
     // On what is stored now, not on what the picker shows: the rules can be loaded again without a new render.
     this.#context?.setContainer(containerId, { hideForGroups: toggleUserGroup(this.#hiddenFor(containerId), alias, on) });
-    // There is no observable per tab or group: the section is read again when rendering.
-    this.requestUpdate();
   }
 
   #renderContainer(container: ContainerRow) {
@@ -69,25 +74,26 @@ export class DocTypeRulesContainersEditorElement extends UmbLitElement implement
           .value=${this.#hiddenFor(container.id) ?? []}
           ?disabled=${!container.canHide}
           @change=${(event: CustomEvent<UserGroupChange>) => this.#onChange(container.id, event.detail)}></doc-type-rules-user-group-input>
-        ${container.canHide
-          ? nothing
-          : html`<doc-type-rules-not-available
-              reason="docTypeRules_notAvailableMandatoryContainer"></doc-type-rules-not-available>`}
+        ${container.hideBlock
+          ? html`<doc-type-rules-not-available reason=${reasons[container.hideBlock]}></doc-type-rules-not-available>`
+          : nothing}
       </div>
     </umb-property-layout>`;
   }
 
   #renderContainers() {
-    if (!this._containers) {
+    if (!this._owner) {
       return nothing;
     }
 
-    if (!this._containers.length) {
+    const containers = containersList(this._owner, (unique) => this.#context?.getProperty(unique));
+
+    if (!containers.length) {
       return html`<p>${this.localize.term('docTypeRules_containersNone')}</p>`;
     }
 
     return repeat(
-      this._containers,
+      containers,
       (container) => container.id,
       (container) => this.#renderContainer(container),
     );

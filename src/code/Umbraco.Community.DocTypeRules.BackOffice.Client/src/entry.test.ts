@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { onInit } from './entry.js';
 import en from './localization/en.js';
+import { registerForPropertyEditorUis } from './mandatory-when/property-editor-uis.js';
 import { manifests } from './manifests.js';
 
 // The manifests hold these classes themselves, and their Umbraco modules do not load here.
@@ -8,6 +9,8 @@ vi.mock('./effective/block-rules.context.js', () => ({ DocTypeRulesBlockRulesCon
 vi.mock('./effective/effective-rules.context.js', () => ({ DocTypeRulesEffectiveRulesContext: class {} }));
 vi.mock('./groups/group-rules.context.js', () => ({ GroupRulesDocumentContext: class {}, GroupRulesBlockContext: class {} }));
 vi.mock('./show-when/show-when.context.js', () => ({ DocTypeRulesShowWhenBlockContext: class {}, DocTypeRulesShowWhenDocumentContext: class {} }));
+vi.mock('./mandatory-when/mandatory-when.context.js', () => ({ DocTypeRulesMandatoryWhenBlockContext: class {}, DocTypeRulesMandatoryWhenDocumentContext: class {} }));
+vi.mock('./mandatory-when/property-editor-uis.js', () => ({ registerForPropertyEditorUis: vi.fn() }));
 
 describe('entry point', () => {
   it('registers every package manifest on init', () => {
@@ -44,6 +47,14 @@ describe('entry point', () => {
     });
     const call = appendCondition.mock.calls.findIndex(([alias]) => alias === 'Umb.WorkspaceInfoApp.Document.Links');
     expect(registerMany.mock.invocationCallOrder[0]).toBeLessThan(appendCondition.mock.invocationCallOrder[call]);
+  });
+
+  it('registers the context that marks a mandatory property, for the property editors in the registry', () => {
+    const registry = { registerMany: vi.fn(), appendCondition: vi.fn() } as never;
+
+    onInit({} as never, registry);
+
+    expect(registerForPropertyEditorUis).toHaveBeenLastCalledWith(registry);
   });
 
   it('gives every manifest an alias that starts with DocTypeRules.', () => {
@@ -101,6 +112,7 @@ describe('entry point', () => {
       'creationBoundaries',
       'creationBoundariesDescription',
       'notAvailableMandatory',
+      'notAvailableMandatoryWhen',
       'containersUnsupported',
       'userGroupUnknown',
       'userGroupsLoadFailed',
@@ -113,6 +125,7 @@ describe('entry point', () => {
       'containersNone',
       'containerUnnamed',
       'notAvailableMandatoryContainer',
+      'notAvailableMandatoryWhenContainer',
       'showWhenHeadline',
       'showWhenDescription',
       'showWhenProperty',
@@ -133,6 +146,9 @@ describe('entry point', () => {
       'showWhenIncomplete',
       'showWhenIncompleteNew',
       'showWhenStale',
+      'mandatoryWhenHeadline',
+      'mandatoryWhenDescription',
+      'mandatoryWhenNotAvailable',
     ]);
     expect(en.docTypeRules.notAvailableMandatory).toBe('Not available for a mandatory property.');
   });

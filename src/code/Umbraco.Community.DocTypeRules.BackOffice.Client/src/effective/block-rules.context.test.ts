@@ -62,6 +62,7 @@ vi.mock('@umbraco-cms/backoffice/variant', () => ({ UmbVariantId: class {} }));
 vi.mock('./effective-rules.context.js', () => ({ DocTypeRulesEffectiveRulesContext: class {} }));
 vi.mock('../groups/group-rules.context.js', () => ({ GroupRulesDocumentContext: class {}, GroupRulesBlockContext: class {} }));
 vi.mock('../show-when/show-when.context.js', () => ({ DocTypeRulesShowWhenBlockContext: class {}, DocTypeRulesShowWhenDocumentContext: class {} }));
+vi.mock('../mandatory-when/mandatory-when.context.js', () => ({ DocTypeRulesMandatoryWhenBlockContext: class {}, DocTypeRulesMandatoryWhenDocumentContext: class {} }));
 
 const BLOCK = 'block-workspace';
 const PAGE = 'DocTypeRules.EffectiveRulesContext';

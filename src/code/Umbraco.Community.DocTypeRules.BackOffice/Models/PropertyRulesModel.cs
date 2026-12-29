@@ -29,6 +29,12 @@ internal sealed class PropertyRulesModel
     public List<RuleConditionModel>? ShowWhen { get; set; }
 
     /// <summary>
+    /// Gets or sets the conditions that make the property mandatory while they hold.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RuleConditionModel>? MandatoryWhen { get; set; }
+
+    /// <summary>
     /// Gets or sets the members this version does not know; they are stored and returned unchanged.
     /// </summary>
     [JsonExtensionData]

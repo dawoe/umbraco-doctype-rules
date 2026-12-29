@@ -9,6 +9,8 @@
   <ItemGroup>
     <!-- The cases both evaluators of conditional display must agree on. -->
     <Content Include="..\condition-cases.json" Link="condition-cases.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The cases both decisions of conditional mandatory must agree on. -->
+    <Content Include="..\mandatory-cases.json" Link="mandatory-cases.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

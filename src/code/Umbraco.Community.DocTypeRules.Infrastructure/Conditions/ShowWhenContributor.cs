@@ -31,7 +31,7 @@ internal sealed class ShowWhenContributor : IEffectiveRulesContributor
             properties ??= context.ContentType.CompositionPropertyTypes.ToDictionary(p => p.Key);
             if (!properties.TryGetValue(key, out IPropertyType? property)
                 || !HideEligibility.CanHide(property)
-                || Resolve(context.ContentType, property, conditions, properties) is not { } resolved)
+                || ConditionResolver.Resolve(context.ContentType, property, conditions, properties) is not { } resolved)
             {
                 continue;
             }
@@ -44,35 +44,5 @@ internal sealed class ShowWhenContributor : IEffectiveRulesContributor
 
             rules.ShowWhen = resolved;
         }
-    }
-
-    // All or nothing: without one of its conditions a property could be hidden when it should show.
-    private static List<EffectiveCondition>? Resolve(
-        IContentType contentType,
-        IPropertyType property,
-        RuleCondition[] conditions,
-        Dictionary<Guid, IPropertyType> properties)
-    {
-        List<EffectiveCondition> resolved = [];
-        foreach (RuleCondition condition in conditions)
-        {
-            IPropertyType? trigger = properties.GetValueOrDefault(condition.Trigger);
-            if (ConditionCheck.Check(contentType, property, trigger, condition) != ConditionProblem.None)
-            {
-                return null;
-            }
-
-            resolved.Add(new EffectiveCondition
-            {
-                TriggerAlias = trigger!.Alias,
-                Kind = TriggerKinds.Of(trigger.PropertyEditorAlias),
-                Comparison = condition.Comparison,
-                Value = condition.Value,
-                VariesByCulture = ConditionCheck.VariesByCulture(contentType, property),
-                TriggerVariesByCulture = ConditionCheck.VariesByCulture(contentType, trigger),
-            });
-        }
-
-        return resolved;
     }
 }

@@ -61,6 +61,7 @@ vi.mock('@umbraco-cms/backoffice/variant', () => ({ UmbVariantId: class {} }));
 vi.mock('./block-rules.context.js', () => ({ DocTypeRulesBlockRulesContext: class {} }));
 vi.mock('../groups/group-rules.context.js', () => ({ GroupRulesDocumentContext: class {}, GroupRulesBlockContext: class {} }));
 vi.mock('../show-when/show-when.context.js', () => ({ DocTypeRulesShowWhenBlockContext: class {}, DocTypeRulesShowWhenDocumentContext: class {} }));
+vi.mock('../mandatory-when/mandatory-when.context.js', () => ({ DocTypeRulesMandatoryWhenBlockContext: class {}, DocTypeRulesMandatoryWhenDocumentContext: class {} }));
 vi.mock('../rules/rules.requests.js', () => ({ createLoadEffectiveRules: () => mocks.send }));
 
 type Data = { unique: string; documentType: { unique: string }; values?: string[] };

@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { RuleConditionModel } from '../api/types.gen.js';
-import type { ConditionComparison, TriggerKind } from '../conditions/trigger-kinds.js';
+import type { ConditionComparison, TriggerKind } from './trigger-kinds.js';
 import en from '../localization/en.js';
 import {
   chooseComparison,
@@ -13,16 +13,18 @@ import {
   incompleteHint,
   isStale,
   optionsOf,
+  readCondition,
   readShowWhen,
   shownChoices,
   triggerCandidates,
   triggerProperties,
   valueInputOf,
+  writeCondition,
   writeShowWhen,
   type StoredCondition,
   type TriggerProperty,
   type ValueInput,
-} from './show-when-control.js';
+} from './condition-control.js';
 
 const property = (unique: string, varies: Partial<TriggerProperty> = {}): TriggerProperty => ({
   unique,
@@ -71,6 +73,25 @@ describe('writeShowWhen', () => {
 
   it('removes the member when there is no condition', () => {
     expect(writeShowWhen(undefined)).toStrictEqual({ showWhen: undefined });
+  });
+});
+
+describe('readCondition and writeCondition', () => {
+  const mandatory: StoredCondition = { trigger: 'm', comparison: 'isNotEmpty' };
+  const shown: StoredCondition = { trigger: 's', comparison: 'equals', value: 'abc' };
+
+  it('read the member they are asked for and ignore the other', () => {
+    const both = { showWhen: [shown], mandatoryWhen: [mandatory] };
+
+    expect(readCondition(both, 'mandatoryWhen')).toEqual(mandatory);
+    expect(readCondition(both, 'showWhen')).toEqual(shown);
+    expect(readCondition({ showWhen: [shown] }, 'mandatoryWhen')).toBeUndefined();
+    expect(readCondition({ mandatoryWhen: [mandatory] }, 'showWhen')).toBeUndefined();
+  });
+
+  it('write only the member they are asked for', () => {
+    expect(writeCondition('mandatoryWhen', mandatory)).toStrictEqual({ mandatoryWhen: [mandatory] });
+    expect(writeCondition('mandatoryWhen', undefined)).toStrictEqual({ mandatoryWhen: undefined });
   });
 });
 

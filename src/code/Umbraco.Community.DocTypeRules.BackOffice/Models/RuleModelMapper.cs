@@ -35,7 +35,8 @@ internal static class RuleModelMapper
             {
                 HideForGroups = pair.Value.HideForGroups,
                 ReadOnlyForGroups = pair.Value.ReadOnlyForGroups,
-                ShowWhen = WithoutNulls(pair.Value.ShowWhen)?.ConvertAll(c => new RuleCondition { Trigger = c.Trigger, Comparison = c.Comparison, Value = c.Value }),
+                ShowWhen = ToConditions(pair.Value.ShowWhen),
+                MandatoryWhen = ToConditions(pair.Value.MandatoryWhen),
                 Extra = pair.Value.Extra,
             }),
         Containers = model.Containers
@@ -89,6 +90,7 @@ internal static class RuleModelMapper
                 Hidden = pair.Value.Hidden,
                 ReadOnly = pair.Value.ReadOnly,
                 ShowWhen = pair.Value.ShowWhen?.ConvertAll(ToModel),
+                MandatoryWhen = pair.Value.MandatoryWhen?.ConvertAll(ToModel),
                 Extra = pair.Value.Extra,
             }),
         Containers = rules.Containers.ToDictionary(
@@ -123,7 +125,8 @@ internal static class RuleModelMapper
         {
             HideForGroups = pair.Value.HideForGroups,
             ReadOnlyForGroups = pair.Value.ReadOnlyForGroups,
-            ShowWhen = WithoutNulls(pair.Value.ShowWhen)?.ConvertAll(c => new RuleConditionModel { Trigger = c.Trigger, Comparison = c.Comparison, Value = c.Value }),
+            ShowWhen = ToModels(pair.Value.ShowWhen),
+            MandatoryWhen = ToModels(pair.Value.MandatoryWhen),
             Extra = pair.Value.Extra,
         });
 
@@ -131,6 +134,12 @@ internal static class RuleModelMapper
         sections.ToDictionary(
             pair => pair.Key,
             pair => new ContainerRulesModel { HideForGroups = pair.Value.HideForGroups, Extra = pair.Value.Extra });
+
+    private static List<RuleCondition>? ToConditions(List<RuleConditionModel>? conditions) =>
+        WithoutNulls(conditions)?.ConvertAll(c => new RuleCondition { Trigger = c.Trigger, Comparison = c.Comparison, Value = c.Value });
+
+    private static List<RuleConditionModel>? ToModels(List<RuleCondition>? conditions) =>
+        WithoutNulls(conditions)?.ConvertAll(c => new RuleConditionModel { Trigger = c.Trigger, Comparison = c.Comparison, Value = c.Value });
 
     // A list in JSON can hold null entries.
     private static List<T>? WithoutNulls<T>(List<T>? items)

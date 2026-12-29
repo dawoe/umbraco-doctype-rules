@@ -527,6 +527,27 @@ describe('RulesDraft with the key references of the package', () => {
     });
   });
 
+  it('a "mandatory when" rule on an unsaved property follows its unsaved trigger to the key it gets', () => {
+    const draft = new RulesDraft();
+    draft.noteAliases([
+      { unique: 'new-controlled', alias: 'subtitle' },
+      { unique: 'new-trigger', alias: 'title' },
+    ]);
+    draft.setProperty('new-controlled', 'subtitle', { mandatoryWhen: [{ trigger: 'new-trigger', comparison: 'isEmpty' }] });
+
+    draft.rekey(
+      [
+        { unique: 'controlled', alias: 'subtitle' },
+        { unique: 'trigger', alias: 'title' },
+      ],
+      [],
+    );
+
+    expect(draft.get().properties).toEqual({
+      controlled: { mandatoryWhen: [{ trigger: 'trigger', comparison: 'isEmpty' }] },
+    });
+  });
+
   describe('when a trigger is deleted', () => {
     const condition = (trigger: string) => ({ trigger, comparison: 'equals', value: 'abc' });
     const one = { unique: 'p1', alias: 'one' };
@@ -544,6 +565,16 @@ describe('RulesDraft with the key references of the package', () => {
       draft.rekey([one], []);
 
       expect(draft.get().properties).toEqual({ p1: { other: 1 } });
+      expect(draft.isDirty()).toBe(false);
+    });
+
+    it('drops a "mandatory when" rule and leaves a "show only when" rule with another trigger', () => {
+      const draft = opened({ mandatoryWhen: [condition('trigger')], showWhen: [condition('other')] });
+      draft.noteAliases([{ unique: 'other', alias: 'other' }]);
+
+      draft.rekey([one, { unique: 'other', alias: 'other' }], []);
+
+      expect(draft.get().properties).toEqual({ p1: { showWhen: [condition('other')] } });
       expect(draft.isDirty()).toBe(false);
     });
 

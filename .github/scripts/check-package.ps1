@@ -53,6 +53,8 @@ $expectedPatterns = @(
     'staticwebassets/App_Plugins/DocTypeRules/display-editor.element-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/creation-editor.element-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/show-when-editor.element-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/mandatory-when-editor.element-????????.js',
+    'staticwebassets/App_Plugins/DocTypeRules/condition-editor.element-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/not-hidden-by-rules.condition-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/rules-workspace.context-token-????????.js',
     'staticwebassets/App_Plugins/DocTypeRules/rules-view-state-????????.js',

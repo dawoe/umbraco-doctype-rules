@@ -45,6 +45,7 @@ export default {
     creationBoundariesDescription:
       'The nearest page of one of these types above the new page marks the part of the site in which only one is allowed.',
     notAvailableMandatory: 'Not available for a mandatory property.',
+    notAvailableMandatoryWhen: "Not available for a property with a 'mandatory when' rule.",
     containersUnsupported: 'Tabs and groups could not be hidden on this Umbraco version.',
     userGroupUnknown: '{0} (unknown)',
     userGroupsLoadFailed: 'The user groups could not be loaded.',
@@ -58,6 +59,7 @@ export default {
     containersNone: 'This document type has no tabs or groups of its own.',
     containerUnnamed: '(no name)',
     notAvailableMandatoryContainer: 'Not available: it holds a mandatory property.',
+    notAvailableMandatoryWhenContainer: "Not available: it holds a property with a 'mandatory when' rule.",
     showWhenHeadline: 'Show only when',
     showWhenDescription:
       'The property is shown only while another property of this type has the value below. It keeps its value while hidden. This tidies the screen; it is not access control.',
@@ -80,5 +82,9 @@ export default {
     showWhenIncompleteNew: 'This rule is not complete, so nothing is set yet.',
     showWhenStale:
       'This rule no longer fits the property it depends on, so it is ignored. Change or remove it: until then the rules of this document type cannot be saved.',
+    mandatoryWhenHeadline: 'Mandatory when',
+    mandatoryWhenDescription:
+      'The property is mandatory while another property of this type has the value below: the page cannot be published while it is empty. A draft can always be saved. Nobody is exempt.',
+    mandatoryWhenNotAvailable: 'Not available: the property is already mandatory.',
   },
 } as UmbLocalizationDictionary;

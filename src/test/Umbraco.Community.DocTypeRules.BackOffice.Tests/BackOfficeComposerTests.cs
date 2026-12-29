@@ -6,6 +6,7 @@ using Moq;
 using Swashbuckle.AspNetCore.SwaggerGen;
 using Umbraco.Cms.Core.Composing;
 using Umbraco.Cms.Core.DependencyInjection;
+using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Services.Filters;
 using Umbraco.Community.DocTypeRules.BackOffice.Creation;
 using Umbraco.Community.DocTypeRules.Core.Creation;
@@ -49,6 +50,7 @@ public sealed class BackOfficeComposerTests
     public void The_request_accessor_replaces_the_default_in_any_composer_order([Values] bool infrastructureFirst)
     {
         var services = new ServiceCollection();
+        services.AddSingleton(Mock.Of<IPropertyValidationService>());
         var builder = new Mock<IUmbracoBuilder>();
         builder.SetupGet(x => x.Services).Returns(services);
         builder.Setup(x => x.WithCollectionBuilder<ContentTypeFilterCollectionBuilder>()).Returns(new ContentTypeFilterCollectionBuilder());

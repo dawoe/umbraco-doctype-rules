@@ -117,6 +117,70 @@ internal sealed class GroupRulesWarningProviderTests
     }
 
     /// <summary>
+    /// A hide list on a property with a "mandatory when" rule has no effect, and neither has one on the tab or group that
+    /// holds it. What Umbraco makes mandatory is warned about as such, once.
+    /// </summary>
+    /// <param name="mandatory">Whether the property is mandatory in Umbraco too.</param>
+    /// <param name="code">The code of both warnings.</param>
+    /// <param name="propertyMessage">The warning on the property.</param>
+    /// <param name="containerMessage">The warning on the group.</param>
+    [TestCase(
+        false,
+        "hideIgnoredMandatoryWhen",
+        "This rule is ignored: the property has a \"mandatory when\" rule.",
+        "This rule is ignored: the tab or group holds a property with a \"mandatory when\" rule.")]
+    [TestCase(
+        true,
+        "hideIgnoredMandatory",
+        "This rule is ignored: the property is mandatory.",
+        "This rule is ignored: the tab or group holds a mandatory property.")]
+    public void A_hide_list_with_a_mandatory_when_rule_is_ignored(
+        bool mandatory,
+        string code,
+        string propertyMessage,
+        string containerMessage)
+    {
+        IContentType type = Type(mandatory);
+        Guid property = type.PropertyTypes.Single().Key;
+        Guid container = type.PropertyGroups.Single().Key;
+
+        IEnumerable<RuleWarning> warnings = this.Warnings(
+            type,
+            properties: new() { [property] = new() { HideForGroups = ["editor"], MandatoryWhen = [new() { Trigger = Guid.NewGuid() }] } },
+            containers: new() { [container] = new() { HideForGroups = ["editor"] } });
+
+        Assert.That(
+            warnings,
+            Is.EqualTo(new[]
+            {
+                new RuleWarning(code, propertyMessage, PropertyKey: property),
+                new RuleWarning(code, containerMessage, ContainerKey: container),
+            }));
+    }
+
+    /// <summary>
+    /// A "mandatory when" rule without a hide list gives no warning; a read-only list goes with it.
+    /// </summary>
+    [Test]
+    public void A_mandatory_when_rule_without_a_hide_list_gives_no_warning()
+    {
+        IContentType type = Type(mandatory: false);
+
+        IEnumerable<RuleWarning> warnings = this.Warnings(
+            type,
+            properties: new()
+            {
+                [type.PropertyTypes.Single().Key] = new()
+                {
+                    ReadOnlyForGroups = ["editor"],
+                    MandatoryWhen = [new() { Trigger = Guid.NewGuid() }],
+                },
+            });
+
+        Assert.That(warnings, Is.Empty);
+    }
+
+    /// <summary>
     /// A mandatory property can be read-only.
     /// </summary>
     [Test]
