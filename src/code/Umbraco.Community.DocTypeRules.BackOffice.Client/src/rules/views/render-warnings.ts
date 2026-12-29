@@ -16,7 +16,7 @@ export function renderWarnings(warnings: RuleWarning[]): TemplateResult | typeof
 export const warningStyles = css`
   [data-mark='dtr-rule-warnings'] {
     list-style: none;
-    margin: 0 0 var(--uui-size-space-5);
+    margin: 0;
     padding: var(--uui-size-space-3) var(--uui-size-space-4);
     border-left: 3px solid var(--uui-color-warning);
   }
